@@ -1,0 +1,698 @@
+//! dracinit — dracOS PID 1 (Phase 2).
+//!
+//! Boot: mount /proc + /sys, read the kernel cmdline, load unit files from
+//! `/etc/dracinit/services/`, start the target's services in dependency
+//! order, then supervise them until a shutdown signal arrives.
+//!
+//! Refuses to run as anything but PID 1 (exit 2 otherwise). Long-running
+//! services are forked into their own sessions and reaped with
+//! `waitpid(-1, WNOHANG)`; restart policy and rate-limiting are applied in
+//! the main loop. Shutdown (SIGTERM → power off, SIGINT → reboot) stops
+//! services in reverse start order, syncs, and calls `reboot(2)`.
+
+use draclog::{Level, Logger};
+use dracinit::cmdline::read_cmdline;
+use dracinit::passwd::{parse_group, parse_passwd};
+use dracinit::sys::*;
+use dracinit::unit::{boot_order, parse_unit, Output, RestartPolicy, ServiceType, Unit};
+use std::collections::HashMap;
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const SERVICES_DIR: &str = "/etc/dracinit/services";
+const LOG_FILE: &str = "/run/draclog/dracinit.log";
+const CONSOLE: &str = "/dev/console";
+const RESCUE_SHELL: &str = "/bin/sh";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Set by the SIGTERM handler: shut down and power off.
+static SHUTDOWN_POWEROFF: AtomicBool = AtomicBool::new(false);
+/// Set by the SIGINT handler: shut down and reboot.
+static SHUTDOWN_REBOOT: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_sigterm(_sig: i32) {
+    SHUTDOWN_POWEROFF.store(true, Ordering::SeqCst);
+}
+
+extern "C" fn on_sigint(_sig: i32) {
+    SHUTDOWN_REBOOT.store(true, Ordering::SeqCst);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// Long-running service, currently up.
+    Running,
+    /// Restart scheduled at this instant.
+    RestartPending,
+    /// Gave up (restart rate limit) or failed to start.
+    Failed,
+    /// Finished (oneshot success) or stopped during shutdown.
+    Done,
+}
+
+struct RunningService {
+    unit: Unit,
+    state: State,
+    pid: Option<pid_t>,
+    /// Times of recent (re)starts, for the 5-in-60s rate limit.
+    restarts: Vec<Instant>,
+    restart_at: Option<Instant>,
+    /// SIGTERM sent at this instant; SIGKILL follows after TimeoutStopSec.
+    stop_sent_at: Option<Instant>,
+}
+
+impl RunningService {
+    fn new(unit: Unit) -> Self {
+        RunningService {
+            unit,
+            state: State::Done,
+            pid: None,
+            restarts: Vec::new(),
+            restart_at: None,
+            stop_sent_at: None,
+        }
+    }
+
+    fn name(&self) -> &str {
+        &self.unit.name
+    }
+}
+
+/// Accounts cache, read once at boot for User=/Group= resolution.
+struct Accounts {
+    passwd: HashMap<String, dracinit::passwd::PasswdEntry>,
+    group: HashMap<String, dracinit::passwd::GroupEntry>,
+}
+
+fn load_accounts(log: &Logger) -> Accounts {
+    let passwd = std::fs::read_to_string("/etc/passwd")
+        .ok()
+        .and_then(|t| parse_passwd(&t).ok());
+    let group = std::fs::read_to_string("/etc/group")
+        .ok()
+        .and_then(|t| parse_group(&t).ok());
+    if passwd.is_none() {
+        log.warn("dracinit", "/etc/passwd unreadable or malformed — User= will fail");
+    }
+    if group.is_none() {
+        log.warn("dracinit", "/etc/group unreadable or malformed — Group= will fail");
+    }
+    Accounts {
+        passwd: passwd.unwrap_or_default(),
+        group: group.unwrap_or_default(),
+    }
+}
+
+/// Load every unit file in the services directory. Returns the units plus
+/// parse warnings. A single bad file does not abort the boot — it is logged
+/// and skipped — but a unit the target requires will still fail the boot
+/// later, in `boot_order`.
+fn load_all_units(log: &Logger) -> HashMap<String, Unit> {
+    let mut units = HashMap::new();
+    let dir = match std::fs::read_dir(SERVICES_DIR) {
+        Ok(d) => d,
+        Err(e) => {
+            log.error("dracinit", &format!("cannot list {SERVICES_DIR}: {e}"));
+            return units;
+        }
+    };
+    for entry in dir.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !(name.ends_with(".service") || name.ends_with(".target")) {
+            continue;
+        }
+        let path = entry.path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                log.error("dracinit", &format!("cannot read {}: {e}", path.display()));
+                continue;
+            }
+        };
+        match parse_unit(&name, &text) {
+            Ok((unit, warnings)) => {
+                for w in warnings {
+                    log.warn("dracinit", &w);
+                }
+                units.insert(name, unit);
+            }
+            Err(e) => {
+                log.error("dracinit", &format!("ignoring bad unit file {name}: {e}"));
+            }
+        }
+    }
+    log.info(
+        "dracinit",
+        &format!("loaded {} unit file(s) from {SERVICES_DIR}", units.len()),
+    );
+    units
+}
+
+/// Build the child environment: the current environment with the unit's
+/// `Environment=` entries applied on top (unit wins on conflict).
+fn child_env(unit: &Unit) -> Vec<String> {
+    let mut env: HashMap<String, String> = std::env::vars().collect();
+    for (k, v) in &unit.service.as_ref().unwrap().environment {
+        env.insert(k.clone(), v.clone());
+    }
+    env.into_iter().map(|(k, v)| format!("{k}={v}")).collect()
+}
+
+/// Fork + exec one service. Returns the child pid on success.
+///
+/// The child (single-threaded, about to exec) uses only async-signal-safe
+/// calls: setsid, chdir, setgid/setuid, dup2, execve. On exec failure it
+/// writes a one-line diagnostic to fd 2 and exits 127.
+fn spawn(
+    unit: &Unit,
+    accounts: &Accounts,
+    log: &Logger,
+) -> Result<pid_t, String> {
+    let svc = unit.service.as_ref().unwrap();
+    if svc.exec_start.is_empty() {
+        return Err("no ExecStart".to_string());
+    }
+    // Resolve User=/Group= before forking so the child never has to parse.
+    let (uid, gid) = match (&svc.user, &svc.group) {
+        (None, None) => (None, None),
+        (Some(user), group) => {
+            let entry = accounts.passwd.get(user).ok_or_else(|| {
+                format!("unknown user '{user}' in User=")
+            })?;
+            let gid = match group {
+                Some(g) => accounts
+                    .group
+                    .get(g)
+                    .map(|e| e.gid)
+                    .ok_or_else(|| format!("unknown group '{g}' in Group="))?,
+                None => entry.gid,
+            };
+            (Some(entry.uid), Some(gid))
+        }
+        (None, Some(g)) => {
+            let gid = accounts
+                .group
+                .get(g)
+                .map(|e| e.gid)
+                .ok_or_else(|| format!("unknown group '{g}' in Group="))?;
+            (None, Some(gid))
+        }
+    };
+    let env = child_env(unit);
+    let argv = svc.exec_start.clone();
+    let workdir = svc.working_directory.clone();
+    let output = svc.output;
+
+    let pid = do_fork().map_err(|e| format!("fork failed: {e}"))?;
+    if pid == 0 {
+        // ---- child ----
+        let _ = do_setsid();
+        if let Some(dir) = &workdir {
+            if do_chdir(dir).is_err() {
+                let _ = write_all(2, format!("dracinit: cannot chdir to {dir}\n").as_bytes());
+                do_exit(127);
+            }
+        }
+        if let Some(g) = gid {
+            if do_setgid(g).is_err() {
+                let _ = write_all(2, b"dracinit: setgid failed\n");
+                do_exit(127);
+            }
+        }
+        if let Some(u) = uid {
+            // Supplementary groups from /etc/group, resolved in the parent
+            // is not possible here (no file access after fork is fine —
+            // reading is safe); use initgroups for the named user.
+            if let Some(user) = &svc.user {
+                let _ = do_initgroups(user, gid.unwrap_or(0));
+            }
+            if do_setuid(u).is_err() {
+                let _ = write_all(2, b"dracinit: setuid failed\n");
+                do_exit(127);
+            }
+        }
+        match output {
+            Output::Journal => {
+                if let Ok(fd) = open_append(LOG_FILE) {
+                    let _ = do_dup2(fd, 1);
+                    let _ = do_dup2(fd, 2);
+                    if fd > 2 {
+                        do_close(fd);
+                    }
+                }
+                if let Ok(null) = open_devnull() {
+                    let _ = do_dup2(null, 0);
+                    if null > 2 {
+                        do_close(null);
+                    }
+                }
+            }
+            Output::Console => {
+                // stdin/stdout/stderr are already the console (PID 1 set
+                // them up); nothing to do.
+            }
+            Output::Null => {
+                if let Ok(null) = open_devnull() {
+                    let _ = do_dup2(null, 0);
+                    let _ = do_dup2(null, 1);
+                    let _ = do_dup2(null, 2);
+                    if null > 2 {
+                        do_close(null);
+                    }
+                }
+            }
+        }
+        match do_execve(&argv[0], &argv, &env) {
+            Ok(()) => do_exit(0), // unreachable
+            Err(e) => {
+                let _ = write_all(
+                    2,
+                    format!("dracinit: exec {} failed: {e}\n", argv[0]).as_bytes(),
+                );
+                do_exit(127);
+            }
+        }
+    }
+    // ---- parent ----
+    log.debug(
+        "dracinit",
+        &format!("started {} (pid {pid})", unit.name),
+    );
+    Ok(pid)
+}
+
+/// Start one unit: `oneshot` runs synchronously and its exit status is
+/// returned; `simple` is forked and supervised.
+fn start_service(
+    rs: &mut RunningService,
+    accounts: &Accounts,
+    log: &Logger,
+) {
+    let svc = rs.unit.service.as_ref().unwrap();
+    match spawn(&rs.unit, accounts, log) {
+        Ok(pid) => {
+            rs.pid = Some(pid);
+            rs.restarts.push(Instant::now());
+            if svc.kind == ServiceType::Oneshot {
+                match wait_for(pid) {
+                    Ok(status) => {
+                        rs.pid = None;
+                        if exited(status) && exit_code(status) == 0 {
+                            log.info(
+                                "dracinit",
+                                &format!("{} finished (oneshot, exit 0)", rs.name()),
+                            );
+                            rs.state = State::Done;
+                        } else {
+                            log.error(
+                                "dracinit",
+                                &format!(
+                                    "{} failed (oneshot, {})",
+                                    rs.name(),
+                                    describe_status(status)
+                                ),
+                            );
+                            rs.state = State::Failed;
+                        }
+                    }
+                    Err(e) => {
+                        log.error(
+                            "dracinit",
+                            &format!("{} wait failed: {e}", rs.name()),
+                        );
+                        rs.state = State::Failed;
+                    }
+                }
+            } else {
+                rs.state = State::Running;
+            }
+        }
+        Err(e) => {
+            log.error("dracinit", &format!("cannot start {}: {e}", rs.name()));
+            rs.state = State::Failed;
+        }
+    }
+}
+
+fn describe_status(status: i32) -> String {
+    if exited(status) {
+        format!("exit {}", exit_code(status))
+    } else if signaled(status) {
+        format!("killed by signal {}", term_signal(status))
+    } else {
+        format!("status {status:#x}")
+    }
+}
+
+/// Reap exited children and update service states. Returns true if any
+/// service changed state.
+fn reap(services: &mut [RunningService], log: &Logger) -> bool {
+    let mut changed = false;
+    loop {
+        let reaped = match reap_one() {
+            Ok(r) => r,
+            Err(e) => {
+                log.warn("dracinit", &format!("waitpid error: {e}"));
+                break;
+            }
+        };
+        let Some((pid, status)) = reaped else { break };
+        changed = true;
+        // A pid may belong to a service, or to a rescue shell / ExecStop
+        // helper (already waited for synchronously — those never reach
+        // here, but an orphan from a double-forking service could).
+        if let Some(rs) = services.iter_mut().find(|s| s.pid == Some(pid)) {
+            rs.pid = None;
+            rs.stop_sent_at = None;
+            let svc = rs.unit.service.as_ref().unwrap();
+            let failed = !exited(status) || exit_code(status) != 0;
+            match svc.restart {
+                RestartPolicy::Always => {
+                    schedule_restart(rs, log, &format!("exited ({})", describe_status(status)));
+                }
+                RestartPolicy::OnFailure if failed => {
+                    schedule_restart(rs, log, &format!("failed ({})", describe_status(status)));
+                }
+                _ => {
+                    if failed {
+                        log.error(
+                            "dracinit",
+                            &format!(
+                                "{} exited ({}) — Restart=no, not restarting",
+                                rs.name(),
+                                describe_status(status)
+                            ),
+                        );
+                        rs.state = State::Failed;
+                    } else {
+                        log.info(
+                            "dracinit",
+                            &format!("{} exited cleanly (exit 0)", rs.name()),
+                        );
+                        rs.state = State::Done;
+                    }
+                }
+            }
+        } else {
+            log.debug("dracinit", &format!("reaped orphan pid {pid} ({})", describe_status(status)));
+        }
+    }
+    changed
+}
+
+/// Schedule a restart honouring the 5-restarts-in-60s rate limit.
+fn schedule_restart(rs: &mut RunningService, log: &Logger, why: &str) {
+    let now = Instant::now();
+    rs.restarts.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+    if rs.restarts.len() >= 5 {
+        log.error(
+            "dracinit",
+            &format!(
+                "{} {} — restart rate limit (5 in 60 s) reached, giving up",
+                rs.name(),
+                why
+            ),
+        );
+        rs.state = State::Failed;
+        return;
+    }
+    let delay = rs.unit.service.as_ref().unwrap().restart_sec;
+    log.warn(
+        "dracinit",
+        &format!("{} {why} — restarting in {delay} s", rs.name()),
+    );
+    rs.restart_at = Some(now + Duration::from_secs(delay));
+    rs.state = State::RestartPending;
+}
+
+/// Mount a filesystem; EBUSY (already mounted) is fine, anything else is
+/// an error.
+fn mount_or_warn(log: &Logger, source: &str, target: &str, fstype: &str) {
+    match do_mount(source, target, fstype, 0) {
+        Ok(()) => log.info("dracinit", &format!("mounted {target} ({fstype})")),
+        Err(e) if e.raw_os_error() == Some(16) => {
+            log.debug("dracinit", &format!("{target} already mounted"));
+        }
+        Err(e) => log.error("dracinit", &format!("cannot mount {target}: {e}")),
+    }
+}
+
+/// Rescue mode: a root shell on the console. When it exits, power off.
+fn rescue_shell(log: &Logger) -> ! {
+    log.error(
+        "dracinit",
+        "entering rescue mode — type 'exit' to power off",
+    );
+    let _ = write_all(2, b"\ndracOS rescue shell (PID 1 failed to boot normally)\n");
+    match do_fork() {
+        Ok(0) => {
+            let argv = vec![RESCUE_SHELL.to_string()];
+            let env = vec!["PATH=/usr/sbin:/usr/bin:/sbin:/bin".to_string()];
+            match do_execve(RESCUE_SHELL, &argv, &env) {
+                Ok(()) => do_exit(0),
+                Err(_) => do_exit(127),
+            }
+        }
+        Ok(pid) => {
+            let _ = wait_for(pid);
+            log.info("dracinit", "rescue shell exited — powering off");
+        }
+        Err(e) => {
+            log.error("dracinit", &format!("cannot fork rescue shell: {e}"));
+        }
+    }
+    shutdown(RB_POWER_OFF);
+}
+
+/// Stop all running services in reverse start order, sync, reboot.
+fn shutdown(how: i32) -> ! {
+    do_sync();
+    match do_reboot(how) {
+        Ok(()) => std::process::exit(0), // unreachable
+        Err(e) => {
+            eprintln!("dracinit: reboot(2) failed: {e} — halting in a loop");
+            loop {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+        }
+    }
+}
+
+fn stop_all(services: &mut [RunningService], log: &Logger) {
+    // Reverse start order.
+    for rs in services.iter_mut().rev() {
+        if rs.state != State::Running || rs.pid.is_none() {
+            continue;
+        }
+        let pid = rs.pid.unwrap();
+        let name = rs.name().to_string();
+        let timeout = rs.unit.service.as_ref().unwrap().timeout_stop_sec;
+        // ExecStop first, if the unit defines one.
+        if let Some(stop_cmd) = rs.unit.service.as_ref().unwrap().exec_stop.clone() {
+            log.info("dracinit", &format!("stopping {name} (ExecStop)"));
+            let stop_unit = Unit {
+                name: format!("{name}-stop"),
+                description: String::new(),
+                after: vec![],
+                wants: vec![],
+                requires: vec![],
+                service: Some(dracinit::unit::Service {
+                    exec_start: stop_cmd,
+                    output: Output::Journal,
+                    ..Default::default()
+                }),
+                wanted_by: vec![],
+            };
+            let accounts = Accounts {
+                passwd: HashMap::new(),
+                group: HashMap::new(),
+            };
+            if let Ok(spid) = spawn(&stop_unit, &accounts, log) {
+                let deadline = Instant::now() + Duration::from_secs(timeout);
+                loop {
+                    match reap_one() {
+                        Ok(Some((p, _))) if p == spid => break,
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                    if Instant::now() >= deadline {
+                        let _ = do_kill(spid, SIGKILL);
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+        log.info("dracinit", &format!("stopping {name} (SIGTERM)"));
+        let _ = do_kill(pid, SIGTERM);
+        rs.stop_sent_at = Some(Instant::now());
+        // Wait up to TimeoutStopSec for the exit.
+        let deadline = Instant::now() + Duration::from_secs(timeout);
+        loop {
+            let mut done = false;
+            loop {
+                match reap_one() {
+                    Ok(Some((p, _))) if p == pid => {
+                        rs.pid = None;
+                        done = true;
+                        break;
+                    }
+                    Ok(Some(_)) => {}
+                    Ok(None) => break,
+                    Err(_) => break,
+                }
+            }
+            if done || Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if rs.pid.is_some() {
+            log.warn("dracinit", &format!("{name} did not stop in {timeout} s — SIGKILL"));
+            let _ = do_kill(pid, SIGKILL);
+            let _ = wait_for(pid);
+        }
+        rs.pid = None;
+        rs.state = State::Done;
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("--help") | Some("-h") => {
+            println!("dracinit {VERSION} — dracOS init (PID 1)");
+            println!("Usage: dracinit (must run as PID 1; reads /proc/cmdline and {SERVICES_DIR})");
+            return ExitCode::SUCCESS;
+        }
+        Some("--version") | Some("-V") => {
+            println!("dracinit {VERSION}");
+            return ExitCode::SUCCESS;
+        }
+        Some(other) => {
+            eprintln!("dracinit: unknown argument '{other}'");
+            return ExitCode::from(2);
+        }
+        None => {}
+    }
+
+    if do_getpid() != 1 {
+        eprintln!("dracinit: refusing to run as PID {} (must be PID 1)", do_getpid());
+        return ExitCode::from(2);
+    }
+
+    // Console as stdio (best effort — if this fails, logging still goes to
+    // the ring file once it opens).
+    if let Ok(fd) = open_rw(CONSOLE) {
+        let _ = do_dup2(fd, 0);
+        let _ = do_dup2(fd, 1);
+        let _ = do_dup2(fd, 2);
+        if fd > 2 {
+            do_close(fd);
+        }
+    }
+
+    // Signals: PID 1 only receives signals it has a handler for, so
+    // SIGTERM/SIGINT must be caught explicitly. Ignore SIGHUP/SIGPIPE.
+    install_handler(SIGTERM, on_sigterm);
+    install_handler(SIGINT, on_sigint);
+    ignore_signal(SIGHUP);
+    ignore_signal(SIGPIPE);
+
+    // Early console-only logging until the ring file opens.
+    let early = Logger::console_only(Level::Info);
+    early.info("dracinit", &format!("dracOS dracinit {VERSION} starting (PID 1)"));
+
+    mount_or_warn(&early, "proc", "/proc", "proc");
+    mount_or_warn(&early, "sysfs", "/sys", "sysfs");
+
+    let opts = read_cmdline();
+    let log = match Logger::open(Path::new(LOG_FILE), true, opts.log_level) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("dracinit: cannot open {LOG_FILE}: {e} — console logging only");
+            Logger::console_only(opts.log_level)
+        }
+    };
+    log.info(
+        "dracinit",
+        &format!(
+            "boot target={} rescue={} log={}",
+            opts.target, opts.rescue, opts.log_level
+        ),
+    );
+
+    if opts.rescue {
+        log.warn("dracinit", "rescue requested on the kernel command line");
+        rescue_shell(&log);
+    }
+
+    let accounts = load_accounts(&log);
+    let units = load_all_units(&log);
+    let load = |name: &str| units.get(name).cloned();
+    let (ordered, warnings) = match boot_order(&opts.target, &load) {
+        Ok(v) => v,
+        Err(e) => {
+            log.error("dracinit", &format!("cannot compute boot order: {e}"));
+            rescue_shell(&log);
+        }
+    };
+    for w in warnings {
+        log.warn("dracinit", &w);
+    }
+
+    let mut services: Vec<RunningService> = ordered
+        .into_iter()
+        .filter(|u| u.service.is_some())
+        .map(RunningService::new)
+        .collect();
+    log.info(
+        "dracinit",
+        &format!("starting {} service(s)", services.len()),
+    );
+    for rs in services.iter_mut() {
+        start_service(rs, &accounts, &log);
+    }
+
+    log.info("dracinit", "all services started — supervising");
+    // Supervision loop.
+    loop {
+        if SHUTDOWN_POWEROFF.load(Ordering::SeqCst) {
+            log.info("dracinit", "SIGTERM received — shutting down (power off)");
+            stop_all(&mut services, &log);
+            shutdown(RB_POWER_OFF);
+        }
+        if SHUTDOWN_REBOOT.load(Ordering::SeqCst) {
+            log.info("dracinit", "SIGINT received — shutting down (reboot)");
+            stop_all(&mut services, &log);
+            shutdown(RB_AUTOBOOT);
+        }
+        reap(&mut services, &log);
+        // Due restarts.
+        let now = Instant::now();
+        for rs in services.iter_mut() {
+            let due = matches!(rs.state, State::RestartPending)
+                && rs.restart_at.map(|t| now >= t).unwrap_or(false);
+            if due {
+                rs.restart_at = None;
+                log.info("dracinit", &format!("restarting {}", rs.name()));
+                start_service(rs, &accounts, &log);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_description() {
+        assert_eq!(describe_status(0), "exit 0");
+        assert_eq!(describe_status(1 << 8), "exit 1");
+        assert_eq!(describe_status(9), "killed by signal 9");
+    }
+}

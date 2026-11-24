@@ -1,0 +1,25 @@
+[package]
+name = "dracinit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS init (PID 1) + service supervisor, getty and login"
+
+[dependencies]
+draclog = { path = "../draclog" }
+
+[[bin]]
+name = "dracinit"
+path = "src/bin/dracinit.rs"
+
+[[bin]]
+name = "dracgetty"
+path = "src/bin/dracgetty.rs"
+
+[[bin]]
+name = "draclogin"
+path = "src/bin/draclogin.rs"
+
+[lib]
+name = "dracinit"
+path = "src/lib.rs"

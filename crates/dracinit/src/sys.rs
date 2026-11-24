@@ -1,0 +1,433 @@
+//! Raw libc FFI for the syscalls dracinit needs.
+//!
+//! dracOS Core uses **no external crates**: every libc entry point used by
+//! PID 1 is declared here, so the whole init system builds offline and the
+//! exact ABI surface is visible in one file. Signatures are the x86_64
+//! Linux / glibc ones; other arches are wired in Phase 10.
+
+#![allow(non_camel_case_types)]
+
+use std::ffi::{c_char, c_int, c_uchar, c_uint, c_ulong, c_void};
+use std::io;
+
+pub type pid_t = c_int;
+pub type uid_t = c_uint;
+pub type gid_t = c_uint;
+pub type mode_t = c_uint;
+
+pub const WNOHANG: c_int = 1;
+pub const SIGTERM: c_int = 15;
+pub const SIGINT: c_int = 2;
+pub const SIGCHLD: c_int = 17;
+pub const SIGKILL: c_int = 9;
+pub const SIGHUP: c_int = 1;
+pub const SIGPIPE: c_int = 13;
+pub const SIG_DFL: usize = 0;
+pub const SIG_IGN: usize = 1;
+
+/// Linux `reboot(2)` magic numbers.
+pub const LINUX_REBOOT_MAGIC1: c_int = 0xfee1dead_u32 as c_int;
+pub const LINUX_REBOOT_MAGIC2: c_int = 672_274_793; // 0x28121969
+pub const RB_AUTOBOOT: c_int = 0x0123_4567;
+pub const RB_POWER_OFF: c_int = 0x4321_fedc_u32 as c_int;
+pub const RB_HALT_SYSTEM: c_int = 0xcdef_0123_u32 as c_int;
+
+/// `mount(2)` flags.
+pub const MS_NOSUID: c_ulong = 2;
+pub const MS_NODEV: c_ulong = 4;
+pub const MS_NOEXEC: c_ulong = 8;
+
+pub const O_RDWR: c_int = 2;
+pub const O_WRONLY: c_int = 1;
+pub const O_CREAT: c_int = 0o100;
+pub const O_APPEND: c_int = 0o2000;
+pub const O_NOCTTY: c_int = 0o400;
+pub const TIOCSCTTY: c_ulong = 0x540E;
+/// `termios` flag bits (Linux).
+pub const ECHO: u32 = 0o10;
+pub const ICANON: u32 = 0o2;
+pub const TCSANOW: c_int = 0;
+
+/// Linux `struct termios` (x86_64 layout).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Termios {
+    pub c_iflag: u32,
+    pub c_oflag: u32,
+    pub c_cflag: u32,
+    pub c_lflag: u32,
+    pub c_line: c_uchar,
+    pub c_cc: [c_uchar; 32],
+    pub c_ispeed: u32,
+    pub c_ospeed: u32,
+}
+
+extern "C" {
+    fn mount(source: *const c_char, target: *const c_char, fstype: *const c_char, flags: c_ulong, data: *const c_void) -> c_int;
+    fn reboot(magic1: c_int, magic2: c_int, cmd: c_int, arg: *mut c_void) -> c_int;
+    fn fork() -> pid_t;
+    fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
+    fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
+    fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
+    fn _exit(status: c_int) -> !;
+    fn waitpid(pid: pid_t, status: *mut c_int, options: c_int) -> pid_t;
+    fn setsid() -> pid_t;
+    fn getpid() -> pid_t;
+    fn kill(pid: pid_t, sig: c_int) -> c_int;
+    fn signal(signum: c_int, handler: usize) -> usize;
+    fn sync();
+    fn chdir(path: *const c_char) -> c_int;
+    fn setuid(uid: uid_t) -> c_int;
+    fn setgid(gid: gid_t) -> c_int;
+    fn setgroups(size: c_int, list: *const gid_t) -> c_int;
+    fn initgroups(user: *const c_char, group: gid_t) -> c_int;
+    fn open(path: *const c_char, flags: c_int, ...) -> c_int;
+    fn close(fd: c_int) -> c_int;
+    fn dup2(oldfd: c_int, newfd: c_int) -> c_int;
+    fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
+    fn tcgetattr(fd: c_int, termios: *mut Termios) -> c_int;
+    fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
+}
+
+#[link(name = "crypt")]
+extern "C" {
+    /// glibc `crypt(3)` — hashes `key` with `salt` (the full shadow hash
+    /// is passed as the salt; the returned string embeds the algorithm,
+    /// salt and hash for comparison).
+    fn crypt(key: *const c_char, salt: *const c_char) -> *mut c_char;
+}
+
+/// Last errno as an `io::Error`.
+pub fn last_error() -> io::Error {
+    io::Error::last_os_error()
+}
+
+/// `mount(source, target, fstype, flags)`. Returns `Ok(())` or the errno.
+pub fn do_mount(source: &str, target: &str, fstype: &str, flags: c_ulong) -> io::Result<()> {
+    use std::ffi::CString;
+    let s = CString::new(source).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount source"))?;
+    let t = CString::new(target).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount target"))?;
+    let f = CString::new(fstype).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount fstype"))?;
+    let r = unsafe { mount(s.as_ptr(), t.as_ptr(), f.as_ptr(), flags, std::ptr::null()) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// `reboot(2)` — does not return on success.
+pub fn do_reboot(cmd: c_int) -> io::Result<()> {
+    let r = unsafe { reboot(LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2, cmd, std::ptr::null_mut()) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+pub fn do_fork() -> io::Result<pid_t> {
+    let r = unsafe { fork() };
+    if r < 0 {
+        Err(last_error())
+    } else {
+        Ok(r)
+    }
+}
+
+/// Replace the current process image. Only returns on error.
+pub fn do_execv(path: &str, argv: &[String]) -> io::Result<()> {
+    use std::ffi::CString;
+    let cpath = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in exec path"))?;
+    let cargs: Vec<CString> = argv
+        .iter()
+        .map(|a| CString::new(a.as_str()))
+        .collect::<Result<_, _>>()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in exec arg"))?;
+    let mut ptrs: Vec<*const c_char> = cargs.iter().map(|c| c.as_ptr()).collect();
+    ptrs.push(std::ptr::null());
+    let r = unsafe { execv(cpath.as_ptr(), ptrs.as_ptr()) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// Replace the current process image with an explicit environment.
+/// `env` is a list of `KEY=VALUE` strings. Only returns on error.
+pub fn do_execve(path: &str, argv: &[String], env: &[String]) -> io::Result<()> {
+    use std::ffi::CString;
+    let cpath = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in exec path"))?;
+    let cargs: Vec<CString> = argv
+        .iter()
+        .map(|a| CString::new(a.as_str()))
+        .collect::<Result<_, _>>()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in exec arg"))?;
+    let cenv: Vec<CString> = env
+        .iter()
+        .map(|e| CString::new(e.as_str()))
+        .collect::<Result<_, _>>()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in env entry"))?;
+    let mut aptr: Vec<*const c_char> = cargs.iter().map(|c| c.as_ptr()).collect();
+    aptr.push(std::ptr::null());
+    let mut eptr: Vec<*const c_char> = cenv.iter().map(|c| c.as_ptr()).collect();
+    eptr.push(std::ptr::null());
+    let r = unsafe { execve(cpath.as_ptr(), aptr.as_ptr(), eptr.as_ptr()) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// Write all bytes to `fd` via `write(2)` (async-signal-safe; usable in a
+/// forked child before exec).
+pub fn write_all(fd: c_int, mut bytes: &[u8]) -> io::Result<()> {
+    while !bytes.is_empty() {
+        let r = unsafe { write(fd, bytes.as_ptr() as *const c_void, bytes.len()) };
+        if r < 0 {
+            let e = last_error();
+            if e.raw_os_error() == Some(4) {
+                continue; // EINTR
+            }
+            return Err(e);
+        }
+        bytes = &bytes[r as usize..];
+    }
+    Ok(())
+}
+
+pub fn do_exit(status: c_int) -> ! {
+    unsafe { _exit(status) }
+}
+
+/// `waitpid(-1, WNOHANG)` — returns `Ok(None)` when no child has exited,
+/// `Ok(Some((pid, status)))` when one has.
+pub fn reap_one() -> io::Result<Option<(pid_t, c_int)>> {
+    let mut status: c_int = 0;
+    let r = unsafe { waitpid(-1, &mut status, WNOHANG) };
+    if r == 0 {
+        Ok(None)
+    } else if r < 0 {
+        let e = last_error();
+        // ECHILD (10) just means there are no children left to reap.
+        if e.raw_os_error() == Some(10) {
+            Ok(None)
+        } else {
+            Err(e)
+        }
+    } else {
+        Ok(Some((r, status)))
+    }
+}
+
+/// Blocking `waitpid` for one specific pid.
+pub fn wait_for(pid: pid_t) -> io::Result<c_int> {
+    let mut status: c_int = 0;
+    loop {
+        let r = unsafe { waitpid(pid, &mut status, 0) };
+        if r < 0 {
+            let e = last_error();
+            if e.raw_os_error() == Some(4) {
+                continue; // EINTR — retry
+            }
+            return Err(e);
+        }
+        return Ok(status);
+    }
+}
+
+pub fn do_setsid() -> io::Result<pid_t> {
+    let r = unsafe { setsid() };
+    if r < 0 {
+        Err(last_error())
+    } else {
+        Ok(r)
+    }
+}
+
+pub fn do_getpid() -> pid_t {
+    unsafe { getpid() }
+}
+
+pub fn do_kill(pid: pid_t, sig: c_int) -> io::Result<()> {
+    let r = unsafe { kill(pid, sig) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// Install a signal handler given as a plain function pointer (cast to
+/// `usize` for the `signal(2)` call). The handler must only touch
+/// async-signal-safe state (e.g. an `AtomicBool`).
+pub fn install_handler(signum: c_int, handler: extern "C" fn(c_int)) {
+    unsafe {
+        signal(signum, handler as usize);
+    }
+}
+
+pub fn ignore_signal(signum: c_int) {
+    unsafe {
+        signal(signum, SIG_IGN);
+    }
+}
+
+pub fn do_sync() {
+    unsafe { sync() }
+}
+
+pub fn do_chdir(path: &str) -> io::Result<()> {
+    use std::ffi::CString;
+    let p = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in chdir path"))?;
+    let r = unsafe { chdir(p.as_ptr()) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+pub fn do_setuid(uid: uid_t) -> io::Result<()> {
+    let r = unsafe { setuid(uid) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+pub fn do_setgid(gid: gid_t) -> io::Result<()> {
+    let r = unsafe { setgid(gid) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+pub fn do_initgroups(user: &str, gid: gid_t) -> io::Result<()> {
+    use std::ffi::CString;
+    let u = CString::new(user).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in username"))?;
+    let r = unsafe { initgroups(u.as_ptr(), gid) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// Set the supplementary group list directly (used when /etc/group is
+/// parsed by dracOS itself and `initgroups` is not wanted).
+pub fn do_setgroups_list(groups: &[gid_t]) -> io::Result<()> {
+    let r = unsafe { setgroups(groups.len() as c_int, groups.as_ptr()) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// Open a path read/write (no controlling tty). Returns the fd.
+pub fn open_rw(path: &str) -> io::Result<c_int> {
+    use std::ffi::CString;
+    let p = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in path"))?;
+    let r = unsafe { open(p.as_ptr(), O_RDWR | O_NOCTTY) };
+    if r < 0 {
+        Err(last_error())
+    } else {
+        Ok(r)
+    }
+}
+
+/// Open a path for append-only writing (created if missing, mode 0644).
+pub fn open_append(path: &str) -> io::Result<c_int> {
+    use std::ffi::CString;
+    let p = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in path"))?;
+    let r = unsafe { open(p.as_ptr(), O_WRONLY | O_CREAT | O_APPEND | O_NOCTTY, 0o644) };
+    if r < 0 {
+        Err(last_error())
+    } else {
+        Ok(r)
+    }
+}
+
+/// Open `/dev/null` read/write.
+pub fn open_devnull() -> io::Result<c_int> {
+    open_rw("/dev/null")
+}
+
+pub fn do_dup2(oldfd: c_int, newfd: c_int) -> io::Result<()> {
+    let r = unsafe { dup2(oldfd, newfd) };
+    if r < 0 {
+        Err(last_error())
+    } else {
+        Ok(())
+    }
+}
+
+pub fn do_close(fd: c_int) {
+    unsafe {
+        close(fd);
+    }
+}
+
+/// Make `fd` the controlling terminal of this session (`TIOCSCTTY`).
+pub fn make_controlling_tty(fd: c_int) -> io::Result<()> {
+    let r = unsafe { ioctl(fd, TIOCSCTTY, 0 as c_int) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+pub fn tcget(fd: c_int) -> io::Result<Termios> {
+    let mut t = Termios::default();
+    let r = unsafe { tcgetattr(fd, &mut t) };
+    if r == 0 {
+        Ok(t)
+    } else {
+        Err(last_error())
+    }
+}
+
+pub fn tcset(fd: c_int, t: &Termios) -> io::Result<()> {
+    let r = unsafe { tcsetattr(fd, TCSANOW, t) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// `crypt(3)` — returns the full hash string, or an error if crypt fails
+/// (e.g. unsupported hash format).
+pub fn crypt_password(password: &str, salt: &str) -> io::Result<String> {
+    use std::ffi::{CStr, CString};
+    let key = CString::new(password).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in password"))?;
+    let s = CString::new(salt).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in salt"))?;
+    let out = unsafe { crypt(key.as_ptr(), s.as_ptr()) };
+    if out.is_null() {
+        return Err(io::Error::new(io::ErrorKind::Other, "crypt(3) failed"));
+    }
+    let text = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
+    Ok(text)
+}
+
+/// Wait-status helpers (the `WIF*` macros, written out).
+pub fn exited(status: c_int) -> bool {
+    (status & 0x7f) == 0
+}
+pub fn exit_code(status: c_int) -> c_int {
+    (status >> 8) & 0xff
+}
+pub fn signaled(status: c_int) -> bool {
+    let sig = status & 0x7f;
+    sig != 0 && sig != 0x7f
+}
+pub fn term_signal(status: c_int) -> c_int {
+    status & 0x7f
+}
