@@ -1,7 +1,7 @@
 # dracOS — STATUS (source of truth)
 
 ## Current phase
-**Phase 0 — Foundations: DONE** (2026-11-24; gate passed — see docs/PHASE0-REPORT.md). Next: Phase 1 (cross toolchains + base build), not yet started.
+**Phase 1 — Toolchain & base build: IN PROGRESS** (started 2026-11-24). Milestone 1 (cross toolchains) DONE — see Phase progress. Remaining: glibc source build + base system that boots to a shell in QEMU (x86_64 first).
 
 ## Hard rules (from plan §2, summary)
 1. Build/test ONLY on the VPN VPS `ubuntu@129.151.46.67` (`~/dracos`). NEVER the VermilionOS VPS.
@@ -15,9 +15,18 @@
 
 ## Phase progress
 - Phase 0: DONE 2026-11-24. Inventory report-only (nothing removed); Rust 1.100.0 + QEMU ARM 6.2.0 added; dracbuild builds/tests pass on VPS; signed repo spike live at https://dracos-repo.vercel.app (tamper test fails verification, as required).
+- Phase 1 (in progress):
+  - **M1 cross toolchains — DONE 2026-11-24.** Installed on VPS via apt: `gcc-i686-linux-gnu`, `gcc-aarch64-linux-gnu`, `gcc-arm-linux-gnueabihf` (all gcc 11.4.0) + `qemu-user-static`; via rustup: targets `i686-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `armv7-unknown-linux-gnueabihf` (host `x86_64-unknown-linux-gnu` already present; rustc 1.100.0). Verification `build/phase1/toolchain-test.sh`: **8/8 PASS, 0 fail** — C and Rust hello-worlds compile AND execute with correct output for all 4 targets (x86_64 + i686 native/qemu-i386-static, aarch64 + armv7 via qemu-user-static with QEMU_LD_PREFIX to the cross sysroot). Fixes found en route: rustc's default `cc` linker cannot find target CRT/libs — cross-gcc linkers now pinned in `.cargo/config.toml`; dynamic i686 Rust binaries need qemu-i386-static (host has no 32-bit loader `/lib/ld-linux.so.2`).
+  - Disk after M1: 8.9 GB free (81% used; was 10 GB before M1). Kernel+glibc builds must clean intermediates — disk is the binding constraint.
+  - Next: pin Linux LTS version + fetch kernel/glibc sources, build glibc for x86_64, then minimal rootfs + kernel boot to shell in QEMU.
 
 ## Completeness debt
 - `dracbuild` is a Phase 0 skeleton (CLI/version/targets only) — real orchestration is Phase 1 (plan Area B). NOT counted as a finished build system.
 - Vercel repo: spike only (dummy package + signed index). Real repo population is Phase 6.
-- Cross toolchains for i686/aarch64/armv7: not yet built (Phase 1).
+- glibc source build + base system boot to shell in QEMU (x86_64 first): not yet done (Phase 1 remainder).
 - Licence: plan recommends GPL-3.0 for dracOS's own code; owner decision still open (workspace Cargo.toml currently declares GPL-3.0-or-later provisionally).
+
+## Environment notes (for future runs)
+- SSH from this host runs as root with HOME=/root, so plain `ssh ubuntu@129.151.46.67` looks for known_hosts in /root/.ssh and fails host-key verification even though the server key is unchanged (fingerprint SHA256:MIUBPTQK8DyCgtTpJK+Ad6WWu65Mnhxx0G1Dx/S7LzQ, verified identical to the stored key). Always pass `-o UserKnownHostsFile=/home/hatch/.ssh/known_hosts -i /home/hatch/.ssh/id_ed25519`.
+- `~/.cargo/bin` is NOT on PATH in non-interactive ssh on the VPS — prefix Rust commands with `export PATH="$HOME/.cargo/bin:$PATH"`.
+- `apt-get update` warns the ondrej/php PPA changed its Label to "PPA for PHP (deprecated)" — pre-existing server config, untouched, harmless.

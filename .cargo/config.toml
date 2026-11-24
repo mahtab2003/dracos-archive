@@ -1,0 +1,12 @@
+# dracOS Phase 1 — cross linkers for the plan targets.
+# The Ubuntu cross-gcc packages provide the target C library + CRT objects;
+# rustc must link through them (its default `cc` is the x86_64 host compiler
+# and cannot find the target sysroot). x86_64 needs no override.
+[target.i686-unknown-linux-gnu]
+linker = "i686-linux-gnu-gcc"
+
+[target.aarch64-unknown-linux-gnu]
+linker = "aarch64-linux-gnu-gcc"
+
+[target.armv7-unknown-linux-gnueabihf]
+linker = "arm-linux-gnueabihf-gcc"
