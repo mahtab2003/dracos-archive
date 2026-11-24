@@ -1,0 +1,16 @@
+{
+  "repo": "dracos",
+  "channel": "stable",
+  "arch": "x86_64",
+  "generated": "2026-11-24",
+  "packages": [
+    {
+      "name": "hello-drac",
+      "version": "0.1.0",
+      "arch": "x86_64",
+      "file": "pool/hello-drac_0.1.0_x86_64.drac",
+      "sha256": "7ff855fb0b5c087018fed3acd2c7eed5345b47f4cbce42973c8db9d9f900e33d",
+      "size": 352
+    }
+  ]
+}

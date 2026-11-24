@@ -1,0 +1,10 @@
+[package]
+name = "dracbuild"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS build orchestrator: builds packages and images for all dracOS targets from one tree"
+
+[[bin]]
+name = "dracbuild"
+path = "src/main.rs"
