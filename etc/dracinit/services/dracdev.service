@@ -1,0 +1,14 @@
+[Unit]
+Description=dracOS device manager (coldplug + kernel uevents)
+After=
+Wants=
+
+[Service]
+Type=simple
+ExecStart=/sbin/dracdev
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal
+
+[Install]
+WantedBy=core.target

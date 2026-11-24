@@ -63,11 +63,18 @@ pub struct Termios {
 }
 
 extern "C" {
-    fn mount(source: *const c_char, target: *const c_char, fstype: *const c_char, flags: c_ulong, data: *const c_void) -> c_int;
+    fn mount(
+        source: *const c_char,
+        target: *const c_char,
+        fstype: *const c_char,
+        flags: c_ulong,
+        data: *const c_void,
+    ) -> c_int;
     fn reboot(magic1: c_int, magic2: c_int, cmd: c_int, arg: *mut c_void) -> c_int;
     fn fork() -> pid_t;
     fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
-    fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
+    fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char)
+        -> c_int;
     fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
     fn _exit(status: c_int) -> !;
     fn waitpid(pid: pid_t, status: *mut c_int, options: c_int) -> pid_t;
@@ -105,9 +112,12 @@ pub fn last_error() -> io::Error {
 /// `mount(source, target, fstype, flags)`. Returns `Ok(())` or the errno.
 pub fn do_mount(source: &str, target: &str, fstype: &str, flags: c_ulong) -> io::Result<()> {
     use std::ffi::CString;
-    let s = CString::new(source).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount source"))?;
-    let t = CString::new(target).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount target"))?;
-    let f = CString::new(fstype).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount fstype"))?;
+    let s = CString::new(source)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount source"))?;
+    let t = CString::new(target)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount target"))?;
+    let f = CString::new(fstype)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount fstype"))?;
     let r = unsafe { mount(s.as_ptr(), t.as_ptr(), f.as_ptr(), flags, std::ptr::null()) };
     if r == 0 {
         Ok(())
@@ -118,7 +128,14 @@ pub fn do_mount(source: &str, target: &str, fstype: &str, flags: c_ulong) -> io:
 
 /// `reboot(2)` — does not return on success.
 pub fn do_reboot(cmd: c_int) -> io::Result<()> {
-    let r = unsafe { reboot(LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2, cmd, std::ptr::null_mut()) };
+    let r = unsafe {
+        reboot(
+            LINUX_REBOOT_MAGIC1,
+            LINUX_REBOOT_MAGIC2,
+            cmd,
+            std::ptr::null_mut(),
+        )
+    };
     if r == 0 {
         Ok(())
     } else {
@@ -138,7 +155,8 @@ pub fn do_fork() -> io::Result<pid_t> {
 /// Replace the current process image. Only returns on error.
 pub fn do_execv(path: &str, argv: &[String]) -> io::Result<()> {
     use std::ffi::CString;
-    let cpath = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in exec path"))?;
+    let cpath = CString::new(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in exec path"))?;
     let cargs: Vec<CString> = argv
         .iter()
         .map(|a| CString::new(a.as_str()))
@@ -158,7 +176,8 @@ pub fn do_execv(path: &str, argv: &[String]) -> io::Result<()> {
 /// `env` is a list of `KEY=VALUE` strings. Only returns on error.
 pub fn do_execve(path: &str, argv: &[String], env: &[String]) -> io::Result<()> {
     use std::ffi::CString;
-    let cpath = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in exec path"))?;
+    let cpath = CString::new(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in exec path"))?;
     let cargs: Vec<CString> = argv
         .iter()
         .map(|a| CString::new(a.as_str()))
@@ -281,7 +300,8 @@ pub fn do_sync() {
 
 pub fn do_chdir(path: &str) -> io::Result<()> {
     use std::ffi::CString;
-    let p = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in chdir path"))?;
+    let p = CString::new(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in chdir path"))?;
     let r = unsafe { chdir(p.as_ptr()) };
     if r == 0 {
         Ok(())
@@ -310,7 +330,8 @@ pub fn do_setgid(gid: gid_t) -> io::Result<()> {
 
 pub fn do_initgroups(user: &str, gid: gid_t) -> io::Result<()> {
     use std::ffi::CString;
-    let u = CString::new(user).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in username"))?;
+    let u = CString::new(user)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in username"))?;
     let r = unsafe { initgroups(u.as_ptr(), gid) };
     if r == 0 {
         Ok(())
@@ -333,7 +354,8 @@ pub fn do_setgroups_list(groups: &[gid_t]) -> io::Result<()> {
 /// Open a path read/write (no controlling tty). Returns the fd.
 pub fn open_rw(path: &str) -> io::Result<c_int> {
     use std::ffi::CString;
-    let p = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in path"))?;
+    let p = CString::new(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in path"))?;
     let r = unsafe { open(p.as_ptr(), O_RDWR | O_NOCTTY) };
     if r < 0 {
         Err(last_error())
@@ -345,7 +367,8 @@ pub fn open_rw(path: &str) -> io::Result<c_int> {
 /// Open a path for append-only writing (created if missing, mode 0644).
 pub fn open_append(path: &str) -> io::Result<c_int> {
     use std::ffi::CString;
-    let p = CString::new(path).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in path"))?;
+    let p = CString::new(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in path"))?;
     let r = unsafe { open(p.as_ptr(), O_WRONLY | O_CREAT | O_APPEND | O_NOCTTY, 0o644) };
     if r < 0 {
         Err(last_error())
@@ -407,13 +430,17 @@ pub fn tcset(fd: c_int, t: &Termios) -> io::Result<()> {
 /// (e.g. unsupported hash format).
 pub fn crypt_password(password: &str, salt: &str) -> io::Result<String> {
     use std::ffi::{CStr, CString};
-    let key = CString::new(password).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in password"))?;
-    let s = CString::new(salt).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in salt"))?;
+    let key = CString::new(password)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in password"))?;
+    let s = CString::new(salt)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in salt"))?;
     let out = unsafe { crypt(key.as_ptr(), s.as_ptr()) };
     if out.is_null() {
         return Err(io::Error::new(io::ErrorKind::Other, "crypt(3) failed"));
     }
-    let text = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
+    let text = unsafe { CStr::from_ptr(out) }
+        .to_string_lossy()
+        .into_owned();
     Ok(text)
 }
 

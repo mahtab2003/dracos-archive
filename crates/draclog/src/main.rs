@@ -19,12 +19,16 @@ fn print_help() {
     println!("draclog — dracOS log reader");
     println!();
     println!("USAGE:");
-    println!("    draclog [--file <path>] [--unit <name>] [--level <level>] [--lines <n>] [--follow]");
+    println!(
+        "    draclog [--file <path>] [--unit <name>] [--level <level>] [--lines <n>] [--follow]"
+    );
     println!();
     println!("OPTIONS:");
     println!("    --file <path>    Log file to read (default: {DEFAULT_FILE})");
     println!("    --unit <name>    Only show records from this unit");
-    println!("    --level <level>  Only show records at or above this level (DEBUG|INFO|WARN|ERROR)");
+    println!(
+        "    --level <level>  Only show records at or above this level (DEBUG|INFO|WARN|ERROR)"
+    );
     println!("    --lines <n>      Only show the last n matching records");
     println!("    --follow         Keep reading as new records arrive");
     println!("    --help           Print this help");

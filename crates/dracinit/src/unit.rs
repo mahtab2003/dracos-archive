@@ -167,7 +167,11 @@ pub fn parse_unit(name: &str, text: &str) -> Result<(Unit, Vec<String>), String>
         after: Vec::new(),
         wants: Vec::new(),
         requires: Vec::new(),
-        service: if is_service { Some(Service::default()) } else { None },
+        service: if is_service {
+            Some(Service::default())
+        } else {
+            None
+        },
         wanted_by: Vec::new(),
     };
     let mut warnings = Vec::new();
@@ -179,7 +183,10 @@ pub fn parse_unit(name: &str, text: &str) -> Result<(Unit, Vec<String>), String>
         }
         if line.starts_with('[') {
             if !line.ends_with(']') {
-                return Err(format!("{name}:{}: malformed section header: {line}", lineno + 1));
+                return Err(format!(
+                    "{name}:{}: malformed section header: {line}",
+                    lineno + 1
+                ));
             }
             section = line[1..line.len() - 1].to_string();
             match section.as_str() {
@@ -203,18 +210,22 @@ pub fn parse_unit(name: &str, text: &str) -> Result<(Unit, Vec<String>), String>
             }
         };
         if section.is_empty() {
-            return Err(format!("{name}:{}: key outside any section: {line}", lineno + 1));
+            return Err(format!(
+                "{name}:{}: key outside any section: {line}",
+                lineno + 1
+            ));
         }
-        let list = |v: &str| -> Vec<String> {
-            v.split_whitespace().map(str::to_string).collect()
-        };
+        let list = |v: &str| -> Vec<String> { v.split_whitespace().map(str::to_string).collect() };
         match (section.as_str(), key) {
             ("Unit", "Description") => unit.description = value.to_string(),
             ("Unit", "After") => unit.after.extend(list(value)),
             ("Unit", "Wants") => unit.wants.extend(list(value)),
             ("Unit", "Requires") => unit.requires.extend(list(value)),
             ("Service", _) if !is_service => {
-                return Err(format!("{name}:{}: [Service] in a .target file", lineno + 1));
+                return Err(format!(
+                    "{name}:{}: [Service] in a .target file",
+                    lineno + 1
+                ));
             }
             ("Service", "Type") => {
                 let svc = unit.service.as_mut().unwrap();
@@ -258,13 +269,14 @@ pub fn parse_unit(name: &str, text: &str) -> Result<(Unit, Vec<String>), String>
             ("Service", "RestartSec") => {
                 let svc = unit.service.as_mut().unwrap();
                 svc.restart_sec = value.parse::<u64>().map_err(|_| {
-                    format!("{name}:{}: RestartSec must be a number of seconds", lineno + 1)
+                    format!(
+                        "{name}:{}: RestartSec must be a number of seconds",
+                        lineno + 1
+                    )
                 })?;
             }
             ("Service", "User") => unit.service.as_mut().unwrap().user = Some(value.to_string()),
-            ("Service", "Group") => {
-                unit.service.as_mut().unwrap().group = Some(value.to_string())
-            }
+            ("Service", "Group") => unit.service.as_mut().unwrap().group = Some(value.to_string()),
             ("Service", "Environment") => {
                 let svc = unit.service.as_mut().unwrap();
                 let (k, v) = value.split_once('=').ok_or_else(|| {
@@ -389,7 +401,10 @@ where
             if names.contains(dep) {
                 // dep must come first: edge dep -> name.
                 *indegree.get_mut(name).unwrap() += 1;
-                dependents.entry(dep.clone()).or_default().push(name.clone());
+                dependents
+                    .entry(dep.clone())
+                    .or_default()
+                    .push(name.clone());
             }
         }
     }
@@ -426,10 +441,7 @@ where
             .filter(|n| !ordered.iter().any(|u| &u.name == *n))
             .cloned()
             .collect();
-        return Err(format!(
-            "dependency cycle involving: {}",
-            stuck.join(", ")
-        ));
+        return Err(format!("dependency cycle involving: {}", stuck.join(", ")));
     }
     Ok((ordered, warnings))
 }
@@ -456,7 +468,13 @@ mod tests {
         assert_eq!(s.restart, RestartPolicy::OnFailure);
         assert_eq!(s.restart_sec, 3);
         assert_eq!(s.user.as_deref(), Some("drac"));
-        assert_eq!(s.environment, vec![("FOO".into(), "bar".into()), ("BAZ".into(), "qux quux".into())]);
+        assert_eq!(
+            s.environment,
+            vec![
+                ("FOO".into(), "bar".into()),
+                ("BAZ".into(), "qux quux".into())
+            ]
+        );
         assert_eq!(s.working_directory.as_deref(), Some("/tmp"));
         assert_eq!(s.output, Output::Console);
         assert_eq!(s.timeout_stop_sec, 5);
@@ -486,7 +504,10 @@ mod tests {
 
     #[test]
     fn split_words_quoting() {
-        assert_eq!(split_words("/bin/echo a b").unwrap(), vec!["/bin/echo", "a", "b"]);
+        assert_eq!(
+            split_words("/bin/echo a b").unwrap(),
+            vec!["/bin/echo", "a", "b"]
+        );
         assert_eq!(
             split_words("cmd \"a b\" 'c d' e\\ f").unwrap(),
             vec!["cmd", "a b", "c d", "e f"]
@@ -501,9 +522,21 @@ mod tests {
         let add = |m: &mut HashMap<String, Unit>, name: &str, text: &str| {
             m.insert(name.to_string(), parse_unit(name, text).unwrap().0);
         };
-        add(&mut m, "multi-user.target", "[Unit]\nDescription=Multi-user\nWants=core.target getty.service\nAfter=core.target\n");
-        add(&mut m, "core.target", "[Unit]\nDescription=Core\nWants=dracdev.service\n");
-        add(&mut m, "dracdev.service", "[Unit]\nDescription=Devices\nAfter=core.target\n[Service]\nExecStart=/sbin/dracdev\n");
+        add(
+            &mut m,
+            "multi-user.target",
+            "[Unit]\nDescription=Multi-user\nWants=core.target getty.service\nAfter=core.target\n",
+        );
+        add(
+            &mut m,
+            "core.target",
+            "[Unit]\nDescription=Core\nWants=dracdev.service\n",
+        );
+        add(
+            &mut m,
+            "dracdev.service",
+            "[Unit]\nDescription=Devices\nAfter=core.target\n[Service]\nExecStart=/sbin/dracdev\n",
+        );
         add(&mut m, "getty.service", "[Unit]\nDescription=Getty\nAfter=core.target dracdev.service\n[Service]\nExecStart=/sbin/dracgetty tty1\nRestart=always\n");
         m
     }
@@ -518,8 +551,10 @@ mod tests {
         // core.target first (multi-user After core.target), dracdev before
         // getty (getty After dracdev), multi-user last.
         assert_eq!(names[0], "core.target");
-        assert!(names.iter().position(|n| *n == "dracdev.service").unwrap()
-            < names.iter().position(|n| *n == "getty.service").unwrap());
+        assert!(
+            names.iter().position(|n| *n == "dracdev.service").unwrap()
+                < names.iter().position(|n| *n == "getty.service").unwrap()
+        );
         assert_eq!(*names.last().unwrap(), "multi-user.target");
         assert_eq!(names.len(), 4);
     }
@@ -527,7 +562,11 @@ mod tests {
     #[test]
     fn boot_order_missing_wants_is_warning() {
         let mut units = fixture_units();
-        units.get_mut("core.target").unwrap().wants.push("ghost.service".into());
+        units
+            .get_mut("core.target")
+            .unwrap()
+            .wants
+            .push("ghost.service".into());
         let load = |n: &str| units.get(n).cloned();
         let (order, warns) = boot_order("multi-user.target", &load).unwrap();
         assert_eq!(warns.len(), 1);
@@ -538,7 +577,11 @@ mod tests {
     #[test]
     fn boot_order_missing_requires_is_fatal() {
         let mut units = fixture_units();
-        units.get_mut("core.target").unwrap().requires.push("ghost.service".into());
+        units
+            .get_mut("core.target")
+            .unwrap()
+            .requires
+            .push("ghost.service".into());
         let load = |n: &str| units.get(n).cloned();
         assert!(boot_order("multi-user.target", &load).is_err());
     }
@@ -546,10 +589,45 @@ mod tests {
     #[test]
     fn boot_order_cycle_is_fatal() {
         let mut units = fixture_units();
-        units.get_mut("dracdev.service").unwrap().after.push("getty.service".into());
+        units
+            .get_mut("dracdev.service")
+            .unwrap()
+            .after
+            .push("getty.service".into());
         // getty After dracdev AND dracdev After getty = cycle.
         let load = |n: &str| units.get(n).cloned();
         let err = boot_order("multi-user.target", &load).unwrap_err();
         assert!(err.contains("cycle"));
+    }
+
+    /// The unit files shipped in `etc/dracinit/services/` must parse with
+    /// zero warnings, and `core.target` must pull in `dracdev.service`
+    /// before itself.
+    #[test]
+    fn shipped_unit_files_parse() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../etc/dracinit/services");
+        let mut units = HashMap::new();
+        for name in ["dracdev.service", "core.target"] {
+            let text = std::fs::read_to_string(dir.join(name))
+                .unwrap_or_else(|e| panic!("cannot read shipped {name}: {e}"));
+            let (unit, warns) = parse_unit(name, &text).unwrap();
+            assert!(warns.is_empty(), "{name} warnings: {warns:?}");
+            units.insert(name.to_string(), unit);
+        }
+        let dracdev = units.get("dracdev.service").unwrap();
+        assert_eq!(
+            dracdev.service.as_ref().unwrap().exec_start,
+            vec!["/sbin/dracdev"]
+        );
+        assert_eq!(
+            dracdev.service.as_ref().unwrap().restart,
+            RestartPolicy::OnFailure
+        );
+        let load = |n: &str| units.get(n).cloned();
+        let (order, warns) = boot_order("core.target", &load).unwrap();
+        assert!(warns.is_empty());
+        let names: Vec<&str> = order.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(names, vec!["dracdev.service", "core.target"]);
     }
 }

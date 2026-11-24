@@ -52,12 +52,12 @@ pub fn parse_passwd(text: &str) -> Result<HashMap<String, PasswdEntry>, String> 
                 f.len()
             ));
         }
-        let uid: u32 = f[2].parse().map_err(|_| {
-            format!("/etc/passwd:{}: bad uid '{}'", lineno + 1, f[2])
-        })?;
-        let gid: u32 = f[3].parse().map_err(|_| {
-            format!("/etc/passwd:{}: bad gid '{}'", lineno + 1, f[3])
-        })?;
+        let uid: u32 = f[2]
+            .parse()
+            .map_err(|_| format!("/etc/passwd:{}: bad uid '{}'", lineno + 1, f[2]))?;
+        let gid: u32 = f[3]
+            .parse()
+            .map_err(|_| format!("/etc/passwd:{}: bad gid '{}'", lineno + 1, f[3]))?;
         if map
             .insert(
                 f[0].to_string(),
@@ -134,9 +134,9 @@ pub fn parse_group(text: &str) -> Result<HashMap<String, GroupEntry>, String> {
                 f.len()
             ));
         }
-        let gid: u32 = f[2].parse().map_err(|_| {
-            format!("/etc/group:{}: bad gid '{}'", lineno + 1, f[2])
-        })?;
+        let gid: u32 = f[2]
+            .parse()
+            .map_err(|_| format!("/etc/group:{}: bad gid '{}'", lineno + 1, f[2]))?;
         let members: Vec<String> = if f[3].is_empty() {
             Vec::new()
         } else {

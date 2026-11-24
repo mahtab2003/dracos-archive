@@ -17,9 +17,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LOGIN_BIN: &str = "/sbin/draclogin";
 
 fn print_issue(out: &mut impl Write) {
-    let issue = std::fs::read_to_string("/etc/issue").unwrap_or_else(|_| {
-        "dracOS \\n \\l\n\n".to_string()
-    });
+    let issue =
+        std::fs::read_to_string("/etc/issue").unwrap_or_else(|_| "dracOS \\n \\l\n\n".to_string());
     // Minimal escape expansion: \n = hostname, \l = tty name is handled by
     // the caller replacing \l before this point; here keep it simple and
     // expand \n only.
@@ -107,7 +106,10 @@ fn main() -> ExitCode {
                 match do_execv(LOGIN_BIN, &argv) {
                     Ok(()) => do_exit(0),
                     Err(e) => {
-                        let _ = write_all(2, format!("dracgetty: exec {LOGIN_BIN} failed: {e}\n").as_bytes());
+                        let _ = write_all(
+                            2,
+                            format!("dracgetty: exec {LOGIN_BIN} failed: {e}\n").as_bytes(),
+                        );
                         do_exit(127);
                     }
                 }

@@ -10,11 +10,11 @@
 //! the main loop. Shutdown (SIGTERM → power off, SIGINT → reboot) stops
 //! services in reverse start order, syncs, and calls `reboot(2)`.
 
-use draclog::{Level, Logger};
 use dracinit::cmdline::read_cmdline;
 use dracinit::passwd::{parse_group, parse_passwd};
 use dracinit::sys::*;
 use dracinit::unit::{boot_order, parse_unit, Output, RestartPolicy, ServiceType, Unit};
+use draclog::{Level, Logger};
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::ExitCode;
@@ -94,10 +94,16 @@ fn load_accounts(log: &Logger) -> Accounts {
         .ok()
         .and_then(|t| parse_group(&t).ok());
     if passwd.is_none() {
-        log.warn("dracinit", "/etc/passwd unreadable or malformed — User= will fail");
+        log.warn(
+            "dracinit",
+            "/etc/passwd unreadable or malformed — User= will fail",
+        );
     }
     if group.is_none() {
-        log.warn("dracinit", "/etc/group unreadable or malformed — Group= will fail");
+        log.warn(
+            "dracinit",
+            "/etc/group unreadable or malformed — Group= will fail",
+        );
     }
     Accounts {
         passwd: passwd.unwrap_or_default(),
@@ -165,11 +171,7 @@ fn child_env(unit: &Unit) -> Vec<String> {
 /// The child (single-threaded, about to exec) uses only async-signal-safe
 /// calls: setsid, chdir, setgid/setuid, dup2, execve. On exec failure it
 /// writes a one-line diagnostic to fd 2 and exits 127.
-fn spawn(
-    unit: &Unit,
-    accounts: &Accounts,
-    log: &Logger,
-) -> Result<pid_t, String> {
+fn spawn(unit: &Unit, accounts: &Accounts, log: &Logger) -> Result<pid_t, String> {
     let svc = unit.service.as_ref().unwrap();
     if svc.exec_start.is_empty() {
         return Err("no ExecStart".to_string());
@@ -178,9 +180,10 @@ fn spawn(
     let (uid, gid) = match (&svc.user, &svc.group) {
         (None, None) => (None, None),
         (Some(user), group) => {
-            let entry = accounts.passwd.get(user).ok_or_else(|| {
-                format!("unknown user '{user}' in User=")
-            })?;
+            let entry = accounts
+                .passwd
+                .get(user)
+                .ok_or_else(|| format!("unknown user '{user}' in User="))?;
             let gid = match group {
                 Some(g) => accounts
                     .group
@@ -276,20 +279,13 @@ fn spawn(
         }
     }
     // ---- parent ----
-    log.debug(
-        "dracinit",
-        &format!("started {} (pid {pid})", unit.name),
-    );
+    log.debug("dracinit", &format!("started {} (pid {pid})", unit.name));
     Ok(pid)
 }
 
 /// Start one unit: `oneshot` runs synchronously and its exit status is
 /// returned; `simple` is forked and supervised.
-fn start_service(
-    rs: &mut RunningService,
-    accounts: &Accounts,
-    log: &Logger,
-) {
+fn start_service(rs: &mut RunningService, accounts: &Accounts, log: &Logger) {
     let svc = rs.unit.service.as_ref().unwrap();
     match spawn(&rs.unit, accounts, log) {
         Ok(pid) => {
@@ -318,10 +314,7 @@ fn start_service(
                         }
                     }
                     Err(e) => {
-                        log.error(
-                            "dracinit",
-                            &format!("{} wait failed: {e}", rs.name()),
-                        );
+                        log.error("dracinit", &format!("{} wait failed: {e}", rs.name()));
                         rs.state = State::Failed;
                     }
                 }
@@ -396,7 +389,10 @@ fn reap(services: &mut [RunningService], log: &Logger) -> bool {
                 }
             }
         } else {
-            log.debug("dracinit", &format!("reaped orphan pid {pid} ({})", describe_status(status)));
+            log.debug(
+                "dracinit",
+                &format!("reaped orphan pid {pid} ({})", describe_status(status)),
+            );
         }
     }
     changed
@@ -405,7 +401,8 @@ fn reap(services: &mut [RunningService], log: &Logger) -> bool {
 /// Schedule a restart honouring the 5-restarts-in-60s rate limit.
 fn schedule_restart(rs: &mut RunningService, log: &Logger, why: &str) {
     let now = Instant::now();
-    rs.restarts.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+    rs.restarts
+        .retain(|t| now.duration_since(*t) < Duration::from_secs(60));
     if rs.restarts.len() >= 5 {
         log.error(
             "dracinit",
@@ -445,7 +442,10 @@ fn rescue_shell(log: &Logger) -> ! {
         "dracinit",
         "entering rescue mode — type 'exit' to power off",
     );
-    let _ = write_all(2, b"\ndracOS rescue shell (PID 1 failed to boot normally)\n");
+    let _ = write_all(
+        2,
+        b"\ndracOS rescue shell (PID 1 failed to boot normally)\n",
+    );
     match do_fork() {
         Ok(0) => {
             let argv = vec![RESCUE_SHELL.to_string()];
@@ -550,7 +550,10 @@ fn stop_all(services: &mut [RunningService], log: &Logger) {
             std::thread::sleep(Duration::from_millis(50));
         }
         if rs.pid.is_some() {
-            log.warn("dracinit", &format!("{name} did not stop in {timeout} s — SIGKILL"));
+            log.warn(
+                "dracinit",
+                &format!("{name} did not stop in {timeout} s — SIGKILL"),
+            );
             let _ = do_kill(pid, SIGKILL);
             let _ = wait_for(pid);
         }
@@ -579,7 +582,10 @@ fn main() -> ExitCode {
     }
 
     if do_getpid() != 1 {
-        eprintln!("dracinit: refusing to run as PID {} (must be PID 1)", do_getpid());
+        eprintln!(
+            "dracinit: refusing to run as PID {} (must be PID 1)",
+            do_getpid()
+        );
         return ExitCode::from(2);
     }
 
@@ -603,7 +609,10 @@ fn main() -> ExitCode {
 
     // Early console-only logging until the ring file opens.
     let early = Logger::console_only(Level::Info);
-    early.info("dracinit", &format!("dracOS dracinit {VERSION} starting (PID 1)"));
+    early.info(
+        "dracinit",
+        &format!("dracOS dracinit {VERSION} starting (PID 1)"),
+    );
 
     mount_or_warn(&early, "proc", "/proc", "proc");
     mount_or_warn(&early, "sysfs", "/sys", "sysfs");

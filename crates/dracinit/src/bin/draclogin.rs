@@ -13,9 +13,9 @@
 //! `USER`/`HOME`/`SHELL`/`PATH`, exec the user's shell as a login shell
 //! (argv[0] `-<basename>`). Three failed attempts → 5 s delay, exit 1.
 
-use draclog::{Level, Logger};
 use dracinit::passwd::{parse_group, parse_passwd, parse_shadow, supplementary_gids};
 use dracinit::sys::*;
+use draclog::{Level, Logger};
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -130,7 +130,10 @@ fn main() -> ExitCode {
     let shadow_entry = match shadow.get(&user) {
         Some(e) => e.clone(),
         None => {
-            log.error("draclogin", &format!("no shadow entry for '{user}' — refusing login"));
+            log.error(
+                "draclogin",
+                &format!("no shadow entry for '{user}' — refusing login"),
+            );
             eprintln!("Login incorrect");
             return ExitCode::FAILURE;
         }
@@ -138,7 +141,10 @@ fn main() -> ExitCode {
 
     // Locked accounts.
     if shadow_entry.hash == "!" || shadow_entry.hash == "*" {
-        log.warn("draclogin", &format!("login failed: account '{user}' is locked"));
+        log.warn(
+            "draclogin",
+            &format!("login failed: account '{user}' is locked"),
+        );
         eprintln!("Login incorrect");
         return ExitCode::FAILURE;
     }
@@ -177,7 +183,10 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    log.info("draclogin", &format!("login succeeded for '{user}' (uid {})", entry.uid));
+    log.info(
+        "draclogin",
+        &format!("login succeeded for '{user}' (uid {})", entry.uid),
+    );
 
     // Supplementary groups from /etc/group (best effort — failure to read
     // the file only drops extras, never the primary gid).
@@ -198,7 +207,11 @@ fn main() -> ExitCode {
         log.error("draclogin", &format!("setuid failed for '{user}'"));
         return ExitCode::FAILURE;
     }
-    let home = if entry.home.is_empty() { "/".to_string() } else { entry.home.clone() };
+    let home = if entry.home.is_empty() {
+        "/".to_string()
+    } else {
+        entry.home.clone()
+    };
     if do_chdir(&home).is_err() {
         let _ = do_chdir("/");
     }

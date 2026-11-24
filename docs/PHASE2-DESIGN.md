@@ -1,6 +1,6 @@
 # dracOS Phase 2 — Core system design
 
-Date: 2026-11-24 · Status: M1 in progress (dracinit + draclog + getty/login)
+Date: 2026-11-24 · Status: M1 DONE, M2 DONE (dracdev + unit files + host/live tests); M3 next (QEMU integration)
 Plan refs: §5 Area C (init & services), §10 Phase 2, §11 (testing & break-it).
 
 ## Goal
@@ -78,13 +78,35 @@ shell/tools until Phase 3 (`dracsh`/`drac-coreutils`).
 - Root login on the serial console is allowed in Phase 2 test images only;
   production policy (Phase 7) restricts it.
 
-### `dracdev` (M2, next step)
-- Coldplug: scan `/sys/class`, `/sys/dev/{char,block}` for `dev` files
-  (`major:minor`), `mknod` missing nodes in `/dev`.
-- Hotplug: `NETLINK_KOBJECT_UEVENT` listener, `add`/`remove` → create/remove
-  nodes; `change` → logged only.
-- Runs as a `dracinit` service (`dracdev.service`, `Type=simple`,
-  `After=` nothing, wanted by `core.target`).
+### `dracdev` (M2 — DONE 2026-11-24, code + host/live tests; QEMU integration is M3)
+- Coldplug: scans `/sys/dev/{char,block}` for `major:minor` entries, reads
+  each device's `uevent` file for `DEVNAME`, `mknod`s missing nodes in
+  `/dev` (0660, parents created). Scans `/sys/dev` only, not `/sys/class`:
+  every device with a `dev_t` appears under `/sys/dev`; class entries
+  without a `dev` file need no node.
+- Hotplug: `NETLINK_KOBJECT_UEVENT` listener (bound to group 1),
+  `add`/`remove` → create/remove nodes; `change` → logged only.
+  Malformed uevents are warnings, never a daemon crash. A `DEVNAME` is
+  validated before use (no absolute paths, no `..`, no empty components).
+  An existing node with the right type + `dev_t` is left alone; a stale
+  node is replaced (never follows symlinks).
+- Runs as a `dracinit` service (`etc/dracinit/services/dracdev.service`,
+  `Type=simple`, `Restart=on-failure`, `WantedBy=core.target`);
+  `core.target` pulls it in. Binary path `/sbin/dracdev` (matches the
+  `dracinit` unit-test fixture). `--coldplug-only` mode for one-shot use.
+- Tests on VPS: **10/10 lib unit tests** (uevent parse, makedev round-trip,
+  DEVNAME validation, coldplug skip/missing-sysfs) + **2/2 live tests under
+  sudo** (real `mknod` coldplug: 6 nodes incl. nested `snd/controlC0`,
+  idempotent re-run, stale-node replacement; synthetic netlink uevent
+  injection: add → node created, change → logged only, remove → node
+  gone, SIGTERM → clean exit 0). Release binary 534 KB, 0 warnings,
+  workspace `cargo fmt --check` clean on the VPS toolchain.
+- Correction found during M2: M1's "rustfmt clean" claim was wrong —
+  `rustfmt` was never installed on the VPS (component added this run,
+  1.11.0-stable) and the build toolchain flagged 55 diff hunks in
+  `dracinit`/`draclog`. Fixed with `cargo fmt` this run; whole workspace
+  now fmt-clean on the VPS toolchain. `Cargo.lock` committed this run
+  (reproducible builds).
 
 ## Targets
 - `core.target`: `dracdev.service`, `draclog` (implicit — PID 1 logs

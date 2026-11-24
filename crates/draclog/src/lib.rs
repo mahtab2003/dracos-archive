@@ -102,7 +102,9 @@ impl Record {
         if !ts.ends_with('Z') || ts.len() < 20 {
             return Err(format!("bad timestamp in log line: {line}"));
         }
-        let rest = rest.strip_prefix('[').ok_or_else(|| format!("no '[' in log line: {line}"))?;
+        let rest = rest
+            .strip_prefix('[')
+            .ok_or_else(|| format!("no '[' in log line: {line}"))?;
         let (level_s, rest) = rest
             .split_once("] ")
             .ok_or_else(|| format!("no '] ' in log line: {line}"))?;
@@ -137,9 +139,7 @@ pub fn now_rfc3339() -> String {
     let hour = secs_of_day / 3600;
     let minute = (secs_of_day % 3600) / 60;
     let second = secs_of_day % 60;
-    format!(
-        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{micros:06}Z"
-    )
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{micros:06}Z")
 }
 
 /// Days since 1970-01-01 → (year, month, day). Howard Hinnant's civil

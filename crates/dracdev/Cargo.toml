@@ -1,0 +1,17 @@
+[package]
+name = "dracdev"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS device manager: coldplug scan + kernel uevent listener, mknod device nodes"
+
+[dependencies]
+draclog = { path = "../draclog" }
+
+[[bin]]
+name = "dracdev"
+path = "src/main.rs"
+
+[lib]
+name = "dracdev"
+path = "src/lib.rs"
