@@ -1,0 +1,13 @@
+[Unit]
+Description=Virtual console (tty1) login prompt
+After=core.target
+
+[Service]
+Type=simple
+ExecStart=/sbin/dracgetty tty1
+Restart=always
+RestartSec=1
+StandardOutput=console
+
+[Install]
+WantedBy=multi-user.target

@@ -211,6 +211,14 @@ fn spawn(unit: &Unit, accounts: &Accounts, log: &Logger) -> Result<pid_t, String
     let pid = do_fork().map_err(|e| format!("fork failed: {e}"))?;
     if pid == 0 {
         // ---- child ----
+        // Reset the signal dispositions inherited from PID 1 (see
+        // default_signal): a service must die on SIGTERM like a normal
+        // process, or stop_all's SIGTERM is a no-op and shutdown waits out
+        // the full TimeoutStopSec per service.
+        default_signal(SIGTERM);
+        default_signal(SIGINT);
+        default_signal(SIGHUP);
+        default_signal(SIGPIPE);
         let _ = do_setsid();
         if let Some(dir) = &workdir {
             if do_chdir(dir).is_err() {
@@ -448,6 +456,12 @@ fn rescue_shell(log: &Logger) -> ! {
     );
     match do_fork() {
         Ok(0) => {
+            // Same reset as a spawned service: the rescue shell must get
+            // default signal behaviour (Ctrl-C interrupts, SIGTERM kills).
+            default_signal(SIGTERM);
+            default_signal(SIGINT);
+            default_signal(SIGHUP);
+            default_signal(SIGPIPE);
             let argv = vec![RESCUE_SHELL.to_string()];
             let env = vec!["PATH=/usr/sbin:/usr/bin:/sbin:/bin".to_string()];
             match do_execve(RESCUE_SHELL, &argv, &env) {

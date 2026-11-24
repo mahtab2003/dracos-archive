@@ -25,9 +25,17 @@ pub const SIGPIPE: c_int = 13;
 pub const SIG_DFL: usize = 0;
 pub const SIG_IGN: usize = 1;
 
-/// Linux `reboot(2)` magic numbers.
-pub const LINUX_REBOOT_MAGIC1: c_int = 0xfee1dead_u32 as c_int;
-pub const LINUX_REBOOT_MAGIC2: c_int = 672_274_793; // 0x28121969
+/// Linux `reboot(2)` command codes (passed to glibc's `reboot(3)`).
+///
+/// NOTE: glibc's `reboot` wrapper takes ONE argument — the command — and
+/// supplies the `LINUX_REBOOT_MAGIC1`/`MAGIC2` values itself when it makes
+/// the raw syscall. Declaring it with the raw 4-argument syscall signature
+/// (`reboot(magic1, magic2, cmd, arg)`) is a real bug this code had: the
+/// first magic (0xfee1dead) landed in the `howto` slot, the kernel saw an
+/// unknown command and returned EINVAL, and every shutdown hung in
+/// `shutdown()`'s "halting in a loop" branch (found by the M3 break-it
+/// suite, 2026-11-24: `reboot(2) failed: Invalid argument (os error 22)`
+/// in all six poweroff scenarios).
 pub const RB_AUTOBOOT: c_int = 0x0123_4567;
 pub const RB_POWER_OFF: c_int = 0x4321_fedc_u32 as c_int;
 pub const RB_HALT_SYSTEM: c_int = 0xcdef_0123_u32 as c_int;
@@ -70,7 +78,7 @@ extern "C" {
         flags: c_ulong,
         data: *const c_void,
     ) -> c_int;
-    fn reboot(magic1: c_int, magic2: c_int, cmd: c_int, arg: *mut c_void) -> c_int;
+    fn reboot(howto: c_int) -> c_int;
     fn fork() -> pid_t;
     fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
     fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char)
@@ -126,16 +134,11 @@ pub fn do_mount(source: &str, target: &str, fstype: &str, flags: c_ulong) -> io:
     }
 }
 
-/// `reboot(2)` — does not return on success.
+/// `reboot(2)` via glibc's one-argument wrapper — does not return on success.
+/// (glibc supplies the reboot magic numbers itself; see the note on the
+/// `RB_*` constants above.)
 pub fn do_reboot(cmd: c_int) -> io::Result<()> {
-    let r = unsafe {
-        reboot(
-            LINUX_REBOOT_MAGIC1,
-            LINUX_REBOOT_MAGIC2,
-            cmd,
-            std::ptr::null_mut(),
-        )
-    };
+    let r = unsafe { reboot(cmd) };
     if r == 0 {
         Ok(())
     } else {
@@ -291,6 +294,17 @@ pub fn install_handler(signum: c_int, handler: extern "C" fn(c_int)) {
 pub fn ignore_signal(signum: c_int) {
     unsafe {
         signal(signum, SIG_IGN);
+    }
+}
+
+/// Reset a signal to its default disposition. PID 1's children need this:
+/// dracinit catches SIGTERM/SIGINT and ignores SIGHUP/SIGPIPE, but a
+/// service (or the rescue shell) must get default behaviour — die on
+/// SIGTERM — or `stop_all`'s SIGTERM and `killall` from a shell are no-ops
+/// (the inherited handler only sets a flag the child never checks).
+pub fn default_signal(signum: c_int) {
+    unsafe {
+        signal(signum, SIG_DFL);
     }
 }
 

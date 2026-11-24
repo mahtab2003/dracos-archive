@@ -601,14 +601,20 @@ mod tests {
     }
 
     /// The unit files shipped in `etc/dracinit/services/` must parse with
-    /// zero warnings, and `core.target` must pull in `dracdev.service`
-    /// before itself.
+    /// zero warnings, and `multi-user.target` must pull in `dracdev` first,
+    /// then `core.target`, then both gettys, then itself.
     #[test]
     fn shipped_unit_files_parse() {
         let dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../etc/dracinit/services");
         let mut units = HashMap::new();
-        for name in ["dracdev.service", "core.target"] {
+        for name in [
+            "dracdev.service",
+            "core.target",
+            "getty-console.service",
+            "getty-tty1.service",
+            "multi-user.target",
+        ] {
             let text = std::fs::read_to_string(dir.join(name))
                 .unwrap_or_else(|e| panic!("cannot read shipped {name}: {e}"));
             let (unit, warns) = parse_unit(name, &text).unwrap();
@@ -629,5 +635,18 @@ mod tests {
         assert!(warns.is_empty());
         let names: Vec<&str> = order.iter().map(|u| u.name.as_str()).collect();
         assert_eq!(names, vec!["dracdev.service", "core.target"]);
+        let (order, warns) = boot_order("multi-user.target", &load).unwrap();
+        assert!(warns.is_empty());
+        let names: Vec<&str> = order.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "dracdev.service",
+                "core.target",
+                "getty-console.service",
+                "getty-tty1.service",
+                "multi-user.target"
+            ]
+        );
     }
 }

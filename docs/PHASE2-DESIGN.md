@@ -1,6 +1,6 @@
 # dracOS Phase 2 — Core system design
 
-Date: 2026-11-24 · Status: M1 DONE, M2 DONE (dracdev + unit files + host/live tests); M3 next (QEMU integration)
+Date: 2026-11-24 · Status: **Phase 2 DONE** (M1 + M2 + M3, gate passed — report docs/PHASE2-REPORT.md); Phase 3 next (dracsh + drac-coreutils)
 Plan refs: §5 Area C (init & services), §10 Phase 2, §11 (testing & break-it).
 
 ## Goal
@@ -54,6 +54,13 @@ shell/tools until Phase 3 (`dracsh`/`drac-coreutils`).
   per policy (`on-failure`: non-zero exit or signal; `always`: any exit;
   `RestartSec` delay between attempts, max 5 restarts in 60 s then the
   service is marked failed and left stopped — no infinite respawn loop).
+  **Signal reset (M3 fix, 2026-11-24):** the forked child resets
+  SIGTERM/SIGINT/SIGHUP/SIGPIPE to `SIG_DFL` before `execve` — PID 1's
+  own dispositions are inherited across `fork`, and without the reset a
+  service's SIGTERM handler is dracinit's flag-setter, which the child
+  never checks, so `stop_all`'s SIGTERM (and `killall` from a shell) was
+  a no-op and shutdown waited out the full `TimeoutStopSec` per service.
+  The rescue shell fork resets the same four signals.
 - **Shutdown:** SIGTERM/SIGINT → stop services in reverse start order
   (SIGTERM, wait `TimeoutStopSec`, SIGKILL), `sync`, then `reboot(2)`:
   `RB_POWER_OFF` on SIGTERM from `poweroff` semantics, `RB_AUTOBOOT` on
@@ -125,8 +132,13 @@ shell/tools until Phase 3 (`dracsh`/`drac-coreutils`).
 - QEMU serial-console boot test: banner → services start in order →
   getty prompt on ttyS0 → scripted login via serial pty → `poweroff`.
 - Break-it (per plan §11): corrupt unit file, dependency cycle, killed
-  service child (restart policy), missing `Requires` unit, truncated
+  service child, missing `Requires` unit, truncated
   `/etc/passwd`, wrong password ×3, PID 1 SIGTERM → clean poweroff.
+  M3 findings (2026-11-24, fixed + re-verified): (1) `reboot(2)` FFI
+  must use glibc's 1-arg wrapper — the raw 4-arg syscall signature
+  returns EINVAL and hangs every shutdown; (2) a crash test must use
+  SIGKILL — dracdev handles SIGTERM gracefully (exit 0), which
+  `Restart=on-failure` correctly treats as a clean stop.
 
 ## Non-goals for Phase 2
 - No socket activation, no timers (plan Area C lists them; they land as

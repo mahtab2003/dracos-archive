@@ -1,0 +1,13 @@
+[Unit]
+Description=Serial console login prompt
+After=core.target
+
+[Service]
+Type=simple
+ExecStart=/sbin/dracgetty console
+Restart=always
+RestartSec=1
+StandardOutput=console
+
+[Install]
+WantedBy=multi-user.target
