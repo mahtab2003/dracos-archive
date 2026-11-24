@@ -9,6 +9,9 @@ SRC=$PWD/src
 SYSROOT=~/dracos/sysroot/x86_64
 LOG=$PWD/glibc-x86_64.log
 export PATH="$HOME/dracos/toolchain/bin:$HOME/.cargo/bin:$PATH"
+# glibc 2.44 requires GCC >= 12.1 (configure rejects host gcc 11.4);
+# gcc-12 12.3.0 installed via apt on the VPS 2026-11-24.
+export CC=gcc-12 CXX=g++-12
 
 prep() {
   mkdir -p "$SRC" "$SYSROOT"
