@@ -5,9 +5,10 @@
 //! with piped stdin it runs the piped text as a script.
 
 use dracsh::lexer::{lex, LexError};
+use dracsh::lineedit::{read_line, ReadLineOutcome};
 use dracsh::shell::Shell;
 use dracsh::sys;
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, Read, Write};
 
 const VERSION: &str = "dracsh 0.1.0 (dracOS Phase 3)";
 
@@ -99,13 +100,16 @@ fn main() {
 }
 
 fn run_or_report(shell: &mut Shell, text: &str) -> i32 {
-    match shell.run_text(text) {
+    let status = match shell.run_text(text) {
         Ok(status) => shell.exit_requested.unwrap_or(status),
         Err(e) => {
             eprintln!("dracsh: {e}");
             1
         }
-    }
+    };
+    // The shell is exiting: run the EXIT trap (once) first.
+    shell.run_exit_trap();
+    status
 }
 
 /// Login shells source `/etc/profile` then `~/.profile` (missing files
@@ -136,13 +140,14 @@ fn repl(shell: &mut Shell) {
     sys::ignore_signal(sys::SIGTSTP);
     sys::ignore_signal(sys::SIGTTIN);
     sys::ignore_signal(sys::SIGTTOU);
+    load_history(shell);
 
-    let stdin = io::stdin();
     loop {
         for note in shell.reap_jobs() {
             println!("{note}");
         }
         if let Some(code) = shell.exit_requested {
+            shell.run_exit_trap();
             let _ = io::stdout().flush();
             std::process::exit(code);
         }
@@ -150,47 +155,124 @@ fn repl(shell: &mut Shell) {
             .get_var("PS1")
             .cloned()
             .unwrap_or_else(|| "dracos$ ".to_string());
-        print!("{}", shell.expand_prompt(&ps1));
-        let _ = io::stdout().flush();
+        let prompt = shell.expand_prompt(&ps1);
 
-        // Read one logical command, continuing (PS2) while the input
-        // ends in an unterminated quote or substitution.
+        // Read one logical command with line editing, continuing
+        // (PS2) while the input ends in an unterminated quote or
+        // substitution, or a heredoc still needs its body.
         let mut input = String::new();
+        let mut eof = false;
         loop {
-            let mut line = String::new();
-            match stdin.lock().read_line(&mut line) {
-                Ok(0) => {
-                    // EOF (Ctrl-D): exit with the last status.
-                    println!();
-                    let _ = io::stdout().flush();
-                    std::process::exit(shell.last_status);
+            match read_line(
+                &prompt_or_continuation(shell, &input, &prompt),
+                &mut shell.history,
+            ) {
+                ReadLineOutcome::Line(line) => {
+                    input.push_str(&line);
+                    input.push('\n');
                 }
-                Ok(_) => {}
-                Err(_) => std::process::exit(shell.last_status),
+                ReadLineOutcome::Interrupt => {
+                    // Ctrl-C on an empty line: fresh prompt.
+                    input.clear();
+                    break;
+                }
+                ReadLineOutcome::Eof => {
+                    eof = true;
+                    break;
+                }
             }
-            input.push_str(&line);
             match lex(&input) {
-                Ok(_) => break,
-                Err(LexError::Unterminated(_)) => {
-                    let ps2 = shell
-                        .get_var("PS2")
-                        .cloned()
-                        .unwrap_or_else(|| "> ".to_string());
-                    print!("{}", shell.expand_prompt(&ps2));
-                    let _ = io::stdout().flush();
-                }
-                Err(_) => break, // run_text will report the real error
+                Ok(out) if out.incomplete.is_empty() => break,
+                Ok(_) => {}                          // heredoc body still coming: PS2
+                Err(LexError::Unterminated(_)) => {} // PS2
+                Err(_) => break,                     // run_text will report the real error
             }
+        }
+        if eof {
+            shell.run_exit_trap();
+            let _ = io::stdout().flush();
+            std::process::exit(shell.last_status);
         }
         if input.trim().is_empty() {
             continue;
         }
+        record_history(shell, &input);
         match shell.run_text(&input) {
             Ok(status) => shell.last_status = status,
             Err(e) => {
                 eprintln!("dracsh: {e}");
                 shell.last_status = 1;
             }
+        }
+    }
+}
+
+/// The prompt for the next physical line: PS1 for the first line of
+/// a command, PS2 once input has started.
+fn prompt_or_continuation(shell: &Shell, input: &str, ps1: &str) -> String {
+    if input.is_empty() {
+        ps1.to_string()
+    } else {
+        let ps2 = shell
+            .get_var("PS2")
+            .cloned()
+            .unwrap_or_else(|| "> ".to_string());
+        shell.expand_prompt(&ps2)
+    }
+}
+
+/// `HISTSIZE` (default 500) caps the in-memory list.
+fn hist_size(shell: &Shell, name: &str) -> usize {
+    shell
+        .get_var(name)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(500)
+}
+
+/// Load `$HISTFILE` (default `~/.dracsh_history`) into the history
+/// list, keeping the last `HISTFILESIZE` entries.
+fn load_history(shell: &mut Shell) {
+    let file = match shell.get_var("HISTFILE").cloned() {
+        Some(f) if !f.is_empty() => f,
+        Some(_) => return, // HISTFILE set but empty: no file.
+        None => match shell.get_var("HOME").cloned() {
+            Some(home) => format!("{home}/.dracsh_history"),
+            None => return,
+        },
+    };
+    shell.history_file = Some(file.clone());
+    if let Ok(content) = std::fs::read_to_string(&file) {
+        let max = hist_size(shell, "HISTFILESIZE");
+        let lines: Vec<String> = content.lines().map(|s| s.to_string()).collect();
+        let skip = lines.len().saturating_sub(max);
+        shell.history = lines[skip..].to_vec();
+        shell.history_saved = shell.history.len();
+    }
+}
+
+/// Record one logical command in history and append it to the
+/// history file (when one is configured).
+fn record_history(shell: &mut Shell, input: &str) {
+    let line = input.trim_end_matches('\n');
+    if line.is_empty() {
+        return;
+    }
+    let max = hist_size(shell, "HISTSIZE");
+    shell.history.push(line.to_string());
+    if shell.history.len() > max {
+        let excess = shell.history.len() - max;
+        shell.history.drain(..excess);
+        shell.history_saved = shell.history_saved.saturating_sub(excess);
+    }
+    if let Some(file) = shell.history_file.clone() {
+        use std::io::Write as _;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&file)
+        {
+            let _ = writeln!(f, "{line}");
+            shell.history_saved = shell.history.len();
         }
     }
 }

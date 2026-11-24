@@ -12,9 +12,10 @@ use crate::testexpr::eval_test;
 use std::io::{self, BufRead, Write};
 
 pub const BUILTINS: &[&str] = &[
-    ":", ".", "source", "[", "bg", "break", "cd", "command", "continue", "echo", "eval", "exec",
-    "exit", "export", "false", "fg", "getopts", "hash", "jobs", "kill", "printf", "pwd", "read",
-    "readonly", "return", "set", "shift", "test", "true", "type", "umask", "unset", "wait", "env",
+    ":", ".", "source", "[", "alias", "bg", "break", "cd", "command", "continue", "echo", "eval",
+    "exec", "exit", "export", "false", "fg", "getopts", "hash", "history", "jobs", "kill",
+    "printf", "pwd", "read", "readonly", "return", "set", "shift", "test", "trap", "true", "type",
+    "umask", "unalias", "unset", "wait", "env",
 ];
 
 pub fn is_builtin(name: &str) -> bool {
@@ -86,8 +87,321 @@ pub fn run_builtin(shell: &mut Shell, name: &str, args: &[String]) -> io::Result
         "command" => builtin_command(shell, args),
         "hash" => builtin_hash(shell, args),
         "getopts" => builtin_getopts(shell, args),
+        "alias" => builtin_alias(shell, args),
+        "unalias" => builtin_unalias(shell, args),
+        "trap" => builtin_trap(shell, args),
+        "history" => builtin_history(shell, args),
         _ => Ok(127),
     }
+}
+
+/// Print one alias in bash's `alias name='value'` form.
+fn print_alias(name: &str, value: &str) {
+    println!("alias {}='{}'", name, value.replace('\'', "'\\''"));
+}
+
+fn builtin_alias(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    // `alias` / `alias -p`: list all aliases, sorted by name.
+    if args.is_empty() || (args.len() == 1 && args[0] == "-p") {
+        let mut names: Vec<&String> = shell.aliases.keys().collect();
+        names.sort();
+        for n in names {
+            print_alias(n, &shell.aliases[n]);
+        }
+        return Ok(0);
+    }
+    let mut status = 0;
+    for arg in args {
+        match arg.split_once('=') {
+            Some((name, value)) => {
+                if !valid_name(name) {
+                    eprint(&format!("alias: `{arg}`: not a valid identifier"));
+                    status = 1;
+                    continue;
+                }
+                shell.aliases.insert(name.to_string(), value.to_string());
+            }
+            None => {
+                if !valid_name(arg) {
+                    eprint(&format!("alias: `{arg}`: not a valid identifier"));
+                    status = 1;
+                    continue;
+                }
+                match shell.aliases.get(arg) {
+                    Some(v) => print_alias(arg, v),
+                    None => {
+                        eprint(&format!("alias: {arg}: not found"));
+                        status = 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok(status)
+}
+
+fn builtin_unalias(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    if args.is_empty() {
+        eprint("unalias: usage: unalias [-a] name [name ...]");
+        return Ok(2);
+    }
+    if args[0] == "-a" {
+        shell.aliases.clear();
+        return Ok(0);
+    }
+    let mut status = 0;
+    for name in args {
+        if shell.aliases.remove(name).is_none() {
+            eprint(&format!("unalias: {name}: not found"));
+            status = 1;
+        }
+    }
+    Ok(status)
+}
+
+/// Print one trap in bash's `trap -- 'command' SIGNAME` form.
+fn print_trap(sig: i32, action: &crate::trap::TrapAction) {
+    let name = crate::trap::signal_name_full(sig).unwrap_or_else(|| sig.to_string());
+    let cmd = match action {
+        crate::trap::TrapAction::Command(c) => c.replace('\'', "'\\''"),
+        crate::trap::TrapAction::Ignore => String::new(),
+    };
+    println!("trap -- '{cmd}' {name}");
+}
+
+fn builtin_trap(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    use crate::trap::{signal_name_full, signal_number_full, TrapAction};
+    // `trap`: list all traps (EXIT first, then signals by number,
+    // then ERR), as bash does.
+    if args.is_empty() {
+        let mut keys: Vec<i32> = shell.traps.keys().copied().collect();
+        // Sort: EXIT (0) first, then signals ascending, ERR (-1) last.
+        keys.sort_by_key(|k| match *k {
+            0 => (0, 0),
+            n if n > 0 => (1, n),
+            _ => (2, 0),
+        });
+        for k in keys {
+            print_trap(k, &shell.traps[&k]);
+        }
+        return Ok(0);
+    }
+    if args[0] == "-l" {
+        // Numbered signal list, 5 per line, as bash prints it.
+        let mut nums: Vec<i32> = (1..=64).filter(|n| *n != 32 && *n != 33).collect();
+        nums.sort();
+        for (i, n) in nums.iter().enumerate() {
+            let name = signal_name_full(*n).unwrap_or_default();
+            // A tab follows each entry except the 5th on a line,
+            // where the newline takes its place (bash does the same;
+            // the final partial line keeps its trailing tab).
+            if i % 5 == 4 {
+                println!("{:>2}) {}", n, name);
+            } else {
+                print!("{:>2}) {}\t", n, name);
+            }
+        }
+        if nums.len() % 5 != 0 {
+            println!();
+        }
+        return Ok(0);
+    }
+    if args[0] == "-p" {
+        let mut status = 0;
+        if args.len() == 1 {
+            let mut keys: Vec<i32> = shell.traps.keys().copied().collect();
+            keys.sort_by_key(|k| match *k {
+                0 => (0, 0),
+                n if n > 0 => (1, n),
+                _ => (2, 0),
+            });
+            for k in keys {
+                print_trap(k, &shell.traps[&k]);
+            }
+            return Ok(0);
+        }
+        for spec in &args[1..] {
+            match signal_number_full(spec) {
+                Some(sig) => match shell.traps.get(&sig) {
+                    Some(action) => print_trap(sig, action),
+                    None => {}
+                },
+                None => {
+                    eprint(&format!("trap: {spec}: invalid signal specification"));
+                    status = 1;
+                }
+            }
+        }
+        return Ok(status);
+    }
+    // `trap [arg] signal...`
+    if args.len() < 2 {
+        eprint("trap: usage: trap [-lp] [[arg] signal_spec ...]");
+        return Ok(2);
+    }
+    let arg = args[0].clone();
+    let mut status = 0;
+    for spec in &args[1..] {
+        let sig = match signal_number_full(spec) {
+            Some(s) => s,
+            None => {
+                eprint(&format!("trap: {spec}: invalid signal specification"));
+                status = 1;
+                continue;
+            }
+        };
+        // SIGKILL/SIGSTOP cannot be caught: bash accepts the trap
+        // silently and it has no effect.
+        if sig == 9 || sig == 19 {
+            continue;
+        }
+        if arg == "-" {
+            shell.clear_trap(sig);
+        } else if arg.is_empty() {
+            shell.set_trap(sig, TrapAction::Ignore);
+        } else {
+            shell.set_trap(sig, TrapAction::Command(arg.clone()));
+        }
+    }
+    Ok(status)
+}
+
+fn builtin_history(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let histfile = |shell: &Shell, arg: Option<&String>| -> Option<String> {
+        arg.cloned().or_else(|| {
+            shell
+                .get_var("HISTFILE")
+                .filter(|v| !v.is_empty())
+                .cloned()
+                .or_else(|| shell.history_file.clone())
+        })
+    };
+    let mut i = 0;
+    let mut status = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-c" => {
+                shell.history.clear();
+                shell.history_saved = 0;
+                i += 1;
+            }
+            "-d" => {
+                i += 1;
+                let offset: usize = match args.get(i).and_then(|a| a.parse().ok()) {
+                    Some(n) if n >= 1 && n <= shell.history.len() => n,
+                    _ => {
+                        eprint(&format!(
+                            "history: {}: history position out of range",
+                            args.get(i).cloned().unwrap_or_default()
+                        ));
+                        return Ok(1);
+                    }
+                };
+                shell.history.remove(offset - 1);
+                if shell.history_saved >= offset {
+                    shell.history_saved -= 1;
+                }
+                i += 1;
+            }
+            "-a" | "-w" | "-r" | "-n" => {
+                let op = args[i].clone();
+                i += 1;
+                let file = match histfile(shell, args.get(i)) {
+                    Some(f) => f,
+                    None => {
+                        eprint("history: HISTFILE not set");
+                        return Ok(1);
+                    }
+                };
+                if args.get(i).is_some() {
+                    i += 1;
+                }
+                match op.as_str() {
+                    "-a" => {
+                        // Append entries not yet in the file.
+                        if shell.history.len() > shell.history_saved {
+                            use std::io::Write as _;
+                            match std::fs::OpenOptions::new()
+                                .create(true)
+                                .append(true)
+                                .open(&file)
+                            {
+                                Ok(mut f) => {
+                                    for line in &shell.history[shell.history_saved..] {
+                                        let _ = writeln!(f, "{line}");
+                                    }
+                                    shell.history_saved = shell.history.len();
+                                }
+                                Err(e) => {
+                                    eprint(&format!("history: {file}: {e}"));
+                                    status = 1;
+                                }
+                            }
+                        }
+                    }
+                    "-w" => {
+                        use std::io::Write as _;
+                        match std::fs::File::create(&file) {
+                            Ok(mut f) => {
+                                for line in &shell.history {
+                                    let _ = writeln!(f, "{line}");
+                                }
+                                shell.history_saved = shell.history.len();
+                            }
+                            Err(e) => {
+                                eprint(&format!("history: {file}: {e}"));
+                                status = 1;
+                            }
+                        }
+                    }
+                    _ => {
+                        // `-r` / `-n`: read the file's lines into the
+                        // history list (`-n` is treated as `-r` here:
+                        // the shell does not track per-line read
+                        // offsets across files).
+                        match std::fs::read_to_string(&file) {
+                            Ok(content) => {
+                                for line in content.lines() {
+                                    shell.history.push(line.to_string());
+                                }
+                            }
+                            Err(e) => {
+                                eprint(&format!("history: {file}: {e}"));
+                                status = 1;
+                            }
+                        }
+                    }
+                }
+            }
+            a if a.starts_with('-') && a.len() > 1 => {
+                eprint(&format!("history: {a}: invalid option"));
+                return Ok(2);
+            }
+            _ => {
+                // A bare number lists from that entry on; anything
+                // else is ignored (bash: `history N` lists the last
+                // N entries — approximated here as "from entry N").
+                i += 1;
+            }
+        }
+    }
+    // No file option given: print the list (numbered from 1).
+    if !args
+        .iter()
+        .any(|a| matches!(a.as_str(), "-a" | "-w" | "-r" | "-n" | "-c" | "-d"))
+    {
+        let from: usize = args
+            .first()
+            .and_then(|a| a.parse().ok())
+            .unwrap_or(1)
+            .max(1);
+        for (idx, line) in shell.history.iter().enumerate() {
+            if idx + 1 >= from {
+                println!("{:>5}  {line}", idx + 1);
+            }
+        }
+    }
+    Ok(status)
 }
 
 fn builtin_cd(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
@@ -837,7 +1151,9 @@ fn builtin_type(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
     }
     let mut status = 0;
     for name in args {
-        if shell.functions.contains_key(name) {
+        if let Some(value) = shell.aliases.get(name) {
+            println!("{name} is aliased to `{value}'");
+        } else if shell.functions.contains_key(name) {
             println!("{name} is a function");
         } else if is_builtin(name) {
             println!("{name} is a shell builtin");

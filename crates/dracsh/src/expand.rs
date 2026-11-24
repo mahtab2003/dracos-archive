@@ -174,6 +174,17 @@ impl Shell {
         Ok(out)
     }
 
+    /// Expand a heredoc body: parameter, command substitution and
+    /// arithmetic expansion are live (as inside double quotes); no
+    /// field splitting or globbing. A quoted delimiter skips this
+    /// entirely — the caller passes the raw body through instead.
+    pub fn expand_heredoc(&mut self, body: &str) -> io::Result<String> {
+        let parts = crate::lexer::lex_heredoc_body(body)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+        let chunks = self.expand_double_quoted(&parts)?;
+        Ok(chunks.concat())
+    }
+
     /// Expand a word to a single string: no field splitting, no
     /// globbing (used for assignments, redirect targets, heredoc-style
     /// contexts). Brace expansion does NOT apply here — bash performs

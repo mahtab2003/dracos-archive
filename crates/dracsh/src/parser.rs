@@ -6,10 +6,13 @@
 //! and_or    := pipeline (('&&' | '||') pipeline)*
 //! pipeline  := ['!'] command ('|' command)*
 //! command   := simple | '(' list ')' | '{' list '}' | if | for
-//!              | while | until | case | function-def | '[[' test2 ']]'
+//!              | while | until | case | select | function-def
+//!              | '[[' test2 ']]'
 //!              [redirects]
 //! simple    := (NAME=word | word | redirect)+
-//! redirect  := [n] ('<' | '>' | '>>' | '>&' | '<&') word
+//! redirect  := [n] ('<' | '>' | '>>' | '>&' | '<&' | '<<' | '<<-'
+//!              | '<<<') word
+//! select    := 'select' NAME ['in' word...] (';' | '\n') 'do' list 'done'
 //! if        := 'if' list 'then' list ['elif' list 'then' list]*
 //!              ['else' list] 'fi'
 //! for       := 'for' NAME ['in' word...] (';' | '\n') 'do' list 'done'
@@ -20,10 +23,11 @@
 //! test2     := '[[' expr ']]'  (see test2.rs for the expression grammar)
 //! ```
 
-use crate::lexer::{Token, Word, WordPart};
+use crate::lexer::{lex, HeredocBody, Token, Word, WordPart};
 use crate::test2::Test2Expr;
+use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum RedirKind {
     Input,
     Output,
@@ -32,6 +36,14 @@ pub enum RedirKind {
     DupIn,
     /// `>&` — duplicate an fd for output.
     DupOut,
+    /// `<<` / `<<-` — heredoc: `body` is the collected text,
+    /// `quoted` means the delimiter was quoted (no expansion).
+    Heredoc {
+        body: String,
+        quoted: bool,
+    },
+    /// `<<<` — herestring: `target` is expanded, a newline appended.
+    Herestring,
 }
 
 #[derive(Debug, Clone)]
@@ -70,6 +82,13 @@ pub enum CommandKind {
     Case {
         word: Word,
         arms: Vec<(Vec<Word>, List)>,
+    },
+    /// `select NAME [in words...]; do list; done` — a menu loop.
+    Select {
+        var: String,
+        /// `None` iterates over the positional parameters (`$@`).
+        words: Option<Vec<Word>>,
+        body: Box<List>,
     },
     /// `name() compound` or `function name compound`.
     Function {
@@ -122,6 +141,15 @@ pub struct Parser {
     /// `parse_list` pushes its own set and pops it on exit, so a
     /// nested construct sees only its own terminators.
     stops: Vec<Vec<&'static str>>,
+    /// Heredoc bodies collected by the lexer, in operator order.
+    /// `heredoc_seq` counts how many the parser has consumed; the
+    /// two stay aligned because both run in token order.
+    heredocs: Vec<HeredocBody>,
+    heredoc_seq: usize,
+    /// Alias table for command-position expansion (a clone of the
+    /// shell's table at parse time — this is what makes aliases
+    /// defined by an earlier command expand in a later one).
+    aliases: HashMap<String, String>,
 }
 
 fn valid_name(name: &str) -> bool {
@@ -151,12 +179,26 @@ pub fn split_assignment(word: &Word) -> Option<(String, Word)> {
 }
 
 impl Parser {
-    pub fn new(tokens: Vec<Token>) -> Parser {
+    pub fn new(
+        tokens: Vec<Token>,
+        heredocs: Vec<HeredocBody>,
+        aliases: HashMap<String, String>,
+    ) -> Parser {
         Parser {
             tokens,
             pos: 0,
             stops: Vec::new(),
+            heredocs,
+            heredoc_seq: 0,
+            aliases,
         }
+    }
+
+    /// Replace the alias table (the incremental runner refreshes it
+    /// after each item, so an alias defined by one command is visible
+    /// when the next is parsed).
+    pub fn set_aliases(&mut self, aliases: HashMap<String, String>) {
+        self.aliases = aliases;
     }
 
     fn peek(&self) -> &Token {
@@ -264,6 +306,113 @@ impl Parser {
         Ok(List { items })
     }
 
+    /// Parse the next complete list (items separated by `;`/`&`,
+    /// ended by a newline or end of input), or `None` at end of
+    /// input. This is the incremental entry point `run_text` uses:
+    /// bash parses one complete list before executing any of it, so
+    /// an alias defined in a list is not expanded by later items in
+    /// that same list (`alias ll=...; ll` fails in bash), but is
+    /// expanded by the next list (`alias ll=...` newline `ll`). A
+    /// newline after a `;` ends the list too (`alias ll=...;`
+    /// newline `ll` expands). A compound command (`if`/`for`/…) is
+    /// one item and is parsed whole, as in bash.
+    pub fn next_list(&mut self) -> Result<Option<Vec<(AndOr, Terminator)>>, String> {
+        self.skip_newlines();
+        if matches!(self.peek(), Token::Eof) {
+            return Ok(None);
+        }
+        let mut items = Vec::new();
+        loop {
+            let ao = self.parse_and_or(false, false)?;
+            // Was this item followed by a `;`/`&` separator, or by
+            // a newline / end of input (which ends the list)?
+            let (term, sep) = match self.peek() {
+                Token::Semi => {
+                    self.bump();
+                    (Terminator::Sequential, true)
+                }
+                Token::Amp => {
+                    self.bump();
+                    (Terminator::Background, true)
+                }
+                _ => (Terminator::Sequential, false),
+            };
+            items.push((ao, term));
+            if !sep {
+                break;
+            }
+            // After `;`/`&`, a newline or end of input ends the
+            // list; otherwise the next item is on the same line and
+            // belongs to this list.
+            if matches!(
+                self.peek(),
+                Token::Newline | Token::Eof | Token::RParen | Token::RBrace
+            ) {
+                break;
+            }
+        }
+        Ok(Some(items))
+    }
+
+    /// Alias expansion at command position. The first word of a
+    /// command is replaced by the alias value's tokens (re-lexed);
+    /// the value's own first word is expanded in turn, and when the
+    /// value ends with a blank the following word is expanded too
+    /// (bash's trailing-space rule). An alias is never expanded twice
+    /// in one command, so `alias a=b; alias b=a` terminates. An empty
+    /// value becomes `:` (a no-op) so the command does not vanish.
+    /// Heredoc bodies contributed by an alias value are spliced into
+    /// the body table at the current sequence position, keeping the
+    /// operator-order alignment with the main input.
+    fn expand_aliases(&mut self) -> Result<(), String> {
+        let mut expanded: HashSet<String> = HashSet::new();
+        // The command starts here; the loop moves `pos` while
+        // checking following words, so restore it at the end.
+        let start = self.pos;
+        loop {
+            let Token::Word(w) = self.peek().clone() else {
+                break;
+            };
+            let Some(name) = w.as_literal().map(|s| s.to_string()) else {
+                break;
+            };
+            let Some(value) = self.aliases.get(&name).cloned() else {
+                break;
+            };
+            if expanded.contains(&name) {
+                break;
+            }
+            expanded.insert(name);
+            let trailing_space = value.chars().last().is_some_and(|c| c == ' ' || c == '\t');
+            let output = lex(&value).map_err(|e| e.to_string())?;
+            let mut value_tokens = output.tokens;
+            value_tokens.pop(); // trailing Eof
+                                // Heredocs inside the alias value: splice their bodies
+                                // into the table at the current sequence position.
+            if !output.heredocs.is_empty() {
+                let at = self.heredoc_seq.min(self.heredocs.len());
+                let mut idx = at;
+                for body in output.heredocs {
+                    self.heredocs.insert(idx, body);
+                    idx += 1;
+                }
+            }
+            if value_tokens.is_empty() {
+                value_tokens = vec![Token::Word(Word::literal(":"))];
+            }
+            let n = value_tokens.len();
+            self.tokens.splice(self.pos..self.pos + 1, value_tokens);
+            if trailing_space {
+                // Also expand the word after the spliced value.
+                self.pos += n;
+            }
+            // Otherwise loop again: the spliced value's first word
+            // may itself be an alias.
+        }
+        self.pos = start;
+        Ok(())
+    }
+
     fn parse_and_or(&mut self, stop_rparen: bool, stop_rbrace: bool) -> Result<AndOr, String> {
         let first = self.parse_pipeline(stop_rparen, stop_rbrace)?;
         let mut rest = Vec::new();
@@ -297,6 +446,42 @@ impl Parser {
     }
 
     fn parse_redirect(&mut self, fd: Option<i32>) -> Result<Redirect, String> {
+        // Heredocs carry their body (collected by the lexer); the
+        // word after the operator is the delimiter, consumed here.
+        match self.peek() {
+            Token::LessLess | Token::LessLessDash => {
+                self.bump();
+                match self.bump() {
+                    Token::Word(_) => {}
+                    other => return Err(format!("expected a heredoc delimiter, got {other:?}")),
+                }
+                let Some(body) = self.heredocs.get(self.heredoc_seq).cloned() else {
+                    return Err("heredoc body missing (lexer/parser mismatch)".to_string());
+                };
+                self.heredoc_seq += 1;
+                return Ok(Redirect {
+                    fd: fd.unwrap_or(0),
+                    kind: RedirKind::Heredoc {
+                        body: body.body,
+                        quoted: body.quoted,
+                    },
+                    target: Word::literal(""),
+                });
+            }
+            Token::LessLessLess => {
+                self.bump();
+                let target = match self.bump() {
+                    Token::Word(w) => w,
+                    other => return Err(format!("expected a word after `<<<`, got {other:?}")),
+                };
+                return Ok(Redirect {
+                    fd: fd.unwrap_or(0),
+                    kind: RedirKind::Herestring,
+                    target,
+                });
+            }
+            _ => {}
+        }
         let (kind, default_fd) = match self.bump() {
             Token::Less => (RedirKind::Input, 0),
             Token::Greater => (RedirKind::Output, 1),
@@ -321,6 +506,9 @@ impl Parser {
     }
 
     fn parse_command(&mut self, _stop_rparen: bool, _stop_rbrace: bool) -> Result<Command, String> {
+        // Alias expansion happens at parse time, before keyword
+        // recognition, as in bash.
+        self.expand_aliases()?;
         // Reserved words are recognised only at command position.
         if let Token::Word(w) = self.peek() {
             if let Some(lit) = w.as_literal() {
@@ -330,6 +518,7 @@ impl Parser {
                     "while" => return self.parse_while(false),
                     "until" => return self.parse_while(true),
                     "case" => return self.parse_case(),
+                    "select" => return self.parse_select(),
                     "function" => return self.parse_function(),
                     "[[" => return self.parse_test2_command(),
                     _ => {}
@@ -391,7 +580,10 @@ impl Parser {
             | Token::Greater
             | Token::GreaterGreater
             | Token::LessAmp
-            | Token::GreaterAmp => {
+            | Token::GreaterAmp
+            | Token::LessLess
+            | Token::LessLessDash
+            | Token::LessLessLess => {
                 let mut assignments = Vec::new();
                 let mut argv = Vec::new();
                 let mut redirects = Vec::new();
@@ -414,7 +606,10 @@ impl Parser {
                                 | Token::Greater
                                 | Token::GreaterGreater
                                 | Token::LessAmp
-                                | Token::GreaterAmp => {
+                                | Token::GreaterAmp
+                                | Token::LessLess
+                                | Token::LessLessDash
+                                | Token::LessLessLess => {
                                     redirects.push(self.parse_redirect(Some(n))?);
                                 }
                                 other => {
@@ -428,7 +623,10 @@ impl Parser {
                         | Token::Greater
                         | Token::GreaterGreater
                         | Token::LessAmp
-                        | Token::GreaterAmp => {
+                        | Token::GreaterAmp
+                        | Token::LessLess
+                        | Token::LessLessDash
+                        | Token::LessLessLess => {
                             redirects.push(self.parse_redirect(None)?);
                         }
                         _ => break,
@@ -794,7 +992,10 @@ impl Parser {
                         | Token::Greater
                         | Token::GreaterGreater
                         | Token::LessAmp
-                        | Token::GreaterAmp => {
+                        | Token::GreaterAmp
+                        | Token::LessLess
+                        | Token::LessLessDash
+                        | Token::LessLessLess => {
                             out.push(self.parse_redirect(Some(n))?);
                         }
                         other => {
@@ -808,7 +1009,10 @@ impl Parser {
                 | Token::Greater
                 | Token::GreaterGreater
                 | Token::LessAmp
-                | Token::GreaterAmp => {
+                | Token::GreaterAmp
+                | Token::LessLess
+                | Token::LessLessDash
+                | Token::LessLessLess => {
                     out.push(self.parse_redirect(None)?);
                 }
                 _ => break,
@@ -816,12 +1020,87 @@ impl Parser {
         }
         Ok(())
     }
+
+    /// `select NAME [in words...] (';' | '\n') do list done` — the
+    /// grammar mirrors `for` (see `parse_for`).
+    fn parse_select(&mut self) -> Result<Command, String> {
+        self.bump(); // `select`
+        let var_word = self.expect_word_token("a variable name after `select`")?;
+        let var = match var_word.as_literal() {
+            Some(v) if valid_name(v) => v.to_string(),
+            _ => {
+                return Err(format!(
+                    "select: expected a variable name, got {var_word:?}"
+                ))
+            }
+        };
+        let mut words = None;
+        if self.peek_word_is("in") {
+            self.bump();
+            let mut list = Vec::new();
+            loop {
+                match self.peek() {
+                    Token::Word(w) if w.as_literal() == Some("do") => break,
+                    Token::Word(w) => {
+                        list.push(w.clone());
+                        self.bump();
+                    }
+                    _ => break,
+                }
+            }
+            words = Some(list);
+        }
+        let mut redirects = Vec::new();
+        self.parse_redirects(&mut redirects)?;
+        match self.peek() {
+            Token::Semi => {
+                self.bump();
+            }
+            Token::Newline => {}
+            Token::Word(w) if w.as_literal() == Some("do") => {
+                return Err("select: expected `;` or a newline before `do`".to_string());
+            }
+            other => {
+                return Err(format!(
+                    "select: expected `;` or a newline before `do`, got {other:?}"
+                ));
+            }
+        }
+        self.skip_newlines();
+        self.expect_word("do")?;
+        let body = self.parse_list(false, false, &["done"])?;
+        self.expect_word("done")?;
+        self.parse_redirects(&mut redirects)?;
+        Ok(Command {
+            kind: CommandKind::Select {
+                var,
+                words,
+                body: Box::new(body),
+            },
+            redirects,
+        })
+    }
 }
 
 /// Parse a whole input string into a `List`.
 pub fn parse(input: &str) -> Result<List, String> {
-    let tokens = crate::lexer::lex(input).map_err(|e| e.to_string())?;
-    let mut p = Parser::new(tokens);
+    parse_with_aliases(input, &HashMap::new())
+}
+
+/// Parse a whole input string into a `List`, expanding aliases from
+/// `aliases` at command position. A heredoc left unterminated at EOF
+/// prints bash's warning and runs with the partial body collected.
+pub fn parse_with_aliases(input: &str, aliases: &HashMap<String, String>) -> Result<List, String> {
+    let output = crate::lexer::lex(input).map_err(|e| e.to_string())?;
+    for inc in &output.incomplete {
+        if !inc.delimiter.is_empty() {
+            eprintln!(
+                "dracsh: warning: here-document at line {} delimited by end-of-file (wanted `{}')",
+                inc.line, inc.delimiter
+            );
+        }
+    }
+    let mut p = Parser::new(output.tokens, output.heredocs, aliases.clone());
     let list = p.parse_list(false, false, &[])?;
     match p.peek() {
         Token::Eof => Ok(list),
@@ -1021,5 +1300,120 @@ mod tests {
         assert!(parse("while a; echo b; done").is_err()); // missing do
         assert!(parse("case $x in a) echo;;").is_err()); // missing esac
         assert!(parse("for 1x in a; do :; done").is_err()); // bad var name
+    }
+
+    #[test]
+    fn heredoc_redirect_parses() {
+        let list = parse("cat <<EOF\nhello\nEOF").unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        assert_eq!(cmd.redirects.len(), 1);
+        assert_eq!(cmd.redirects[0].fd, 0);
+        if let RedirKind::Heredoc { body, quoted } = &cmd.redirects[0].kind {
+            assert_eq!(body, "hello\n");
+            assert!(!quoted);
+        } else {
+            panic!("expected heredoc redirect");
+        }
+        // Quoted delimiter: no expansion.
+        let list = parse("cat <<'EOF'\n$x\nEOF").unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        if let RedirKind::Heredoc { quoted, .. } = &cmd.redirects[0].kind {
+            assert!(quoted);
+        } else {
+            panic!("expected heredoc redirect");
+        }
+        // io-number: `cat 3<<EOF` redirects fd 3.
+        let list = parse("cat 3<<EOF\nthree\nEOF").unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        assert_eq!(cmd.redirects[0].fd, 3);
+        // Missing delimiter word is a syntax error.
+        assert!(parse("cat <<").is_err());
+        assert!(parse("cat << ;").is_err());
+    }
+
+    #[test]
+    fn herestring_redirect_parses() {
+        let list = parse("cat <<< hello").unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        assert_eq!(cmd.redirects.len(), 1);
+        assert!(matches!(cmd.redirects[0].kind, RedirKind::Herestring));
+        assert_eq!(cmd.redirects[0].target.as_literal(), Some("hello"));
+    }
+
+    #[test]
+    fn select_parses() {
+        let list = parse("select x in a b c; do echo $x; done").unwrap();
+        if let CommandKind::Select { var, words, body } = &list.items[0].0.first.commands[0].kind {
+            assert_eq!(var, "x");
+            assert_eq!(words.as_ref().unwrap().len(), 3);
+            assert_eq!(body.items.len(), 1);
+        } else {
+            panic!("expected select");
+        }
+        let list = parse("select x; do echo $x; done").unwrap();
+        if let CommandKind::Select { words, .. } = &list.items[0].0.first.commands[0].kind {
+            assert!(words.is_none()); // iterates over $@
+        } else {
+            panic!("expected select");
+        }
+        assert!(parse("select 1x in a; do :; done").is_err());
+    }
+
+    #[test]
+    fn alias_expansion_at_parse_time() {
+        let mut aliases = HashMap::new();
+        aliases.insert("ll".to_string(), "ls -l".to_string());
+        let list = parse_with_aliases("ll /tmp", &aliases).unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        if let CommandKind::Simple { argv, .. } = &cmd.kind {
+            assert_eq!(argv[0].as_literal(), Some("ls"));
+            assert_eq!(argv[1].as_literal(), Some("-l"));
+            assert_eq!(argv[2].as_literal(), Some("/tmp"));
+        } else {
+            panic!("expected simple command");
+        }
+        // Recursive expansion: ll -> ls, ls -> echo.
+        aliases.insert("ls".to_string(), "echo listed".to_string());
+        let list = parse_with_aliases("ll", &aliases).unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        if let CommandKind::Simple { argv, .. } = &cmd.kind {
+            assert_eq!(argv[0].as_literal(), Some("echo"));
+        } else {
+            panic!("expected simple command");
+        }
+        // A cycle stops instead of looping: a -> b -> a leaves `a`.
+        aliases.clear();
+        aliases.insert("a".to_string(), "b".to_string());
+        aliases.insert("b".to_string(), "a".to_string());
+        let list = parse_with_aliases("a", &aliases).unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        if let CommandKind::Simple { argv, .. } = &cmd.kind {
+            assert_eq!(argv[0].as_literal(), Some("a"));
+        } else {
+            panic!("expected simple command");
+        }
+        // Trailing space: the following word is expanded too.
+        aliases.clear();
+        aliases.insert("e".to_string(), "echo ".to_string());
+        aliases.insert("hi".to_string(), "echo HI".to_string());
+        let list = parse_with_aliases("e hi", &aliases).unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        if let CommandKind::Simple { argv, .. } = &cmd.kind {
+            assert_eq!(argv[0].as_literal(), Some("echo"));
+            assert_eq!(argv[1].as_literal(), Some("echo"));
+            assert_eq!(argv[2].as_literal(), Some("HI"));
+        } else {
+            panic!("expected simple command");
+        }
+        // Only the command word expands: `echo ll` stays literal.
+        aliases.clear();
+        aliases.insert("ll".to_string(), "ls -l".to_string());
+        let list = parse_with_aliases("echo ll", &aliases).unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        if let CommandKind::Simple { argv, .. } = &cmd.kind {
+            assert_eq!(argv[1].as_literal(), Some("ll"));
+        } else {
+            panic!("expected simple command");
+        }
     }
 }

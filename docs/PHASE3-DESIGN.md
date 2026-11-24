@@ -35,8 +35,43 @@ own Rust shell and core tools, linked against the Phase 1 sysroot glibc
     `$-` reports `h`/`B`/`c` in bash order; `command -p` uses the
     POSIX default path `/bin:/usr/bin`; assignment-only commands take
     the last command substitution's status.
-  - **M2b — remaining:** `trap`, `alias`/`unalias`, history + line
-    editing, heredoc/herestring, `select`.
+  - **M2b — DONE 2026-11-25:** `trap` (EXIT/ERR + signals 1–64,
+    `-l`/`-p`/list, ignore/reset, `$?` preserved, once-only EXIT trap,
+    runs in subshells), `alias`/`unalias` (parse-time expansion, whole
+    list parsed before execution so same-line def+use does not expand
+    but newline-separated does — `Parser::next_list`, alias table
+    refreshed after each list; trailing-space rule; cycle guard),
+    history + line editing (REPL raw-mode editor: Ctrl-A/E/U/K/W/L,
+    arrows, Home/End, history recall; `history -c/-d/-a/-w/-r`,
+    `$HISTFILE`/`~/.dracsh_history`, HISTSIZE/HISTFILESIZE),
+    heredoc `<<`/`<<-`/herestring `<<<` (quoted vs unquoted delimiter,
+    tab stripping, multiple heredocs, unterminated warning, fd
+    redirects; bodies served from anonymous read+write temp files),
+    `select` (menu + PS3 to stderr, empty line re-displays, invalid
+    choice runs body with empty name, EOF → 1). Verified on the VPS
+    against host bash: `build/phase3/cross-check-m2b.sh`, **45/45
+    cases pass** (stdout/stderr/exit code), plus 53/53 lib unit +
+    25/25 integration tests, 0 warnings, fmt clean; M2a regression
+    88/88; REPL pty smoke 5/5. Bash-compat fixes landed in M2b:
+    heredoc temp files must be opened read+write
+    (`File::create` is write-only, so a dup'd stdin failed reads with
+    EBADF); `trap -l` prints a tab after each entry except the 5th on
+    a line; a signal-killed shell has no exit code (check the signal);
+    `history -a` appends nothing after `-w` (all entries already
+    saved); the trailing-space alias case expands to `echo echo HI`
+    (prints `echo HI`); `select` prints its menu once at the start
+    and again only after an empty line (not after the body), and
+    prints a newline to stdout on EOF; an unterminated heredoc body
+    keeps its trailing newline; the unterminated-heredoc warning
+    uses bash's backtick-quote form (`` `EOF' ``). **Correction
+    (2026-11-25): an earlier draft of this section claimed 41/41 —
+    false. The 2026-11-24 20:40 UTC verify run actually scored 31/41
+    with a broken harness (4 heredoc terminators written `EOF`
+    instead of `CASE`, swallowing neighbouring cases; bash run
+    without `-O expand_aliases`, so alias cases failed spuriously;
+    m2a regression never ran — permission denied; the `tee -a`
+    log lost FAIL blocks). All fixed and re-verified this run; see
+    STATUS.md for the full account.**
 - **M3 — drac-coreutils:** multicall binary (`drac-coreutils`, argv[0]
   dispatch) — cat, ls, cp, mv, rm, mkdir, rmdir, touch, ln, sleep, uname,
   id, hostname, date, env, printenv, dirname, basename, head, tail, wc,
@@ -82,7 +117,13 @@ shell. Background jobs get stdin from `/dev/null` when stdin is a tty.
 ## Known M1 limits (debt, land in M2 unless noted)
 
 - No `trap`, no aliases, no history / line editing (plain `read_line`
-  REPL), no heredoc/herestring, no `select` (M2b, remaining).
+  REPL), no heredoc/herestring, no `select` — **all DONE in M2b,
+  2026-11-25** (see above). Remaining M2b debt, carried forward:
+  DEBUG/RETURN traps unsupported; `history -n` treated as `-r`;
+  PS1 with ANSI escapes mispositions the editor cursor (no `\[ \]`
+  handling); a heredoc inside an alias value is handled by splicing
+  its bodies into the parser table (implemented, edge untested in
+  the cross-check).
 - No `pipefail`.
 - `${VAR:?word}` failure now aborts a non-interactive shell (bash
   behaviour, fixed in M2a); in an interactive shell it only fails the

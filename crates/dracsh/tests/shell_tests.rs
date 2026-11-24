@@ -26,6 +26,29 @@ fn run_c(cmd: &str, cwd: &PathBuf) -> Output {
         .expect("failed to run dracsh")
 }
 
+/// Like `run_c`, but with `input` written to the child's stdin.
+fn run_c_stdin(cmd: &str, input: &str, cwd: &PathBuf) -> Output {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let mut child = Command::new(dracsh())
+        .arg("-c")
+        .arg(cmd)
+        .current_dir(cwd)
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to run dracsh");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().expect("failed to wait for dracsh")
+}
+
 fn run_args(args: &[&str], cwd: &PathBuf) -> Output {
     Command::new(dracsh())
         .args(args)
@@ -544,4 +567,245 @@ fn fatal_expansion_errors_and_function_break() {
     // `hash` prints hits right-aligned in width 4, as bash does.
     let o = run_c("hash ls; hash", &dir);
     assert_eq!(out(&o), "hits\tcommand\n   0\t/usr/bin/ls\n");
+}
+
+#[test]
+fn heredoc_basic_and_expansion() {
+    let dir = tmpdir("heredoc");
+    let o = run_c("cat <<EOF\nhello\nworld\nEOF", &dir);
+    assert_eq!(out(&o), "hello\nworld\n");
+    assert!(o.status.success());
+    // Expansions are live in an unquoted heredoc.
+    let o = run_c(
+        "X=42; cat <<EOF\nval=$X arith=$((1+2)) cmd=$(echo sub)\nEOF",
+        &dir,
+    );
+    assert_eq!(out(&o), "val=42 arith=3 cmd=sub\n");
+    // A quoted delimiter makes the body literal.
+    let o = run_c("X=42; cat <<'EOF'\nval=$X `echo tick`\nEOF", &dir);
+    assert_eq!(out(&o), "val=$X `echo tick`\n");
+    // `<<-` strips leading tabs from body and delimiter lines.
+    let o = run_c("cat <<-EOF\n\t\tindented\n\t\tEOF\necho after", &dir);
+    assert_eq!(out(&o), "indented\nafter\n");
+    // Two heredocs on one line: the last redirect wins for stdin.
+    let o = run_c("cat <<A <<B\nfirst-A\nA\nfirst-B\nB", &dir);
+    assert_eq!(out(&o), "first-B\n");
+    // A heredoc feeds a pipeline stage.
+    let o = run_c("cat <<EOF | grep l\nhello\nworld\nEOF\necho done", &dir);
+    assert_eq!(out(&o), "hello\nworld\ndone\n");
+    // A heredoc plus an output redirect.
+    let o = run_c("cat <<EOF > out.txt\nsaved\nEOF\ncat out.txt", &dir);
+    assert_eq!(out(&o), "saved\n");
+    // An unterminated heredoc warns (bash's text) and runs with the
+    // partial body.
+    let o = run_c("cat <<EOF\nnever closed", &dir);
+    assert_eq!(out(&o), "never closed\n");
+    assert!(o.status.success());
+    assert!(err(&o)
+        .contains("warning: here-document at line 1 delimited by end-of-file (wanted `EOF')"));
+}
+
+#[test]
+fn herestring() {
+    let dir = tmpdir("herestring");
+    let o = run_c("cat <<< \"hello world\"", &dir);
+    assert_eq!(out(&o), "hello world\n");
+    let o = run_c("read -r line <<< \"abc\"; echo \"line=[$line]\"", &dir);
+    assert_eq!(out(&o), "line=[abc]\n");
+    let o = run_c("X=hi; cat <<< $X", &dir);
+    assert_eq!(out(&o), "hi\n");
+}
+
+#[test]
+fn alias_builtin_and_expansion() {
+    let dir = tmpdir("alias");
+    // Aliases defined by one command expand in the next (commands
+    // are parsed one at a time, as in bash).
+    let o = run_c("alias ll=\"echo hi\"\nll", &dir);
+    assert_eq!(out(&o), "hi\n");
+    // Same-line definition does NOT expand (bash parses the line
+    // before the alias exists).
+    let o = run_c("alias ll=\"echo hi\"; ll", &dir);
+    assert!(!o.status.success());
+    assert!(err(&o).contains("command not found"));
+    // Listing, -p, single-name print, type.
+    let o = run_c("alias x=\"echo X\"\nalias y=\"ls -l\"\nalias\ntype x", &dir);
+    assert_eq!(
+        out(&o),
+        "alias x='echo X'\nalias y='ls -l'\nx is aliased to `echo X'\n"
+    );
+    // unalias, then the name is gone.
+    let o = run_c("alias a=\"echo A\"\nunalias a\na", &dir);
+    assert!(!o.status.success());
+    let o = run_c(
+        "alias a=\"echo A\"\nalias b=\"echo B\"\nunalias -a\nalias",
+        &dir,
+    );
+    assert_eq!(out(&o), "");
+    // Trailing space: the following word expands too.
+    let o = run_c("alias e=\"echo \"\nalias hi=\"echo HI\"\ne hi", &dir);
+    assert_eq!(out(&o), "echo HI\n");
+    // A cycle stops instead of looping.
+    let o = run_c("alias a=\"b\"\nalias b=\"a\"\na", &dir);
+    assert!(!o.status.success());
+}
+
+#[test]
+fn trap_builtin() {
+    let dir = tmpdir("trap");
+    // A signal trap runs between commands; $? is preserved.
+    let o = run_c(
+        "trap 'echo \"in-trap dollar-q=$?\"' TERM; false; kill -TERM $$; echo \"after=$?\"",
+        &dir,
+    );
+    assert_eq!(out(&o), "in-trap dollar-q=0\nafter=0\n");
+    // The EXIT trap runs at shell exit with $? = the exit status.
+    let o = run_c(
+        "trap 'echo exiting-$?' EXIT; echo body; false; echo after-false",
+        &dir,
+    );
+    assert_eq!(out(&o), "body\nafter-false\nexiting-0\n");
+    let o = run_c("trap 'echo exiting-$?' EXIT; exit 3", &dir);
+    assert_eq!(out(&o), "exiting-3\n");
+    assert_eq!(o.status.code(), Some(3));
+    // An ignored trap: the signal has no effect.
+    let o = run_c("trap \"\" TERM; kill -TERM $$; echo survived=$?", &dir);
+    assert_eq!(out(&o), "survived=0\n");
+    // Resetting a trap restores the default: the signal kills us.
+    let o = run_c(
+        "trap 'echo trapped' TERM; trap - TERM; kill -TERM $$; echo survived",
+        &dir,
+    );
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(o.status.signal(), Some(15));
+    }
+    // ERR fires on a failing command (outside a test context).
+    let o = run_c("trap 'echo err-trap' ERR; false; echo after=$?", &dir);
+    assert_eq!(out(&o), "err-trap\nafter=1\n");
+    // Listing and -p.
+    let o = run_c("trap 'echo hi' USR1; trap -p USR1; trap -p TERM", &dir);
+    assert_eq!(out(&o), "trap -- 'echo hi' SIGUSR1\n");
+    let o = run_c("trap 'echo bye' EXIT; trap 'echo hi' TERM; trap", &dir);
+    assert_eq!(
+        out(&o),
+        "trap -- 'echo bye' EXIT\ntrap -- 'echo hi' SIGTERM\nbye\n"
+    );
+    // Invalid signal specification.
+    let o = run_c("trap 'echo x' BOGUS", &dir);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(err(&o).contains("invalid signal specification"));
+    // A trap in a command substitution runs in the subshell.
+    let o = run_c(
+        "x=$(trap 'echo sub-trap' EXIT; echo in-sub); echo \"x=[$x] after=$?\"",
+        &dir,
+    );
+    assert_eq!(out(&o), "x=[in-sub\nsub-trap] after=0\n");
+    // trap -l lists the signals (spot-check the first line).
+    let o = run_c("trap -l", &dir);
+    assert!(out(&o).starts_with(" 1) SIGHUP\t 2) SIGINT\t 3) SIGQUIT\t 4) SIGILL\t 5) SIGTRAP\n"));
+}
+
+#[test]
+fn select_builtin() {
+    let dir = tmpdir("select");
+    let o = run_c_stdin(
+        "select x in a b c; do echo \"picked=[$x] reply=[$REPLY]\"; break; done; echo \"rc=$?\"",
+        "2\n",
+        &dir,
+    );
+    assert_eq!(out(&o), "picked=[b] reply=[2]\nrc=0\n");
+    assert_eq!(err(&o), "1) a\n2) b\n3) c\n#? ");
+    // An empty line re-displays the menu without running the body.
+    let o = run_c_stdin(
+        "select x in a b c; do echo \"picked=[$x]\"; break; done",
+        "\n2\n",
+        &dir,
+    );
+    assert_eq!(out(&o), "picked=[b]\n");
+    assert_eq!(err(&o), "1) a\n2) b\n3) c\n#? 1) a\n2) b\n3) c\n#? ");
+    // An out-of-range or non-numeric choice runs the body with an
+    // empty name.
+    let o = run_c_stdin(
+        "select x in a b; do echo \"picked=[$x] reply=[$REPLY]\"; break; done",
+        "9\n",
+        &dir,
+    );
+    assert_eq!(out(&o), "picked=[] reply=[9]\n");
+    let o = run_c_stdin(
+        "select x in a b; do echo \"picked=[$x] reply=[$REPLY]\"; break; done",
+        "abc\n",
+        &dir,
+    );
+    assert_eq!(out(&o), "picked=[] reply=[abc]\n");
+    // No `in` list: iterate over $@.
+    let o = run_c_stdin(
+        "set -- p q; select x; do echo \"picked=[$x]\"; break; done",
+        "1\n",
+        &dir,
+    );
+    assert_eq!(out(&o), "picked=[p]\n");
+    // EOF ends the loop with status 1, printing a newline to stdout.
+    let o = run_c_stdin(
+        "select x in a b; do echo picked; done; echo \"rc=$?\"",
+        "",
+        &dir,
+    );
+    assert_eq!(out(&o), "\nrc=1\n");
+    // After the body runs, bash prints just the prompt again — the
+    // menu is NOT re-displayed (only an empty line re-displays it).
+    let o = run_c_stdin("select x in a; do true; done; echo \"rc=$?\"", "1\n", &dir);
+    assert_eq!(out(&o), "\nrc=1\n");
+    assert_eq!(err(&o), "1) a\n#? #? ");
+    // A custom PS3 prompt.
+    let o = run_c_stdin(
+        "PS3=\"pick> \"; select x in a b; do echo \"picked=[$x]\"; break; done",
+        "1\n",
+        &dir,
+    );
+    assert_eq!(out(&o), "picked=[a]\n");
+    assert_eq!(err(&o), "1) a\n2) b\npick> ");
+    // break after a failing body command: status is the break's (0).
+    let o = run_c_stdin(
+        "select x in a b; do false; break; done; echo \"rc=$?\"",
+        "1\n",
+        &dir,
+    );
+    assert_eq!(out(&o), "rc=0\n");
+}
+
+#[test]
+fn history_builtin() {
+    let dir = tmpdir("history");
+    let histfile = dir.join("hist");
+    fs::write(&histfile, "echo one\necho two\necho three\n").unwrap();
+    let hf = histfile.to_string_lossy();
+    // -r reads a file into the list; bare `history` prints it numbered.
+    let o = run_c(&format!("HISTFILE={hf}; history -r; history"), &dir);
+    assert_eq!(
+        out(&o),
+        "    1  echo one\n    2  echo two\n    3  echo three\n"
+    );
+    // -d deletes an entry by number.
+    let o = run_c(
+        &format!("HISTFILE={hf}; history -r; history -d 2; history"),
+        &dir,
+    );
+    assert_eq!(out(&o), "    1  echo one\n    2  echo three\n");
+    // -c clears the list.
+    let o = run_c(
+        &format!("HISTFILE={hf}; history -r; history -c; history"),
+        &dir,
+    );
+    assert_eq!(out(&o), "");
+    // -w writes the list to a file; -a appends new entries.
+    let out2 = dir.join("hist2");
+    let o2 = out2.to_string_lossy();
+    let o = run_c(
+        &format!("HISTFILE={hf}; history -r; history -w {o2}; history -d 1; history -a {o2}"),
+        &dir,
+    );
+    assert!(o.status.success());
+    let written = fs::read_to_string(&out2).unwrap();
+    assert_eq!(written, "echo one\necho two\necho three\n");
 }

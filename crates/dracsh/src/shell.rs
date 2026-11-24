@@ -7,6 +7,7 @@
 use crate::jobs::Job;
 use crate::parser::{Command, Redirect};
 use crate::sys;
+use crate::trap::TrapAction;
 use std::collections::{HashMap, HashSet};
 
 /// Control-flow signal raised by `break` / `continue` / `return`.
@@ -105,6 +106,23 @@ pub struct Shell {
     /// expanding the current command (`None` when none ran). An
     /// assignment-only command takes this as its status (POSIX).
     pub last_subst_status: Option<i32>,
+    /// Aliases (`alias` builtin): name → value text, expanded at
+    /// parse time at command position.
+    pub aliases: HashMap<String, String>,
+    /// Traps (`trap` builtin): signal number → action. Key `0` is
+    /// the EXIT trap (runs when the shell exits); key `-1`
+    /// (`trap::ERR_TRAP_KEY`) is the ERR trap (runs when a command
+    /// fails outside a test context). Signals 1–64 are real signals.
+    pub traps: HashMap<i32, TrapAction>,
+    /// Set once the EXIT trap has run, so it runs exactly once.
+    pub exit_trap_run: bool,
+    /// Interactive command history (recorded by the REPL only).
+    pub history: Vec<String>,
+    /// Entries of `history` already written to the history file
+    /// (`history -a` appends only the entries past this count).
+    pub history_saved: usize,
+    /// History file path (`$HISTFILE`, resolved at REPL start).
+    pub history_file: Option<String>,
 }
 
 impl Shell {
@@ -172,6 +190,12 @@ impl Shell {
             getopts_pos: 0,
             getopts_optind: 0,
             last_subst_status: None,
+            aliases: HashMap::new(),
+            traps: HashMap::new(),
+            exit_trap_run: false,
+            history: Vec::new(),
+            history_saved: 0,
+            history_file: None,
         }
     }
 

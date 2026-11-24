@@ -10,11 +10,11 @@ use crate::builtins::{is_builtin, run_builtin};
 use crate::jobs::JobState;
 use crate::lexer::Word;
 use crate::parser::{
-    parse, Command, CommandKind, List, LogicOp, Pipeline, RedirKind, Redirect, Terminator,
+    Command, CommandKind, List, LogicOp, Pipeline, RedirKind, Redirect, Terminator,
 };
 use crate::shell::Shell;
 use crate::sys;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::os::unix::io::FromRawFd;
 
 #[derive(Debug, Clone)]
@@ -23,6 +23,11 @@ enum RedirAction {
     WriteFile(String, bool), // path, append
     Dup(i32),
     Close,
+    /// Heredoc/herestring body text (already expanded). Applied by
+    /// writing it to an anonymous temp file and dup'ing that to the
+    /// fd — a pipe would deadlock for a lone builtin, whose writer
+    /// and reader are the same process.
+    Heredoc(String),
 }
 
 #[derive(Debug, Clone)]
@@ -85,10 +90,25 @@ fn resolve_redirects(
             ));
         }
         let target = shell.expand_single(&r.target)?;
-        let action = match r.kind {
+        let action = match &r.kind {
             RedirKind::Input => RedirAction::ReadFile(target),
             RedirKind::Output => RedirAction::WriteFile(target, false),
             RedirKind::Append => RedirAction::WriteFile(target, true),
+            RedirKind::Heredoc { body, quoted } => {
+                let text = if *quoted {
+                    body.clone()
+                } else {
+                    shell.expand_heredoc(body)?
+                };
+                RedirAction::Heredoc(text)
+            }
+            RedirKind::Herestring => {
+                // The word is expanded (no splitting/globbing) and a
+                // newline is appended, as in bash.
+                let mut text = target;
+                text.push('\n');
+                RedirAction::Heredoc(text)
+            }
             RedirKind::DupIn | RedirKind::DupOut => {
                 if target == "-" {
                     RedirAction::Close
@@ -105,6 +125,31 @@ fn resolve_redirects(
         out.push(ResolvedRedirect { fd: r.fd, action });
     }
     Ok(out)
+}
+
+/// Write a heredoc body to an anonymous temp file and return an fd
+/// positioned at its start. The file is unlinked immediately, so
+/// nothing is left in /tmp; the fd keeps it alive. A counter plus
+/// the pid makes the name unique within and across shells.
+fn heredoc_fd(body: &str) -> io::Result<i32> {
+    use std::io::Seek;
+    use std::os::unix::io::IntoRawFd;
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = format!("/tmp/dracsh-heredoc-{}-{n}", sys::do_getpid());
+    // Read+write: the fd is dup'd to an input fd (usually 0) and
+    // must be readable. (`File::create` is write-only, which made
+    // the dup'd stdin fail reads with EBADF.)
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)?;
+    let _ = std::fs::remove_file(&path);
+    f.write_all(body.as_bytes())?;
+    f.seek(std::io::SeekFrom::Start(0))?;
+    Ok(f.into_raw_fd())
 }
 
 /// Apply resolved redirects in the current process (child side).
@@ -133,6 +178,13 @@ fn apply_in_child(resolved: &[ResolvedRedirect]) -> io::Result<()> {
             }
             RedirAction::Close => {
                 sys::do_close(r.fd);
+            }
+            RedirAction::Heredoc(body) => {
+                let fd = heredoc_fd(body)?;
+                if fd != r.fd {
+                    sys::do_dup2(fd, r.fd)?;
+                    sys::do_close(fd);
+                }
             }
         }
     }
@@ -169,6 +221,13 @@ fn apply_in_process(resolved: &[ResolvedRedirect]) -> io::Result<RestoreGuard> {
             }
             RedirAction::Close => {
                 sys::do_close(r.fd);
+            }
+            RedirAction::Heredoc(body) => {
+                let fd = heredoc_fd(body)?;
+                if fd != r.fd {
+                    sys::do_dup2(fd, r.fd)?;
+                    sys::do_close(fd);
+                }
             }
         }
     }
@@ -224,6 +283,7 @@ fn describe_command(cmd: &Command) -> String {
             }
         }
         CommandKind::Case { .. } => "case ...".to_string(),
+        CommandKind::Select { var, .. } => format!("select {var} ..."),
         CommandKind::Function { name, .. } => format!("{name}() ..."),
         CommandKind::Test2(_) => "[[ ... ]]".to_string(),
     }
@@ -239,21 +299,123 @@ fn describe_pipeline(p: &Pipeline) -> String {
 
 impl Shell {
     /// Parse and run a text fragment (script file, `-c`, `eval`,
-    /// `source`). Parse errors print a message and return status 1.
+    /// `source`). Commands are parsed and run one complete command
+    /// at a time (see `run_tokens`), so an alias or function defined
+    /// by one command is visible when the next is parsed — as in
+    /// bash. A syntax error stops the run with status 2 (bash) after
+    /// any earlier commands have run.
     pub fn run_text(&mut self, text: &str) -> io::Result<i32> {
-        match parse(text) {
-            Ok(list) => self.run_list(&list),
+        let output = match crate::lexer::lex(text) {
+            Ok(o) => o,
             Err(e) => {
-                eprint(&e);
-                Ok(1)
+                eprint(&e.to_string());
+                return Ok(2);
+            }
+        };
+        self.run_tokens(output.tokens, output.heredocs, &output.incomplete)
+    }
+
+    /// Run lexed tokens incrementally: parse one top-level item,
+    /// run it, repeat. Shared by `run_text` and `run_capture`.
+    fn run_tokens(
+        &mut self,
+        tokens: Vec<crate::lexer::Token>,
+        heredocs: Vec<crate::lexer::HeredocBody>,
+        incomplete: &[crate::lexer::IncompleteHeredoc],
+    ) -> io::Result<i32> {
+        // A heredoc left unterminated at EOF runs with the partial
+        // body (bash prints this warning and does the same).
+        for inc in incomplete {
+            if !inc.delimiter.is_empty() {
+                eprint(&format!(
+                    "warning: here-document at line {} delimited by end-of-file (wanted `{}')",
+                    inc.line, inc.delimiter
+                ));
             }
         }
+        let mut parser = crate::parser::Parser::new(tokens, heredocs, self.aliases.clone());
+        let mut status = 0;
+        'outer: loop {
+            match parser.next_list() {
+                Ok(None) => break,
+                Ok(Some(items)) => {
+                    for (ao, term) in items {
+                        match term {
+                            Terminator::Sequential => {
+                                status = self.run_and_or(&ao)?;
+                            }
+                            Terminator::Background => {
+                                status = self.run_background(&ao)?;
+                            }
+                        }
+                        self.last_status = status;
+                        if self.after_item(status) {
+                            break 'outer;
+                        }
+                        if self.exit_requested.is_some() || self.flow != crate::shell::Flow::Normal
+                        {
+                            break 'outer;
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprint(&e);
+                    return Ok(2);
+                }
+            }
+            if self.exit_requested.is_some() || self.flow != crate::shell::Flow::Normal {
+                break;
+            }
+            // An alias defined by the list just run must be visible
+            // when the next list is parsed (bash defines it at
+            // execution time; the parser holds a snapshot). It must
+            // NOT be refreshed between items of one list: the whole
+            // list was parsed before any of it ran.
+            parser.set_aliases(self.aliases.clone());
+        }
+        Ok(status)
+    }
+
+    /// After one list item: the ERR trap, `set -e`, and pending
+    /// signal traps. Returns `true` when the list must stop here
+    /// (a later `set -e` exit or a flow signal). Shared by `run_list`
+    /// and the incremental `run_tokens` loop.
+    fn after_item(&mut self, status: i32) -> bool {
+        let negated = std::mem::take(&mut self.last_negated);
+        // The ERR trap fires on a failing untested command — the
+        // same conditions as `set -e`.
+        if status != 0
+            && self.test_depth == 0
+            && !negated
+            && self.flow == crate::shell::Flow::Normal
+        {
+            if let Some(cmd) = self.err_trap_command() {
+                let saved = self.last_status;
+                let _ = self.run_text(&cmd);
+                self.last_status = saved;
+            }
+        }
+        // `set -e`: a failing untested command exits the shell.
+        // Suppressed while a condition is being evaluated
+        // (`test_depth > 0`), once a flow signal is pending, and
+        // when the status came from a negated pipeline (`! cmd`).
+        if self.opt_errexit
+            && status != 0
+            && self.test_depth == 0
+            && !negated
+            && self.flow == crate::shell::Flow::Normal
+        {
+            self.exit_requested = Some(status);
+        }
+        self.check_traps();
+        self.exit_requested.is_some() || self.flow != crate::shell::Flow::Normal
     }
 
     /// Run `$(...)` / `` `...` `` and capture stdout with trailing
     /// newlines stripped.
     pub fn run_capture(&mut self, text: &str) -> io::Result<String> {
-        let list = parse(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        let output = crate::lexer::lex(text)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
         let (read_fd, write_fd) = sys::do_pipe()?;
         flush_stdio();
         let pid = sys::do_fork()?;
@@ -265,7 +427,11 @@ impl Shell {
             // The capture subshell is not interactive: its pipelines
             // must not tcsetpgrp or steal the terminal.
             self.interactive = false;
-            let status = self.run_list(&list).unwrap_or(1);
+            let status = self
+                .run_tokens(output.tokens, output.heredocs, &output.incomplete)
+                .unwrap_or(1);
+            // A subshell runs its EXIT trap before exiting (bash).
+            self.run_exit_trap();
             flush_stdio();
             sys::do_exit(status);
         }
@@ -304,20 +470,7 @@ impl Shell {
                 }
             }
             self.last_status = status;
-            // `set -e`: a failing untested command exits the shell.
-            // Suppressed while a condition is being evaluated
-            // (`test_depth > 0`), once a flow signal is pending, and
-            // when the status came from a negated pipeline (`! cmd`).
-            let negated = std::mem::take(&mut self.last_negated);
-            if self.opt_errexit
-                && status != 0
-                && self.test_depth == 0
-                && !negated
-                && self.flow == crate::shell::Flow::Normal
-            {
-                self.exit_requested = Some(status);
-            }
-            if self.exit_requested.is_some() || self.flow != crate::shell::Flow::Normal {
+            if self.after_item(status) {
                 break;
             }
         }
@@ -704,6 +857,21 @@ impl Shell {
                 drop(guard);
                 Ok(status)
             }
+            CommandKind::Select { var, words, body } => {
+                let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                    return Ok(1);
+                };
+                let guard = match apply_in_process(&resolved) {
+                    Ok(g) => g,
+                    Err(e) => {
+                        eprint(&format!("{e}"));
+                        return Ok(1);
+                    }
+                };
+                let status = self.run_select(var, words, body)?;
+                drop(guard);
+                Ok(status)
+            }
             CommandKind::Function { name, body } => {
                 // Defining a function: store the body; the definition's
                 // own redirects are kept and applied at call time.
@@ -1018,6 +1186,124 @@ impl Shell {
             }
         }
         Ok(0)
+    }
+
+    /// `select NAME [in words...]; do list; done`: print a numbered
+    /// menu to stderr, prompt with `$PS3` (default `#? `), read a
+    /// line, set `NAME` to the chosen word (empty when the choice is
+    /// out of range or not a number) and `REPLY` to the raw input,
+    /// then run the body. The menu is printed once at the start and
+    /// again after an empty line only — after the body runs, bash
+    /// prints just the prompt again. An empty line re-displays the
+    /// menu without running the body; EOF prints a newline to stdout
+    /// and ends the loop with status 1 (bash). `break` / `return` /
+    /// `exit` inside the body end the loop with the body's status.
+    fn run_select(&mut self, var: &str, words: &Option<Vec<Word>>, body: &List) -> io::Result<i32> {
+        let values: Vec<String> = match words {
+            Some(ws) => {
+                let mut out = Vec::new();
+                for w in ws {
+                    match self.expand_word(w) {
+                        Ok(fields) => out.extend(fields),
+                        Err(e) => {
+                            eprint(&format!("{e}"));
+                            return Ok(1);
+                        }
+                    }
+                }
+                out
+            }
+            None => self.positional.clone(),
+        };
+        let mut status: i32;
+        self.loop_depth += 1;
+        // Bash prints the menu once at the start and again after an
+        // empty line only; after the body runs it prints just the
+        // prompt again.
+        let mut show_menu = true;
+        loop {
+            // Menu + prompt go to stderr, as in bash.
+            {
+                let stderr = io::stderr();
+                let mut lock = stderr.lock();
+                if show_menu {
+                    for (i, v) in values.iter().enumerate() {
+                        let _ = writeln!(lock, "{}) {}", i + 1, v);
+                    }
+                }
+                show_menu = false;
+                let ps3 = self
+                    .get_var("PS3")
+                    .cloned()
+                    .unwrap_or_else(|| "#? ".to_string());
+                let _ = lock.write_all(ps3.as_bytes());
+                let _ = lock.flush();
+            }
+            let stdin = io::stdin();
+            let mut line = String::new();
+            let n = stdin.lock().read_line(&mut line)?;
+            if n == 0 {
+                // EOF: bash prints a newline to stdout, and the loop
+                // ends with status 1.
+                let stdout = io::stdout();
+                let mut lock = stdout.lock();
+                let _ = lock.write_all(b"\n");
+                let _ = lock.flush();
+                self.loop_depth -= 1;
+                return Ok(1);
+            }
+            let line = line.strip_suffix('\n').unwrap_or(&line);
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            if line.is_empty() {
+                // Empty input: re-display the menu, body not run.
+                show_menu = true;
+                continue;
+            }
+            let _ = self.set_var("REPLY", line, false);
+            let choice: Option<usize> = line.trim().parse().ok();
+            let picked = match choice {
+                Some(n) if n >= 1 && n <= values.len() => values[n - 1].clone(),
+                _ => String::new(),
+            };
+            if let Err(e) = self.set_var(var, &picked, false) {
+                eprint(&e);
+                self.loop_depth -= 1;
+                return Ok(1);
+            }
+            let r = self.run_list(body);
+            match r {
+                Ok(s) => status = s,
+                Err(e) => {
+                    self.loop_depth -= 1;
+                    return Err(e);
+                }
+            }
+            if self.exit_requested.is_some() {
+                break;
+            }
+            match self.flow {
+                crate::shell::Flow::Normal => {}
+                crate::shell::Flow::Break(n) => {
+                    if n > 1 {
+                        self.flow = crate::shell::Flow::Break(n - 1);
+                    } else {
+                        self.flow = crate::shell::Flow::Normal;
+                    }
+                    break;
+                }
+                crate::shell::Flow::Continue(n) => {
+                    if n > 1 {
+                        self.flow = crate::shell::Flow::Continue(n - 1);
+                        break;
+                    }
+                    self.flow = crate::shell::Flow::Normal;
+                    // Next iteration (prompt only, no menu).
+                }
+                crate::shell::Flow::Return(_) => break,
+            }
+        }
+        self.loop_depth -= 1;
+        Ok(status)
     }
 
     /// Resolve redirects and expansions for one pipeline stage, in

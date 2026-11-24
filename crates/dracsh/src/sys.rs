@@ -47,6 +47,27 @@ pub const ECHILD: i32 = 10;
 pub const ENOENT: i32 = 2;
 pub const EACCES: i32 = 13;
 
+/// Terminal flags for raw mode (Linux x86_64 termios).
+pub const ICANON: u32 = 0x0002;
+pub const ECHO: u32 = 0x0008;
+pub const ISIG: u32 = 0x0001;
+pub const TCSANOW: i32 = 0;
+
+/// Linux x86_64 `struct termios` (60 bytes): 4 flag words, line
+/// discipline byte, 32 control chars, input/output speeds.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct Termios {
+    pub c_iflag: u32,
+    pub c_oflag: u32,
+    pub c_cflag: u32,
+    pub c_lflag: u32,
+    pub c_line: u8,
+    pub c_cc: [u8; 32],
+    pub c_ispeed: u32,
+    pub c_ospeed: u32,
+}
+
 extern "C" {
     fn fork() -> pid_t;
     fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char)
@@ -74,6 +95,9 @@ extern "C" {
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
     fn _exit(status: c_int) -> !;
     fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
+    fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
+    fn tcgetattr(fd: c_int, termios: *mut Termios) -> c_int;
+    fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
 }
 
 /// Last errno as an `io::Error`.
@@ -397,4 +421,67 @@ pub fn write_all(fd: c_int, mut bytes: &[u8]) -> io::Result<()> {
         bytes = &bytes[r as usize..];
     }
     Ok(())
+}
+
+/// Read up to `buf.len()` bytes from `fd` (0 on EOF).
+pub fn do_read(fd: c_int, buf: &mut [u8]) -> io::Result<usize> {
+    loop {
+        let r = unsafe { read(fd, buf.as_mut_ptr() as *mut c_void, buf.len()) };
+        if r < 0 {
+            let e = last_error();
+            if e.raw_os_error() == Some(EINTR) {
+                continue;
+            }
+            return Err(e);
+        }
+        return Ok(r as usize);
+    }
+}
+
+/// Read the current terminal settings of fd 0.
+pub fn get_termios() -> io::Result<Termios> {
+    let mut t = Termios {
+        c_iflag: 0,
+        c_oflag: 0,
+        c_cflag: 0,
+        c_lflag: 0,
+        c_line: 0,
+        c_cc: [0; 32],
+        c_ispeed: 0,
+        c_ospeed: 0,
+    };
+    let r = unsafe { tcgetattr(0, &mut t) };
+    if r == 0 {
+        Ok(t)
+    } else {
+        Err(last_error())
+    }
+}
+
+/// Apply terminal settings to fd 0.
+pub fn set_termios(t: &Termios) -> io::Result<()> {
+    let r = unsafe { tcsetattr(0, TCSANOW, t) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// Switch fd 0 to raw mode (no canonical buffering, no echo, no
+/// signal generation — the editor handles Ctrl-C/Ctrl-D itself) and
+/// return the previous settings for restoring.
+pub fn enable_raw_mode() -> io::Result<Termios> {
+    let saved = get_termios()?;
+    let mut raw = saved;
+    raw.c_lflag &= !(ICANON | ECHO | ISIG);
+    raw.c_cc[6] = 1; // VMIN: return after 1 byte
+    raw.c_cc[5] = 0; // VTIME: no timeout
+    set_termios(&raw)?;
+    Ok(saved)
+}
+
+/// Restore terminal settings saved by `enable_raw_mode`.
+pub fn restore_termios(t: &Termios) {
+    let _ = set_termios(t);
 }
