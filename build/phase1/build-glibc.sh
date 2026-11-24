@@ -43,7 +43,9 @@ makeit() {
   if [ $rc -eq 0 ]; then
     make install DESTDIR="$SYSROOT" >"$LOG.install" 2>&1
     echo "install exit=$?" | tee -a "$LOG"
-    echo "sysroot libs: $(ls "$SYSROOT/usr/lib/libc.so.6" "$SYSROOT/usr/lib/ld-linux-x86-64.so.2" 2>/dev/null | wc -l)/2 present"
+    # glibc 2.44 with --prefix=/usr installs runtime libs to $SYSROOT/lib64
+    # (ld-linux + libc.so.6) and $SYSROOT/usr/lib64, NOT $SYSROOT/usr/lib.
+    echo "sysroot libs: $(ls "$SYSROOT/lib64/libc.so.6" "$SYSROOT/lib64/ld-linux-x86-64.so.2" 2>/dev/null | wc -l)/2 present"
   fi
   echo "=== glibc make finished $(date -u +%FT%TZ) ===" | tee -a "$LOG"
 }
