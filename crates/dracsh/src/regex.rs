@@ -328,6 +328,29 @@ impl Regex {
         }
         false
     }
+
+    /// Leftmost non-overlapping matches as (start, end) char spans.
+    /// Empty matches are skipped (as GNU `grep -o` does): the scan
+    /// advances one char past an empty match instead of emitting it.
+    pub fn find_iter(&self, text: &str) -> Vec<(usize, usize)> {
+        let chars: Vec<char> = text.chars().collect();
+        let mut out = Vec::new();
+        let mut start = 0;
+        while start <= chars.len() {
+            let mut m = Matcher {
+                text: &chars,
+                budget: 200_000,
+            };
+            match m.match_seq(&self.root, start) {
+                Some(end) if end > start => {
+                    out.push((start, end));
+                    start = end;
+                }
+                _ => start += 1,
+            }
+        }
+        out
+    }
 }
 
 struct Matcher<'a> {

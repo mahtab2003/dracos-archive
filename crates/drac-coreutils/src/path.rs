@@ -16,6 +16,7 @@ fn strip_trailing_slashes(s: &str) -> &str {
 pub fn basename(argv: &[String]) -> i32 {
     let args = argv;
     let mut multiple = false;
+    let mut zero = false;
     let mut suffix_opt: Option<String> = None;
     let mut positional: Vec<String> = Vec::new();
     let mut i = 0;
@@ -33,10 +34,7 @@ pub fn basename(argv: &[String]) -> i32 {
         } else if let Some(s) = a.strip_prefix("--suffix=") {
             suffix_opt = Some(s.to_string());
         } else if a == "-z" || a == "--zero" {
-            // NUL-terminated output: accepted, treated as newline here
-            // (busybox/GNU -z is a corner case; record as debt).
-            err("basename", "option '--zero' is not supported");
-            return EXIT_USAGE;
+            zero = true;
         } else if a == "--" {
             positional.extend_from_slice(&args[i + 1..]);
             break;
@@ -77,7 +75,7 @@ pub fn basename(argv: &[String]) -> i32 {
             }
         }
         out.push_str(&base);
-        out.push('\n');
+        out.push(if zero { '\0' } else { '\n' });
     }
     print!("{out}");
     0

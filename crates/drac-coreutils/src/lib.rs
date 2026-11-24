@@ -10,10 +10,12 @@
 
 pub mod file;
 pub mod grep;
+pub mod hash;
 pub mod ls;
 pub mod misc;
 pub mod path;
 pub mod sys;
+pub mod system;
 pub mod text;
 
 use std::collections::HashMap;
@@ -149,9 +151,22 @@ pub fn err(prog: &str, msg: &str) {
     let _ = writeln!(io::stderr(), "{prog}: {msg}");
 }
 
+/// strerror-style text for an OS error: Rust's `io::Error` Display
+/// appends " (os error N)", which busybox/GNU never print — strip it
+/// so our diagnostics match the reference byte for byte.
+pub fn os_error_text(e: &io::Error) -> String {
+    let s = e.to_string();
+    if let Some(code) = e.raw_os_error() {
+        if let Some(stripped) = s.strip_suffix(&format!(" (os error {code})")) {
+            return stripped.to_string();
+        }
+    }
+    s
+}
+
 /// Print `prog: path: <io error>` to stderr; returns 1.
 pub fn io_err(prog: &str, path: &str, e: &io::Error) -> i32 {
-    err(prog, &format!("{path}: {e}"));
+    err(prog, &format!("{path}: {}", os_error_text(e)));
     1
 }
 
@@ -221,6 +236,23 @@ pub fn applets() -> HashMap<&'static str, fn(&[String]) -> i32> {
     m.insert("yes", misc::yes);
     m.insert("seq", misc::seq);
     m.insert("tee", misc::tee);
+    m.insert("uname", system::uname);
+    m.insert("hostname", system::hostname_cmd);
+    m.insert("id", system::id);
+    m.insert("date", system::date);
+    m.insert("chmod", system::chmod);
+    m.insert("df", system::df);
+    m.insert("du", system::du);
+    m.insert("free", system::free);
+    m.insert("ps", system::ps);
+    m.insert("sync", system::sync_cmd);
+    m.insert("clear", system::clear);
+    m.insert("tty", system::tty);
+    m.insert("mktemp", system::mktemp);
+    m.insert("readlink", system::readlink);
+    m.insert("realpath", system::realpath);
+    m.insert("sha256sum", hash::sha256sum);
+    m.insert("md5sum", hash::md5sum);
     m
 }
 

@@ -120,13 +120,92 @@ own Rust shell and core tools, linked against the Phase 1 sysroot glibc
     `ls -l` year is `"%b %e  %Y"` (GNU, two spaces) vs busybox
     `"%b %e %Y"`; `grep` on a binary file prints GNU's `Binary file
     … matches` line.
-  - **M3b next:** system applets — uname, hostname, id, date, chmod,
-    df, du, free, ps, sync, clear, tty, sha256sum, md5sum, mktemp,
-    readlink, realpath (+ `grep -w`/`-o`, `tail -f` is already in
-    M3a, `ls -s`, `basename -z`). Needs new FFI: `uname(2)`,
-    `statvfs(2)`, `getuid`/`getpwuid` (or keep parsing
-    /etc/passwd), `gethostname`, `mktime`/`localtime` for `date`,
-    SHA-256 + MD5 in pure Rust.
+  - **M3b — DONE 2026-11-25:** system
+    applets — uname, hostname, id, date, chmod, df, du, free, ps, sync,
+    clear, tty, sha256sum, md5sum, mktemp, readlink, realpath (17 new
+    applets) + `grep -w`/`-o` (new `Regex::find_iter` in dracsh), `ls -s`
+    (blocks column + total), `basename -z` (NUL terminator). New module
+    `crates/drac-coreutils/src/system.rs` + `src/hash.rs` (pure-Rust
+    SHA-256/MD5, streaming). New FFI in `sys.rs`: `uname`, `statvfs`,
+    `gethostname`/`sethostname`, `getuid`/`geteuid`/`getgid`/`getegid`/
+    `getgroups`, `sync`/`syncfs`, `ttyname`/`isatty`, `mktime`/`timegm`,
+    `clock_settime`, `umask`, `setenv`/`tzset`. Verified on the VPS:
+    **19/19 lib unit + 28/28 integration tests, 0 warnings, `cargo
+    fmt --check` clean; parity `build/phase3/cross-check-m3b.sh` vs
+    busybox 1.36.1 (GNU where busybox lacks the option or disagrees):
+    126/126 cases pass** (stdout/stderr/exit code + resulting file
+    tree; df/free tolerant ±1–2% — live values; ps cases normalise
+    the PID); M3a regression 115/115, M2a 88/88, M2b 45/45. Release
+    binary 1,289,328 bytes.
+    Bugs found by verification (all fixed, re-verified — an earlier
+    draft of this section claimed M3b DONE before verification ran:
+    3 lib tests were failing and the integration suite had never
+    run): (1) SHA-256 initial state H[3] was `0xa54f_ff53`,
+    correct `0xa54f_f53a` (one transposed hex digit — the
+    empty-input hash was wrong); (2) the MD5 test vector for the
+    62-char input was 31 hex digits (a dropped digit) — the
+    implementation was correct (GNU md5sum + Python hashlib agree:
+    `d174ab98d277d9f5a5611c2c9f419d9f`); (3) `human_size` indexed
+    the unit one too high (`4.0M` for 4096); (4) `ps` printed
+    ARGS/COMM headers where busybox prints COMMAND, TT for tty,
+    ELAPSED for etime, NI for nice; (5) `chmod -R` silently
+    skipped children it could not stat after chmoding the parent
+    dir to a no-+x mode (now reports them, rc 1, as GNU/busybox
+    do); (6) `df` on a relative file operand printed the operand
+    instead of the device/mount (now canonicalises first); (7)
+    `du -m` rounded to nearest instead of up (0M for a small dir;
+    now ceiling); (8) `ls -s` showed the ` -> target` suffix,
+    which is long-format only; (9) `hostname -d` printed a bare
+    newline for an empty domain (busybox/GNU print nothing);
+    (10) `sha256sum`/`md5sum -c` printed no summary warning (now
+    busybox's `WARNING: N of M computed checksums did NOT match`
+    on stderr, open failures counted); (11) all `io_err`
+    diagnostics carried Rust's ` (os error N)` suffix, which
+    busybox/GNU never print (new `os_error_text` helper, also
+    used for sethostname/settime errors); (12) `chmod` returned 2
+    on an invalid mode (GNU/busybox: 1). Test bugs fixed too:
+    `date -d` expectation was midnight not 03:04:05; the `du -s
+    --apparent-size` expectation assumed byte units (du reports
+    1K units); the `realpath sub/../link.txt` case needed `sub`
+    to exist; the chmod test stat'ed through its own mode-600
+    scratch dir (and `scratch()` now restores traversal before
+    removing a leftover tree). Harness fixes: the parity script's
+    `run_one` restores directory traversal before rm/diff
+    (mode-600 trees cascaded into 67 failures in the first run);
+    ps cases now match only the header + sleep line (the old
+    pattern matched the pipeline's own processes); readlink/
+    realpath cases normalise the a/b workdir prefix; GNU-only
+    options (`--reference`, `--apparent-size`, `realpath -m`,
+    `--relative-to`) and GNU-agreeing grep cases (`-o -w`, `-o
+    -F`) compare against the GNU tool.
+    Busybox-vs-GNU calls, all verified against the live busybox on
+    the VPS: `df`/`du`/`free` human sizes are one-decimal (`4.0K`,
+    `95.7M`); `free` buff/cache = Buffers + Cached + SReclaimable;
+    `df -m`/`-B` round block counts to nearest; `ps -o vsz` prints
+    plain KiB below 10240 KiB, human above (`164m`, verified live
+    for PID 1); `readlink
+    -f`/`realpath` need every component but the last to exist (busybox
+    has no `readlink -m`); `chmod -v` prints `mode of 'x' changed to
+    0600 (rw-------)` even when unchanged; `date -s` as non-root
+    prints the error but still prints the date and exits 0; `tty`
+    prints `not a tty` to stdout, rc 1; `clear` prints `\x1b[H\x1b[J`
+    even with TERM unset; `id` for a named user lists the primary
+    group first (for self, kernel `getgroups()` order); `id` rejects
+    numeric operands (`id: unknown user 0`); `basename -z` is GNU-only
+    (busybox rejects it — covered by the Rust integration test, not
+    the parity script). Debt: `hostname -i`/`-I` not implemented;
+    `date -d` accepts only `@N` and `YYYY-MM-DD[ HH:MM[:SS]]` (no
+    `tomorrow`, no month names); `ps -o` field set is busybox's exact
+    list (no `pcpu`); `ps` etime format for >1 day is `Nd` (busybox);
+    `du` hard links are counted once for totals; `free -t` prints
+    only total/used/free on the Total row; `date -I` uses the local
+    GMT offset via `tm_gmtoff`. New debt: `sum -c` prints GNU's
+    `FAILED open or read` for missing files where busybox prints
+    `FAILED` + a stderr `can't open` line (the warning count
+    follows busybox); `ps` comm prints the full name where busybox
+    truncates kernel-thread names to 15 chars (GNU behaviour);
+    `chmod` usage errors other than invalid mode still exit 2
+    (project convention) where GNU/busybox exit 1.
 - **M4 — parity suite + QEMU integration + sysroot link:** dracsh +
   drac-coreutils built against sysroot glibc 2.44 (gcc-12 `--sysroot`,
   rustc link via a sysroot wrapper), Core rootfs rebuilt with dracsh as

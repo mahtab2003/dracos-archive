@@ -3,9 +3,9 @@
 //! Parity target: busybox 1.36.1 + GNU. Regexes use the dracsh
 //! backtracking engine (`dracsh::regex`), which supports `^ $ . * + ?
 //! {m,n} [...] (...) | \d \w \s` and escapes. `-F` is a literal search.
-//! Covered options: -i -v -n -c -l -q -x -F -E -r -H -h -e.
-//! Debt: -w and -o are not implemented yet (M3b); -i with a regex
-//! folds case by rewriting the pattern (see `fold_pattern`).
+//! Covered options: -i -v -n -c -l -q -x -F -E -r -H -h -e -w -o.
+//! Debt: -i with a regex folds case by rewriting the pattern (see
+//! `fold_pattern`).
 
 use crate::{err, io_err, parse_args, read_file, read_stdin, split_lines, EXIT_USAGE};
 use dracsh::regex::Regex;
@@ -96,10 +96,89 @@ struct Matcher {
     regex: Option<Regex>,
     whole_line: bool,
     ignore_case: bool,
+    word_only: bool,
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
 }
 
 impl Matcher {
+    /// Is the span word-bounded inside `line` (chars at both ends, if
+    /// any, are not word characters)?
+    fn word_bounded(&self, line: &str, start: usize, end: usize) -> bool {
+        let chars: Vec<char> = line.chars().collect();
+        if start > 0 && is_word_char(chars[start - 1]) {
+            return false;
+        }
+        if end < chars.len() && is_word_char(chars[end]) {
+            return false;
+        }
+        true
+    }
+
+    /// All non-overlapping match spans (char indices) in `line`.
+    /// With `-x` there is at most one span: the whole line, iff the
+    /// line matches as a whole.
+    fn find_matches(&self, line: &str) -> Vec<(usize, usize)> {
+        if self.whole_line {
+            if self.matches_whole_line_aware(line) {
+                return vec![(0, line.chars().count())];
+            }
+            return Vec::new();
+        }
+        if let Some(patterns) = &self.fixed {
+            let chars: Vec<char> = line.chars().collect();
+            let pats: Vec<Vec<char>> = patterns.iter().map(|p| p.chars().collect()).collect();
+            let mut out = Vec::new();
+            let mut i = 0;
+            while i < chars.len() {
+                let mut matched: Option<usize> = None;
+                for p in &pats {
+                    if p.is_empty() || i + p.len() > chars.len() {
+                        continue;
+                    }
+                    let eq = if self.ignore_case {
+                        chars[i..i + p.len()]
+                            .iter()
+                            .zip(p.iter())
+                            .all(|(a, b)| a.eq_ignore_ascii_case(b))
+                    } else {
+                        chars[i..i + p.len()] == p[..]
+                    };
+                    if eq {
+                        matched = Some(p.len());
+                        break;
+                    }
+                }
+                if let Some(len) = matched {
+                    out.push((i, i + len));
+                    i += len;
+                } else {
+                    i += 1;
+                }
+            }
+            out
+        } else if let Some(r) = &self.regex {
+            r.find_iter(line)
+        } else {
+            Vec::new()
+        }
+    }
+
     fn matches(&self, line: &str) -> bool {
+        if self.word_only {
+            return self
+                .find_matches(line)
+                .iter()
+                .any(|&(s, e)| self.word_bounded(line, s, e));
+        }
+        self.matches_whole_line_aware(line)
+    }
+
+    /// The unanchored test plus the `-x` whole-line rule (exact
+    /// equality for `-F`; the regex was wrapped in `^(...)$`).
+    fn matches_whole_line_aware(&self, line: &str) -> bool {
         let hay = line;
         let hit = if let Some(patterns) = &self.fixed {
             patterns.iter().any(|f| {
@@ -152,6 +231,8 @@ pub fn grep(argv: &[String]) -> i32 {
             ("recursive", 'r'),
             ("with-filename", 'H'),
             ("no-filename", 'h'),
+            ("word-regexp", 'w'),
+            ("only-matching", 'o'),
             ("regexp", 'e'),
         ],
     ) {
@@ -172,6 +253,8 @@ pub fn grep(argv: &[String]) -> i32 {
     let recursive = args.has('r');
     let with_filename = args.has('H');
     let no_filename = args.has('h');
+    let word_only = args.has('w');
+    let only_matching = args.has('o');
 
     let mut patterns: Vec<String> = args.vals('e').iter().map(|s| s.to_string()).collect();
     let mut files: Vec<String> = args.args.clone();
@@ -193,6 +276,7 @@ pub fn grep(argv: &[String]) -> i32 {
             regex: None,
             whole_line,
             ignore_case,
+            word_only,
         }
     } else {
         let pat = if whole_line {
@@ -207,6 +291,7 @@ pub fn grep(argv: &[String]) -> i32 {
                 regex: Some(r),
                 whole_line,
                 ignore_case,
+                word_only,
             },
             Err(e) => {
                 err("grep", &format!("invalid regex: {e}"));
@@ -286,7 +371,21 @@ pub fn grep(argv: &[String]) -> i32 {
                 rc = 0;
                 count += 1;
                 if !count_only && !files_only {
-                    file_lines.push(((i + 1) as u64, body.to_string()));
+                    if only_matching && !invert {
+                        // `-o`: one output line per match span.
+                        let chars: Vec<char> = body.chars().collect();
+                        for (s, e) in matcher.find_matches(body) {
+                            if word_only && !matcher.word_bounded(body, s, e) {
+                                continue;
+                            }
+                            let m: String = chars[s..e].iter().collect();
+                            file_lines.push(((i + 1) as u64, m));
+                        }
+                    } else if !only_matching {
+                        // `-v -o` prints nothing: an inverted line has
+                        // no match to print.
+                        file_lines.push(((i + 1) as u64, body.to_string()));
+                    }
                 }
                 if quiet {
                     break;
@@ -361,6 +460,7 @@ mod tests {
             regex: None,
             whole_line: false,
             ignore_case: true,
+            word_only: false,
         };
         assert!(m.matches("say HELLO there"));
         assert!(!m.matches("goodbye"));

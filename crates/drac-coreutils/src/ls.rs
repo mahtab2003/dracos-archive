@@ -1,9 +1,9 @@
 //! ls — list directory contents.
 //!
 //! Parity target: busybox 1.36.1 + GNU. Covered options: -a -A -l -1
-//! -h -R -r -t -S -d -F -i. When stdout is a tty and neither -l nor -1
+//! -h -R -r -t -S -d -F -i -s. When stdout is a tty and neither -l nor -1
 //! is given, entries are printed in columns (width from $COLUMNS,
-//! default 80). Debt: -s (blocks), -g/-o/-n, --color, --time-style.
+//! default 80). Debt: -g/-o/-n, --color, --time-style.
 
 use crate::sys;
 use crate::{err, io_err, parse_args, EXIT_USAGE};
@@ -27,6 +27,8 @@ struct Opts {
     dir_self: bool,
     classify: bool,
     inode: bool,
+    /// `-s`: print each entry's allocated size in 1K blocks.
+    blocks: bool,
 }
 
 struct Entry {
@@ -96,6 +98,12 @@ fn human_size(size: u64) -> String {
     } else {
         format!("{v:.0}{}", units[u])
     }
+}
+
+/// Allocated size in 1K blocks from `st_blocks` (512-byte units),
+/// rounded up — what `ls -s` and `du` print.
+pub fn blocks_1k(st_blocks: u64) -> u64 {
+    st_blocks.div_ceil(2)
 }
 
 /// Owner/group name lookup from /etc/passwd and /etc/group (cached).
@@ -185,7 +193,9 @@ fn display_name(e: &Entry, opts: &Opts) -> String {
     if opts.classify {
         name.push_str(classify_suffix(e));
     }
-    if e.meta.file_type().is_symlink() {
+    if e.meta.file_type().is_symlink() && opts.long {
+        // The ` -> target` suffix is long-format only (GNU/busybox);
+        // plain `ls`/`ls -s` print just the name.
         if let Ok(target) = fs::read_link(&e.path) {
             name.push_str(&format!(" -> {}", target.display()));
         }
@@ -205,6 +215,7 @@ fn print_long(
     let mut w_user = 1;
     let mut w_group = 1;
     let mut w_size = 1;
+    let mut w_blocks = 1;
     for e in entries {
         w_links = w_links.max(e.meta.nlink().to_string().len());
         w_user = w_user.max(ids.user(e.meta.uid()).len());
@@ -215,6 +226,7 @@ fn print_long(
             e.meta.len().to_string()
         };
         w_size = w_size.max(size.len());
+        w_blocks = w_blocks.max(blocks_1k(e.meta.blocks()).to_string().len());
     }
     let total_blocks: u64 = entries.iter().map(|e| e.meta.blocks()).sum();
     if show_total {
@@ -235,6 +247,13 @@ fn print_long(
         let mut line = String::new();
         if opts.inode {
             line.push_str(&format!("{:>7} ", e.meta.ino()));
+        }
+        if opts.blocks {
+            line.push_str(&format!(
+                "{:>w_blocks$} ",
+                blocks_1k(e.meta.blocks()),
+                w_blocks = w_blocks
+            ));
         }
         let mtime_sys = if e.meta.mtime() >= 0 {
             SystemTime::UNIX_EPOCH + Duration::from_secs(e.meta.mtime() as u64)
@@ -260,13 +279,38 @@ fn print_long(
     Ok(())
 }
 
-fn print_names(out: &mut impl Write, entries: &[Entry], opts: &Opts) -> io::Result<()> {
+fn print_names(
+    out: &mut impl Write,
+    entries: &[Entry],
+    opts: &Opts,
+    show_total: bool,
+) -> io::Result<()> {
+    if show_total && opts.blocks {
+        let total_blocks: u64 = entries.iter().map(|e| e.meta.blocks()).sum();
+        if opts.human {
+            writeln!(out, "total {}", human_size(total_blocks * 512))?;
+        } else {
+            writeln!(out, "total {}", total_blocks / 2)?;
+        }
+    }
+    let w_blocks = entries
+        .iter()
+        .map(|e| blocks_1k(e.meta.blocks()).to_string().len())
+        .max()
+        .unwrap_or(1);
     let names: Vec<String> = entries
         .iter()
         .map(|e| {
             let mut n = String::new();
             if opts.inode {
                 n.push_str(&format!("{:>7} ", e.meta.ino()));
+            }
+            if opts.blocks {
+                n.push_str(&format!(
+                    "{:>w_blocks$} ",
+                    blocks_1k(e.meta.blocks()),
+                    w_blocks = w_blocks
+                ));
             }
             n.push_str(&display_name(e, opts));
             n
@@ -372,6 +416,7 @@ pub fn ls(argv: &[String]) -> i32 {
             ("directory", 'd'),
             ("classify", 'F'),
             ("inode", 'i'),
+            ("size", 's'),
         ],
     ) {
         Ok(a) => a,
@@ -393,6 +438,7 @@ pub fn ls(argv: &[String]) -> i32 {
         dir_self: args.has('d'),
         classify: args.has('F'),
         inode: args.has('i'),
+        blocks: args.has('s'),
     };
     // `-1` is a flag, not in the long map; parse_args accepts any
     // alphanumeric flag, so it is already in `flags`.
@@ -439,7 +485,7 @@ pub fn ls(argv: &[String]) -> i32 {
             // GNU/busybox print no "total" line for file operands.
             print_long(&mut out, &files, &opts, &ids, false)
         } else {
-            print_names(&mut out, &files, &opts)
+            print_names(&mut out, &files, &opts, false)
         };
         if r.is_err() {
             return 1;
@@ -482,7 +528,7 @@ pub fn ls(argv: &[String]) -> i32 {
         let r = if opts.long {
             print_long(&mut out, &entries, &opts, &ids, true)
         } else {
-            print_names(&mut out, &entries, &opts)
+            print_names(&mut out, &entries, &opts, true)
         };
         if r.is_err() {
             return 1;
