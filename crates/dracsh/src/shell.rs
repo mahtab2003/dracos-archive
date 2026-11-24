@@ -5,8 +5,40 @@
 //! are exact, and children are exec'd with exactly the exported set.
 
 use crate::jobs::Job;
+use crate::parser::{Command, Redirect};
 use crate::sys;
 use std::collections::{HashMap, HashSet};
+
+/// Control-flow signal raised by `break` / `continue` / `return`.
+/// Stored on the shell (not in `Result`) so it propagates through
+/// `run_list` / `run_and_or` without changing every signature.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Flow {
+    Normal,
+    /// `break [n]` — leave `n` enclosing loops.
+    Break(usize),
+    /// `continue [n]` — restart the `n`th enclosing loop.
+    Continue(usize),
+    /// `return [n]` — leave the current function (or sourced script).
+    Return(i32),
+}
+
+/// A shell function definition: the compound command that is its
+/// body, plus any redirects written on the definition itself (applied
+/// at call time, as in bash).
+#[derive(Debug, Clone)]
+pub struct FunctionDef {
+    pub body: Box<Command>,
+    pub redirects: Vec<Redirect>,
+}
+
+/// One entry of the `hash` table: the resolved path and how many
+/// times it was used from the cache.
+#[derive(Debug, Clone)]
+pub struct HashEntry {
+    pub path: String,
+    pub hits: usize,
+}
 
 pub struct Shell {
     /// All variables (exported and private).
@@ -36,6 +68,43 @@ pub struct Shell {
     pub next_job_id: usize,
     /// Saved foreground process group, restored after `fg`.
     pub saved_pgrp: i32,
+    /// Control-flow signal set by `break` / `continue` / `return`.
+    pub flow: Flow,
+    /// Shell function definitions, by name.
+    pub functions: HashMap<String, FunctionDef>,
+    /// Depth of nested function calls (0 = not in a function).
+    pub fn_depth: usize,
+    /// Depth of nested `source` / `.` calls.
+    pub source_depth: usize,
+    /// Depth of nested loops (0 = not in a loop); `break` / `continue`
+    /// outside a loop are errors.
+    pub loop_depth: usize,
+    /// `set -e` — exit on a failing untested command.
+    pub opt_errexit: bool,
+    /// `set -u` — unset variables are errors on expansion.
+    pub opt_nounset: bool,
+    /// `set -x` — trace commands before running them.
+    pub opt_xtrace: bool,
+    /// Set when the most recently run pipeline was negated (`!`):
+    /// `set -e` does not fire on its status (POSIX: the exit status
+    /// of a negated command is not an error). Consumed by `run_list`.
+    pub last_negated: bool,
+    /// Invoked with `-c` (reported as `c` in `$-`).
+    pub opt_command: bool,
+    /// >0 while executing a condition (`if`/`while`/`until` test, a
+    /// non-final `&&`/`||` member): `set -e` is suppressed there.
+    pub test_depth: u32,
+    /// `hash` table: external command name → resolved path + hits.
+    pub hash: HashMap<String, HashEntry>,
+    /// `getopts` state: index into the current option cluster.
+    pub getopts_pos: usize,
+    /// `getopts` state: the OPTIND value the cluster position above
+    /// belongs to (an OPTIND change resets the position).
+    pub getopts_optind: usize,
+    /// Exit status of the last command substitution performed while
+    /// expanding the current command (`None` when none ran). An
+    /// assignment-only command takes this as its status (POSIX).
+    pub last_subst_status: Option<i32>,
 }
 
 impl Shell {
@@ -88,6 +157,21 @@ impl Shell {
             jobs: Vec::new(),
             next_job_id: 1,
             saved_pgrp: 0,
+            flow: Flow::Normal,
+            functions: HashMap::new(),
+            fn_depth: 0,
+            source_depth: 0,
+            loop_depth: 0,
+            opt_errexit: false,
+            opt_nounset: false,
+            opt_xtrace: false,
+            last_negated: false,
+            opt_command: false,
+            test_depth: 0,
+            hash: HashMap::new(),
+            getopts_pos: 0,
+            getopts_optind: 0,
+            last_subst_status: None,
         }
     }
 
@@ -138,6 +222,30 @@ impl Shell {
             .get("IFS")
             .cloned()
             .unwrap_or_else(|| " \t\n".to_string())
+    }
+
+    /// The `$-` special parameter, in bash's order: `e` (errexit),
+    /// `h` (hashall — the hash table is consulted on lookup), `u`
+    /// (nounset), `x` (xtrace), `B` (brace expansion is always on),
+    /// `c` (invoked with `-c`). Interactive flags (`i`, `m`, `s`,
+    /// `H`) are not tracked yet.
+    pub fn option_letters(&self) -> String {
+        let mut out = String::new();
+        if self.opt_errexit {
+            out.push('e');
+        }
+        out.push('h');
+        if self.opt_nounset {
+            out.push('u');
+        }
+        if self.opt_xtrace {
+            out.push('x');
+        }
+        out.push('B');
+        if self.opt_command {
+            out.push('c');
+        }
+        out
     }
 
     /// Expand PS1/PS2 prompt escapes: `\u` user, `\h` hostname, `\w`

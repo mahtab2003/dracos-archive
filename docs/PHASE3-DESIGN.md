@@ -21,6 +21,22 @@ own Rust shell and core tools, linked against the Phase 1 sysroot glibc
   shell functions, `trap`, `alias`, history + line editing, `[[ ]]`,
   heredoc `<<` / herestring `<<<`, brace expansion, `set -e/-u/-x`,
   `break/continue`, `getopts`, `command`, `hash`, `select`.
+  - **M2a — DONE 2026-11-25:** control flow, functions, `[[ ]]`
+    (incl. a backtracking regex engine for `=~`), brace expansion,
+    `${VAR:offset[:length]}`, `set -e/-u/-x`, `break`/`continue`,
+    `getopts`, `command` (`-v`/`-V`/`-p`), `hash`. Verified on the VPS
+    against host bash: `build/phase3/cross-check-m2a.sh`, **88/88
+    cases pass** (stdout/stderr/exit code), plus 37/37 lib unit +
+    19/19 integration tests, 0 warnings, fmt clean. Bash-compat
+    fixes landed in M2a: `break`/`continue` do not cross function
+    boundaries; `set -e` ignores negated pipelines; `set -u` exits
+    127 (non-interactive only); arithmetic errors are fatal in
+    non-interactive shells (not inside `$(...)` or pipeline stages);
+    `$-` reports `h`/`B`/`c` in bash order; `command -p` uses the
+    POSIX default path `/bin:/usr/bin`; assignment-only commands take
+    the last command substitution's status.
+  - **M2b — remaining:** `trap`, `alias`/`unalias`, history + line
+    editing, heredoc/herestring, `select`.
 - **M3 — drac-coreutils:** multicall binary (`drac-coreutils`, argv[0]
   dispatch) — cat, ls, cp, mv, rm, mkdir, rmdir, touch, ln, sleep, uname,
   id, hostname, date, env, printenv, dirname, basename, head, tail, wc,
@@ -65,19 +81,19 @@ shell. Background jobs get stdin from `/dev/null` when stdin is a tty.
 
 ## Known M1 limits (debt, land in M2 unless noted)
 
-- No control flow (`if/for/while/case`), no shell functions, no `[[ ]]`,
-  no heredoc/herestring, no brace expansion, no aliases, no history /
-  line editing (plain `read_line` REPL), no `trap`, no `set -e/-u/-x`
-  (rejected with a clear error, not silently ignored), no `pipefail`,
-  no `command`/`hash`/`getopts`/`select` builtins.
-- `${VAR:offset[:length]}` substring expansion not implemented.
-- `env` builtin is no-args only; with args it falls through to the
-  external `/usr/bin/env`.
-- `${VAR:?word}` failure aborts the current command (status 1) instead
-  of exiting a non-interactive shell (POSIX would exit).
+- No `trap`, no aliases, no history / line editing (plain `read_line`
+  REPL), no heredoc/herestring, no `select` (M2b, remaining).
+- No `pipefail`.
+- `${VAR:?word}` failure now aborts a non-interactive shell (bash
+  behaviour, fixed in M2a); in an interactive shell it only fails the
+  command.
 - Arithmetic: `+ - * / % ( )` unary `- + ! ~`, comparisons, `&& ||`,
   bitwise `& | ^ << >>`, ternary `?:`. No `**`, no `++`/`--`, no
-  assignment operators, no comma operator.
+  assignment operators, no comma operator. Division-by-zero messages
+  match bash; other arithmetic *syntax*-error messages do not yet.
+- Interactive `$-` letters (`i`/`m`/`s`/`H`) are not tracked.
+- `export FOO=$(false)` does not report the substitution's status
+  (assignment-only commands do).
 - Glob: `* ? [..]` with ranges/`!` negation; no `**` recursion, no
   extended globs (`?(...)` etc.).
 

@@ -123,11 +123,24 @@ fn is_unary_op(s: &str) -> bool {
 fn is_binary_op(s: &str) -> bool {
     matches!(
         s,
-        "=" | "==" | "!=" | "<" | ">" | "-eq" | "-ne" | "-lt" | "-le" | "-gt" | "-ge"
+        "=" | "=="
+            | "!="
+            | "<"
+            | ">"
+            | "-eq"
+            | "-ne"
+            | "-lt"
+            | "-le"
+            | "-gt"
+            | "-ge"
+            | "-nt"
+            | "-ot"
+            | "-ef"
     )
 }
 
-fn eval_unary(op: &str, path: &str) -> bool {
+/// Unary file/string primaries, shared with `[[ ]]` (test2.rs).
+pub(crate) fn eval_unary(op: &str, path: &str) -> bool {
     match op {
         "-z" => path.is_empty(),
         "-n" => !path.is_empty(),
@@ -167,12 +180,35 @@ fn eval_unary(op: &str, path: &str) -> bool {
     }
 }
 
-fn eval_binary(lhs: &str, op: &str, rhs: &str) -> Result<bool, String> {
+/// Binary operators, shared with `[[ ]]` (test2.rs). String
+/// `=`/`!=`/`<`/`>` are plain comparisons there; `[[ ]]` handles
+/// pattern matching and `=~` itself and never calls this for them.
+pub(crate) fn eval_binary(lhs: &str, op: &str, rhs: &str) -> Result<bool, String> {
     match op {
         "=" | "==" => Ok(lhs == rhs),
         "!=" => Ok(lhs != rhs),
         "<" => Ok(lhs < rhs),
         ">" => Ok(lhs > rhs),
+        "-nt" | "-ot" | "-ef" => {
+            let a = std::fs::metadata(lhs);
+            let b = std::fs::metadata(rhs);
+            Ok(match op {
+                "-nt" => match (&a, &b) {
+                    (Ok(a), Ok(b)) => a.modified().ok() > b.modified().ok(),
+                    (Ok(_), Err(_)) => true,
+                    _ => false,
+                },
+                "-ot" => match (&a, &b) {
+                    (Ok(a), Ok(b)) => a.modified().ok() < b.modified().ok(),
+                    (Err(_), Ok(_)) => true,
+                    _ => false,
+                },
+                _ => match (&a, &b) {
+                    (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+                    _ => false,
+                },
+            })
+        }
         "-eq" | "-ne" | "-lt" | "-le" | "-gt" | "-ge" => {
             let a: i64 = lhs
                 .trim()

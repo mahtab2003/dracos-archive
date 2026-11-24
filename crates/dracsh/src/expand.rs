@@ -7,6 +7,7 @@
 //! exception — it expands to one field per positional parameter.
 
 use crate::arith::eval_arith;
+use crate::brace::brace_expand;
 use crate::glob::{contains_glob, glob_expand, glob_match};
 use crate::lexer::{lex_word, Word, WordPart};
 use crate::shell::{home_for_user, Shell};
@@ -36,9 +37,49 @@ impl Field {
 }
 
 impl Shell {
+    /// `set -u`: fail when the named variable is unset. An unbound
+    /// variable is fatal in bash: a non-interactive shell exits with
+    /// status 127, so record that alongside the error (the caller
+    /// turns the error into a failed command; `run_list` then sees
+    /// `exit_requested` and stops). An interactive shell only fails
+    /// the command and keeps running.
+    fn nounset_fail(&mut self, name: &str) -> io::Error {
+        if !self.interactive {
+            self.exit_requested = Some(127);
+        }
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{name}: unbound variable"),
+        )
+    }
+
+    fn nounset_check(&mut self, name: &str) -> io::Result<()> {
+        if self.opt_nounset && !self.vars.contains_key(name) {
+            return Err(self.nounset_fail(name));
+        }
+        Ok(())
+    }
+
+    /// `set -u`: fail when positional parameter `$n` is unset.
+    fn nounset_check_positional(&mut self, n: usize) -> io::Result<()> {
+        if self.opt_nounset && n >= 1 && self.positional.get(n - 1).is_none() {
+            return Err(self.nounset_fail(&format!("${n}")));
+        }
+        Ok(())
+    }
+
     /// Expand one word into its output fields (field splitting and
-    /// globbing applied).
+    /// globbing applied). Brace expansion runs first and can multiply
+    /// the word.
     pub fn expand_word(&mut self, word: &Word) -> io::Result<Vec<String>> {
+        let mut out = Vec::new();
+        for w in brace_expand(word) {
+            out.extend(self.expand_word_inner(&w)?);
+        }
+        Ok(out)
+    }
+
+    fn expand_word_inner(&mut self, word: &Word) -> io::Result<Vec<String>> {
         let mut fields = vec![Field::new()];
         for (i, part) in word.parts.iter().enumerate() {
             match part {
@@ -57,6 +98,7 @@ impl Shell {
                     append_chunks(&mut fields, chunks);
                 }
                 WordPart::Var(name) => {
+                    self.nounset_check(name)?;
                     let v = self.get_var(name).cloned().unwrap_or_default();
                     append_expansion(&mut fields, &v);
                 }
@@ -79,6 +121,12 @@ impl Shell {
                                 .as_str(),
                         );
                         append_expansion(&mut fields, &joined);
+                    }
+                    '1'..='9' => {
+                        let idx = (*c as usize) - ('0' as usize);
+                        self.nounset_check_positional(idx)?;
+                        let v = self.special_value(*c);
+                        append_expansion(&mut fields, &v);
                     }
                     _ => {
                         let v = self.special_value(*c);
@@ -128,7 +176,10 @@ impl Shell {
 
     /// Expand a word to a single string: no field splitting, no
     /// globbing (used for assignments, redirect targets, heredoc-style
-    /// contexts).
+    /// contexts). Brace expansion does NOT apply here — bash performs
+    /// it only on command words, not on assignments, redirect targets
+    /// (those error as ambiguous instead), `case` words or `[[ ]]`
+    /// operands.
     pub fn expand_single(&mut self, word: &Word) -> io::Result<String> {
         let mut out = String::new();
         for (i, part) in word.parts.iter().enumerate() {
@@ -148,6 +199,7 @@ impl Shell {
                     }
                 }
                 WordPart::Var(name) => {
+                    self.nounset_check(name)?;
                     if let Some(v) = self.get_var(name) {
                         out.push_str(&v.clone());
                     }
@@ -158,6 +210,11 @@ impl Shell {
                 }
                 WordPart::Special('*') => {
                     out.push_str(&self.positional.join(" "));
+                }
+                WordPart::Special(c) if ('1'..='9').contains(c) => {
+                    let idx = (*c as usize) - ('0' as usize);
+                    self.nounset_check_positional(idx)?;
+                    out.push_str(&self.special_value(*c));
                 }
                 WordPart::Special(c) => out.push_str(&self.special_value(*c)),
                 WordPart::CmdSubst(text) => out.push_str(&self.run_capture(text)?),
@@ -189,6 +246,7 @@ impl Shell {
                     }
                 }
                 WordPart::Var(name) => {
+                    self.nounset_check(name)?;
                     if let Some(v) = self.get_var(name).cloned() {
                         chunks.last_mut().unwrap().push_str(&v);
                     }
@@ -221,6 +279,12 @@ impl Shell {
                             .as_str(),
                     );
                     chunks.last_mut().unwrap().push_str(&joined);
+                }
+                WordPart::Special(c) if ('1'..='9').contains(c) => {
+                    let idx = (*c as usize) - ('0' as usize);
+                    self.nounset_check_positional(idx)?;
+                    let v = self.special_value(*c);
+                    chunks.last_mut().unwrap().push_str(&v);
                 }
                 WordPart::Special(c) => {
                     let v = self.special_value(*c);
@@ -276,7 +340,7 @@ impl Shell {
             '!' => self.last_bg_pid.to_string(),
             '#' => self.positional.len().to_string(),
             '0' => self.argv0.clone(),
-            '-' => String::new(), // shell options (none tracked in M1)
+            '-' => self.option_letters(),
             '1'..='9' => {
                 let idx = (c as usize) - ('0' as usize);
                 self.positional.get(idx - 1).cloned().unwrap_or_default()
@@ -288,8 +352,8 @@ impl Shell {
     /// `${...}` expansion: `${NAME}`, `${NAME:-word}`, `${NAME-word}`,
     /// `${NAME:=word}`, `${NAME=word}`, `${NAME:?word}`, `${NAME?word}`,
     /// `${NAME:+word}`, `${NAME+word}`, `${#NAME}`,
-    /// `${NAME#pat}`, `${NAME##pat}`, `${NAME%pat}`, `${NAME%%pat}`.
-    /// `${NAME:offset[:length]}` is not implemented (M2 debt).
+    /// `${NAME#pat}`, `${NAME##pat}`, `${NAME%pat}`, `${NAME%%pat}`,
+    /// `${NAME:offset[:length]}` (also `${@:…}` / `${N:…}`).
     pub fn expand_braced(&mut self, inner: &str) -> io::Result<String> {
         let err = |msg: &str| io::Error::new(io::ErrorKind::InvalidInput, msg.to_string());
         if let Some(rest) = inner.strip_prefix('#') {
@@ -334,12 +398,14 @@ impl Shell {
                 return Ok(self.special_value(name.chars().next().unwrap()));
             }
             if let Ok(n) = name.parse::<usize>() {
+                self.nounset_check_positional(n)?;
                 return Ok(self
                     .positional
                     .get(n.wrapping_sub(1))
                     .cloned()
                     .unwrap_or_default());
             }
+            self.nounset_check(&name)?;
             return Ok(self.get_var(&name).cloned().unwrap_or_default());
         }
         // Operator forms.
@@ -368,9 +434,21 @@ impl Shell {
         } else if let Some(w) = rest.strip_prefix('%') {
             ("%", w, false)
         } else if rest.starts_with(':') {
-            return Err(err(&format!(
-                "${{{inner}}}: substring expansion is not implemented yet (Phase 3 M2)"
-            )));
+            // `${NAME:offset[:length]}` substring expansion. Offset and
+            // length are arithmetic expressions; a negative offset
+            // counts back from the end, a negative length omits that
+            // many characters from the end.
+            let spec = &rest[1..];
+            let (off_text, len_text) = match spec.split_once(':') {
+                Some((o, l)) => (o, Some(l)),
+                None => (spec, None),
+            };
+            let offset = eval_arith(off_text, self).map_err(|e| err(&e))?;
+            let length = match len_text {
+                Some(t) => Some(eval_arith(t, self).map_err(|e| err(&e))?),
+                None => None,
+            };
+            return Ok(self.substring_value(&name, offset, length)?);
         } else {
             return Err(err(&format!("bad substitution: ${{{inner}}}")));
         };
@@ -417,6 +495,10 @@ impl Shell {
                 }
             }
             "#" | "##" | "%" | "%%" => {
+                // `set -u`: affix removal on an unset variable errors.
+                if self.opt_nounset && value.is_none() {
+                    return Err(self.nounset_fail(&name));
+                }
                 let value = value.unwrap_or_default();
                 let pat = self.expand_word_text(word_text)?;
                 Ok(remove_affix(&value, &pat, op))
@@ -430,6 +512,61 @@ impl Shell {
         let word = lex_word(text)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
         self.expand_single(&word)
+    }
+
+    /// `${NAME:offset[:length]}` (and `${@:…}`, `${N:…}`): substring
+    /// of a variable value, or a slice of the positional parameters
+    /// (joined with a space — the expansion API returns one string).
+    fn substring_value(
+        &mut self,
+        name: &str,
+        offset: i64,
+        length: Option<i64>,
+    ) -> io::Result<String> {
+        match name {
+            "@" | "*" => {
+                // Offset is 1-based ($1 is offset 1; offset 0 also
+                // includes $0); a negative offset counts from the end.
+                let mut items: Vec<String> = Vec::new();
+                if offset == 0 {
+                    items.push(self.argv0.clone());
+                    items.extend(self.positional.iter().cloned());
+                } else if offset > 0 {
+                    let start = (offset as usize).saturating_sub(1);
+                    items.extend(self.positional.iter().skip(start).cloned());
+                } else {
+                    let n = self.positional.len() as i64;
+                    let start = n + offset;
+                    if start >= 0 {
+                        items.extend(self.positional.iter().skip(start as usize).cloned());
+                    }
+                }
+                let items = match length {
+                    Some(l) if l < 0 => {
+                        let keep = (items.len() as i64 + l).max(0) as usize;
+                        items.truncate(keep);
+                        items
+                    }
+                    Some(l) => items.into_iter().take(l.max(0) as usize).collect(),
+                    None => items,
+                };
+                Ok(items.join(" "))
+            }
+            _ => {
+                if let Ok(n) = name.parse::<usize>() {
+                    self.nounset_check_positional(n)?;
+                    let value = if n == 0 {
+                        self.argv0.clone()
+                    } else {
+                        self.positional.get(n - 1).cloned().unwrap_or_default()
+                    };
+                    return Ok(slice_chars(&value, offset, length));
+                }
+                self.nounset_check(name)?;
+                let value = self.get_var(name).cloned().unwrap_or_default();
+                Ok(slice_chars(&value, offset, length))
+            }
+        }
     }
 }
 
@@ -542,6 +679,29 @@ fn split_field(f: Field, ifs: &str, out: &mut Vec<Field>) {
     }
 }
 
+/// Slice `value` by character index: `offset` may be negative
+/// (count back from the end); `length` may be negative (omit that
+/// many characters from the end). Out-of-range values clamp to empty.
+fn slice_chars(value: &str, offset: i64, length: Option<i64>) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    let n = chars.len() as i64;
+    let start = if offset < 0 {
+        (n + offset).max(0)
+    } else {
+        offset.min(n)
+    } as usize;
+    let end = match length {
+        None => chars.len(),
+        Some(l) => if l < 0 {
+            (n + l).max(0) as usize
+        } else {
+            (start as i64 + l).min(n) as usize
+        }
+        .max(start),
+    };
+    chars[start..end].iter().collect()
+}
+
 /// `${VAR#pat}` / `${VAR##pat}` / `${VAR%pat}` / `${VAR%%pat}`:
 /// remove the shortest (`#`/`%`) or longest (`##`/`%%`) matching
 /// affix. `pat` is a glob pattern.
@@ -629,6 +789,46 @@ mod tests {
         assert_eq!(expand(&mut sh, "${#FOO}"), vec!["5"]);
         assert_eq!(expand(&mut sh, "${UNSET:=set}"), vec!["set"]);
         assert_eq!(sh.get_var("UNSET").unwrap(), "set");
+    }
+
+    #[test]
+    fn substring_expansion() {
+        let mut sh = shell_with(&[("FOO", "hello")]);
+        assert_eq!(expand(&mut sh, "${FOO:1}"), vec!["ello"]);
+        assert_eq!(expand(&mut sh, "${FOO:1:3}"), vec!["ell"]);
+        assert_eq!(expand(&mut sh, "${FOO: -2}"), vec!["lo"]);
+        assert_eq!(expand(&mut sh, "${FOO:0:-1}"), vec!["hell"]);
+        assert_eq!(expand(&mut sh, "${FOO:9}"), Vec::<String>::new());
+        assert_eq!(expand(&mut sh, "${FOO:1+1:2}"), vec!["ll"]);
+        sh.positional = vec!["one".to_string(), "two".to_string(), "three".to_string()];
+        assert_eq!(expand(&mut sh, "${@:2}"), vec!["two", "three"]);
+        assert_eq!(expand(&mut sh, "${@:2:1}"), vec!["two"]);
+        assert_eq!(expand(&mut sh, "${@: -1}"), vec!["three"]);
+        assert_eq!(expand(&mut sh, "${2:1}"), vec!["wo"]);
+    }
+
+    #[test]
+    fn nounset_errors() {
+        let mut sh = shell_with(&[("FOO", "x")]);
+        sh.opt_nounset = true;
+        assert_eq!(expand(&mut sh, "$FOO"), vec!["x"]);
+        // Unset variables error under `set -u`; `:-` still provides a default.
+        let w = lex_word("$UNSET").unwrap();
+        assert!(sh.expand_word(&w).is_err());
+        let w = lex_word("${UNSET}").unwrap();
+        assert!(sh.expand_word(&w).is_err());
+        let w = lex_word("${UNSET:-def}").unwrap();
+        assert_eq!(sh.expand_word(&w).unwrap(), vec!["def"]);
+        let w = lex_word("$1").unwrap();
+        assert!(sh.expand_word(&w).is_err());
+        sh.positional = vec!["a".to_string()];
+        assert_eq!(sh.expand_word(&w).unwrap(), vec!["a"]);
+        // `$-` reports the option letters in bash's order (`h` and
+        // `B` are always on; no `-c` here, so no `c`).
+        assert_eq!(sh.option_letters(), "huB");
+        sh.opt_errexit = true;
+        sh.opt_xtrace = true;
+        assert_eq!(sh.option_letters(), "ehuxB");
     }
 
     #[test]

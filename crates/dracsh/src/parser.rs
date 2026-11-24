@@ -1,16 +1,27 @@
 //! dracsh parser — token stream into the command AST.
 //!
-//! Grammar (M1 subset; control flow lands in M2):
+//! Grammar (M2: control flow + functions + `[[ ]]`):
 //! ```text
 //! list      := and_or ((';' | '&' | '\n') and_or)* [terminator]
 //! and_or    := pipeline (('&&' | '||') pipeline)*
 //! pipeline  := ['!'] command ('|' command)*
-//! command   := simple | '(' list ')' | '{' list '}'   [redirects]
+//! command   := simple | '(' list ')' | '{' list '}' | if | for
+//!              | while | until | case | function-def | '[[' test2 ']]'
+//!              [redirects]
 //! simple    := (NAME=word | word | redirect)+
 //! redirect  := [n] ('<' | '>' | '>>' | '>&' | '<&') word
+//! if        := 'if' list 'then' list ['elif' list 'then' list]*
+//!              ['else' list] 'fi'
+//! for       := 'for' NAME ['in' word...] (';' | '\n') 'do' list 'done'
+//! while     := ('while' | 'until') list 'do' list 'done'
+//! case      := 'case' word 'in' [ '(' ] pattern ('|' pattern)* ')'
+//!              list ';;' ... 'esac'
+//! function  := NAME '(' ')' compound | 'function' NAME ['(' ')'] compound
+//! test2     := '[[' expr ']]'  (see test2.rs for the expression grammar)
 //! ```
 
 use crate::lexer::{Token, Word, WordPart};
+use crate::test2::Test2Expr;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RedirKind {
@@ -38,6 +49,34 @@ pub enum CommandKind {
     },
     Subshell(Box<List>),
     Group(Box<List>),
+    If {
+        cond: Box<List>,
+        then_branch: Box<List>,
+        elifs: Vec<(List, List)>,
+        else_branch: Option<Box<List>>,
+    },
+    For {
+        var: String,
+        /// `None` iterates over the positional parameters (`$@`).
+        words: Option<Vec<Word>>,
+        body: Box<List>,
+    },
+    While {
+        cond: Box<List>,
+        body: Box<List>,
+        /// `true` for `until` (loop while the condition fails).
+        until: bool,
+    },
+    Case {
+        word: Word,
+        arms: Vec<(Vec<Word>, List)>,
+    },
+    /// `name() compound` or `function name compound`.
+    Function {
+        name: String,
+        body: Box<Command>,
+    },
+    Test2(Box<Test2Expr>),
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +117,11 @@ pub struct List {
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    /// Stack of reserved words that end the list currently being
+    /// parsed (`then`, `do`, `done`, `elif`, `else`, `fi`, …). Each
+    /// `parse_list` pushes its own set and pops it on exit, so a
+    /// nested construct sees only its own terminators.
+    stops: Vec<Vec<&'static str>>,
 }
 
 fn valid_name(name: &str) -> bool {
@@ -108,11 +152,19 @@ pub fn split_assignment(word: &Word) -> Option<(String, Word)> {
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Parser {
-        Parser { tokens, pos: 0 }
+        Parser {
+            tokens,
+            pos: 0,
+            stops: Vec::new(),
+        }
     }
 
     fn peek(&self) -> &Token {
         self.tokens.get(self.pos).unwrap_or(&Token::Eof)
+    }
+
+    fn peek_at(&self, n: usize) -> &Token {
+        self.tokens.get(self.pos + n).unwrap_or(&Token::Eof)
     }
 
     fn bump(&mut self) -> Token {
@@ -129,16 +181,62 @@ impl Parser {
         }
     }
 
+    /// Is the next token a word with this exact literal text
+    /// (unquoted — a quoted `'then'` is a command name, not a keyword)?
+    fn peek_word_is(&self, text: &str) -> bool {
+        match self.peek() {
+            Token::Word(w) => w.as_literal() == Some(text),
+            _ => false,
+        }
+    }
+
+    /// Consume the next token, requiring a word with this literal text.
+    fn expect_word(&mut self, text: &str) -> Result<(), String> {
+        if self.peek_word_is(text) {
+            self.bump();
+            Ok(())
+        } else {
+            Err(format!("expected `{text}`, got {:?}", self.peek()))
+        }
+    }
+
+    /// Consume the next token, requiring a plain word; return it.
+    fn expect_word_token(&mut self, what: &str) -> Result<Word, String> {
+        match self.bump() {
+            Token::Word(w) => Ok(w),
+            other => Err(format!("expected {what}, got {other:?}")),
+        }
+    }
+
     fn at_list_end(&self, stop_rparen: bool, stop_rbrace: bool) -> bool {
         match self.peek() {
             Token::Eof => true,
             Token::RParen if stop_rparen => true,
             Token::RBrace if stop_rbrace => true,
+            Token::Word(w) => {
+                let stops = self.stops.last();
+                match (w.as_literal(), stops) {
+                    (Some(lit), Some(stops)) => stops.contains(&lit),
+                    _ => false,
+                }
+            }
             _ => false,
         }
     }
 
-    pub fn parse_list(&mut self, stop_rparen: bool, stop_rbrace: bool) -> Result<List, String> {
+    pub fn parse_list(
+        &mut self,
+        stop_rparen: bool,
+        stop_rbrace: bool,
+        stop_words: &[&'static str],
+    ) -> Result<List, String> {
+        self.stops.push(stop_words.to_vec());
+        let result = self.parse_list_inner(stop_rparen, stop_rbrace);
+        self.stops.pop();
+        result
+    }
+
+    fn parse_list_inner(&mut self, stop_rparen: bool, stop_rbrace: bool) -> Result<List, String> {
         let mut items = Vec::new();
         self.skip_newlines();
         loop {
@@ -223,10 +321,45 @@ impl Parser {
     }
 
     fn parse_command(&mut self, _stop_rparen: bool, _stop_rbrace: bool) -> Result<Command, String> {
+        // Reserved words are recognised only at command position.
+        if let Token::Word(w) = self.peek() {
+            if let Some(lit) = w.as_literal() {
+                match lit {
+                    "if" => return self.parse_if(),
+                    "for" => return self.parse_for(),
+                    "while" => return self.parse_while(false),
+                    "until" => return self.parse_while(true),
+                    "case" => return self.parse_case(),
+                    "function" => return self.parse_function(),
+                    "[[" => return self.parse_test2_command(),
+                    _ => {}
+                }
+                // `name() compound` — a function definition.
+                if valid_name(lit)
+                    && *self.peek_at(1) == Token::LParen
+                    && *self.peek_at(2) == Token::RParen
+                {
+                    let name = lit.to_string();
+                    self.bump();
+                    self.bump();
+                    self.bump();
+                    let body = self.parse_compound_body(&format!("function {name}"))?;
+                    let mut redirects = Vec::new();
+                    self.parse_redirects(&mut redirects)?;
+                    return Ok(Command {
+                        kind: CommandKind::Function {
+                            name,
+                            body: Box::new(body),
+                        },
+                        redirects,
+                    });
+                }
+            }
+        }
         match self.peek() {
             Token::LParen => {
                 self.bump();
-                let inner = self.parse_list(true, false)?;
+                let inner = self.parse_list(true, false, &[])?;
                 match self.bump() {
                     Token::RParen => {}
                     other => return Err(format!("expected `)`, got {other:?}")),
@@ -240,7 +373,7 @@ impl Parser {
             }
             Token::LBrace => {
                 self.bump();
-                let inner = self.parse_list(false, true)?;
+                let inner = self.parse_list(false, true, &[])?;
                 match self.bump() {
                     Token::RBrace => {}
                     other => return Err(format!("expected `}}`, got {other:?}")),
@@ -310,6 +443,347 @@ impl Parser {
         }
     }
 
+    /// A function body must be a compound command (`{ }`, `( )`,
+    /// `if`, `for`, `while`/`until`, `case`, `[[ ]]`). A simple
+    /// command after `name()` is a syntax error, as in bash.
+    fn parse_compound_body(&mut self, what: &str) -> Result<Command, String> {
+        let is_compound = match self.peek() {
+            Token::LParen | Token::LBrace => true,
+            Token::Word(w) => matches!(
+                w.as_literal(),
+                Some("if" | "for" | "while" | "until" | "case" | "[[")
+            ),
+            _ => false,
+        };
+        if !is_compound {
+            return Err(format!(
+                "{what}: a function body must be a compound command, got {:?}",
+                self.peek()
+            ));
+        }
+        self.parse_command(false, false)
+    }
+
+    fn parse_if(&mut self) -> Result<Command, String> {
+        self.bump(); // `if`
+        let cond = self.parse_list(false, false, &["then"])?;
+        self.expect_word("then")?;
+        let then_branch = self.parse_list(false, false, &["elif", "else", "fi"])?;
+        let mut elifs = Vec::new();
+        while self.peek_word_is("elif") {
+            self.bump();
+            let elif_cond = self.parse_list(false, false, &["then"])?;
+            self.expect_word("then")?;
+            let elif_branch = self.parse_list(false, false, &["elif", "else", "fi"])?;
+            elifs.push((elif_cond, elif_branch));
+        }
+        let mut else_branch = None;
+        if self.peek_word_is("else") {
+            self.bump();
+            else_branch = Some(Box::new(self.parse_list(false, false, &["fi"])?));
+        }
+        self.expect_word("fi")?;
+        let mut redirects = Vec::new();
+        self.parse_redirects(&mut redirects)?;
+        Ok(Command {
+            kind: CommandKind::If {
+                cond: Box::new(cond),
+                then_branch: Box::new(then_branch),
+                elifs,
+                else_branch,
+            },
+            redirects,
+        })
+    }
+
+    fn parse_for(&mut self) -> Result<Command, String> {
+        self.bump(); // `for`
+        let var_word = self.expect_word_token("a variable name after `for`")?;
+        let var = match var_word.as_literal() {
+            Some(v) if valid_name(v) => v.to_string(),
+            _ => return Err(format!("for: expected a variable name, got {var_word:?}")),
+        };
+        let mut words = None;
+        if self.peek_word_is("in") {
+            self.bump();
+            let mut list = Vec::new();
+            loop {
+                match self.peek() {
+                    Token::Word(w) if w.as_literal() == Some("do") => break,
+                    Token::Word(w) => {
+                        list.push(w.clone());
+                        self.bump();
+                    }
+                    _ => break,
+                }
+            }
+            words = Some(list);
+        }
+        let mut redirects = Vec::new();
+        self.parse_redirects(&mut redirects)?;
+        match self.peek() {
+            Token::Semi => {
+                self.bump();
+            }
+            Token::Newline => {}
+            Token::Word(w) if w.as_literal() == Some("do") => {
+                return Err("for: expected `;` or a newline before `do`".to_string());
+            }
+            other => {
+                return Err(format!(
+                    "for: expected `;` or a newline before `do`, got {other:?}"
+                ));
+            }
+        }
+        self.skip_newlines();
+        self.expect_word("do")?;
+        let body = self.parse_list(false, false, &["done"])?;
+        self.expect_word("done")?;
+        self.parse_redirects(&mut redirects)?;
+        Ok(Command {
+            kind: CommandKind::For {
+                var,
+                words,
+                body: Box::new(body),
+            },
+            redirects,
+        })
+    }
+
+    fn parse_while(&mut self, until: bool) -> Result<Command, String> {
+        self.bump(); // `while` / `until`
+        let cond = self.parse_list(false, false, &["do"])?;
+        self.expect_word("do")?;
+        let body = self.parse_list(false, false, &["done"])?;
+        self.expect_word("done")?;
+        let mut redirects = Vec::new();
+        self.parse_redirects(&mut redirects)?;
+        Ok(Command {
+            kind: CommandKind::While {
+                cond: Box::new(cond),
+                body: Box::new(body),
+                until,
+            },
+            redirects,
+        })
+    }
+
+    fn parse_case(&mut self) -> Result<Command, String> {
+        self.bump(); // `case`
+        let word = self.expect_word_token("a word after `case`")?;
+        self.expect_word("in")?;
+        self.skip_newlines();
+        let mut arms = Vec::new();
+        loop {
+            self.skip_newlines();
+            if self.peek_word_is("esac") {
+                self.bump();
+                break;
+            }
+            if *self.peek() == Token::Eof {
+                return Err("case: expected `esac`".to_string());
+            }
+            // An optional `(` before the first pattern.
+            if *self.peek() == Token::LParen {
+                self.bump();
+            }
+            let mut patterns = Vec::new();
+            loop {
+                match self.peek().clone() {
+                    Token::Word(w) => {
+                        patterns.push(w);
+                        self.bump();
+                    }
+                    other => return Err(format!("case: expected a pattern, got {other:?}")),
+                }
+                match self.peek() {
+                    Token::Pipe => {
+                        self.bump();
+                    }
+                    Token::RParen => {
+                        self.bump();
+                        break;
+                    }
+                    other => {
+                        return Err(format!(
+                            "case: expected `|` or `)` after a pattern, got {other:?}"
+                        ))
+                    }
+                }
+            }
+            let body = self.parse_case_body()?;
+            arms.push((patterns, body));
+        }
+        let mut redirects = Vec::new();
+        self.parse_redirects(&mut redirects)?;
+        Ok(Command {
+            kind: CommandKind::Case { word, arms },
+            redirects,
+        })
+    }
+
+    /// The list after a case pattern, up to `;;` or `esac`.
+    fn parse_case_body(&mut self) -> Result<List, String> {
+        let mut items = Vec::new();
+        loop {
+            self.skip_newlines();
+            // `;;` ends the arm.
+            if *self.peek() == Token::Semi && *self.peek_at(1) == Token::Semi {
+                self.bump();
+                self.bump();
+                break;
+            }
+            if self.peek_word_is("esac") || *self.peek() == Token::Eof {
+                break;
+            }
+            let ao = self.parse_and_or(false, false)?;
+            // `;;` ends the arm — checked here, before a single `;`
+            // is consumed as a terminator.
+            if *self.peek() == Token::Semi && *self.peek_at(1) == Token::Semi {
+                self.bump();
+                self.bump();
+                items.push((ao, Terminator::Sequential));
+                break;
+            }
+            let term = match self.peek() {
+                Token::Semi => {
+                    self.bump();
+                    Terminator::Sequential
+                }
+                Token::Amp => {
+                    self.bump();
+                    Terminator::Background
+                }
+                _ => Terminator::Sequential,
+            };
+            items.push((ao, term));
+        }
+        Ok(List { items })
+    }
+
+    fn parse_function(&mut self) -> Result<Command, String> {
+        self.bump(); // `function`
+        let name_word = self.expect_word_token("a function name after `function`")?;
+        let name = match name_word.as_literal() {
+            Some(n) if valid_name(n) => n.to_string(),
+            _ => {
+                return Err(format!(
+                    "function: expected a valid function name, got {name_word:?}"
+                ))
+            }
+        };
+        // Optional `()` after the name.
+        if *self.peek() == Token::LParen && *self.peek_at(1) == Token::RParen {
+            self.bump();
+            self.bump();
+        }
+        let body = self.parse_compound_body(&format!("function {name}"))?;
+        let mut redirects = Vec::new();
+        self.parse_redirects(&mut redirects)?;
+        Ok(Command {
+            kind: CommandKind::Function {
+                name,
+                body: Box::new(body),
+            },
+            redirects,
+        })
+    }
+
+    fn parse_test2_command(&mut self) -> Result<Command, String> {
+        self.bump(); // `[[`
+        let expr = self.parse_test2_or()?;
+        match self.bump() {
+            Token::Word(w) if w.as_literal() == Some("]]") => {}
+            other => return Err(format!("expected `]]`, got {other:?}")),
+        }
+        let mut redirects = Vec::new();
+        self.parse_redirects(&mut redirects)?;
+        Ok(Command {
+            kind: CommandKind::Test2(Box::new(expr)),
+            redirects,
+        })
+    }
+
+    fn parse_test2_or(&mut self) -> Result<Test2Expr, String> {
+        let mut lhs = self.parse_test2_and()?;
+        while *self.peek() == Token::PipePipe {
+            self.bump();
+            let rhs = self.parse_test2_and()?;
+            lhs = Test2Expr::Or(Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
+    }
+
+    fn parse_test2_and(&mut self) -> Result<Test2Expr, String> {
+        let mut lhs = self.parse_test2_not()?;
+        while *self.peek() == Token::AmpAmp {
+            self.bump();
+            let rhs = self.parse_test2_not()?;
+            lhs = Test2Expr::And(Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
+    }
+
+    fn parse_test2_not(&mut self) -> Result<Test2Expr, String> {
+        if *self.peek() == Token::Bang {
+            self.bump();
+            Ok(Test2Expr::Not(Box::new(self.parse_test2_not()?)))
+        } else {
+            self.parse_test2_primary()
+        }
+    }
+
+    fn parse_test2_primary(&mut self) -> Result<Test2Expr, String> {
+        match self.peek().clone() {
+            Token::LParen => {
+                self.bump();
+                let expr = self.parse_test2_or()?;
+                match self.bump() {
+                    Token::RParen => Ok(expr),
+                    other => Err(format!("expected `)` in [[ ... ]], got {other:?}")),
+                }
+            }
+            Token::Word(w) => {
+                let lit = w.as_literal().map(|s| s.to_string());
+                if let Some(op) = lit.clone() {
+                    if crate::test2::is_test2_unary_op(&op) {
+                        self.bump();
+                        let operand = self.expect_word_token("an operand for a [[ ]] test")?;
+                        return Ok(Test2Expr::Unary(op, operand));
+                    }
+                }
+                let lhs = w;
+                self.bump();
+                match self.peek().clone() {
+                    Token::Word(w2) => {
+                        if let Some(op) = w2.as_literal() {
+                            if crate::test2::is_test2_binary_op(op) {
+                                self.bump();
+                                let rhs = self.expect_word_token("an operand for a [[ ]] test")?;
+                                return Ok(Test2Expr::Binary(lhs, op.to_string(), rhs));
+                            }
+                        }
+                        Ok(Test2Expr::Str(lhs))
+                    }
+                    Token::Less => {
+                        self.bump();
+                        let rhs = self.expect_word_token("an operand for a [[ ]] test")?;
+                        Ok(Test2Expr::Binary(lhs, "<".to_string(), rhs))
+                    }
+                    Token::Greater => {
+                        self.bump();
+                        let rhs = self.expect_word_token("an operand for a [[ ]] test")?;
+                        Ok(Test2Expr::Binary(lhs, ">".to_string(), rhs))
+                    }
+                    _ => Ok(Test2Expr::Str(lhs)),
+                }
+            }
+            other => Err(format!(
+                "expected an expression in [[ ... ]], got {other:?}"
+            )),
+        }
+    }
+
     fn parse_redirects(&mut self, out: &mut Vec<Redirect>) -> Result<(), String> {
         loop {
             match self.peek().clone() {
@@ -348,7 +822,7 @@ impl Parser {
 pub fn parse(input: &str) -> Result<List, String> {
     let tokens = crate::lexer::lex(input).map_err(|e| e.to_string())?;
     let mut p = Parser::new(tokens);
-    let list = p.parse_list(false, false)?;
+    let list = p.parse_list(false, false, &[])?;
     match p.peek() {
         Token::Eof => Ok(list),
         other => Err(format!("unexpected token {other:?}")),
@@ -417,5 +891,135 @@ mod tests {
     fn negation() {
         let list = parse("! false").unwrap();
         assert!(list.items[0].0.first.negate);
+    }
+
+    #[test]
+    fn if_elif_else() {
+        let list = parse("if a; then b; elif c; then d; else e; fi").unwrap();
+        let cmd = &list.items[0].0.first.commands[0];
+        if let CommandKind::If {
+            cond,
+            then_branch,
+            elifs,
+            else_branch,
+        } = &cmd.kind
+        {
+            assert_eq!(cond.items.len(), 1);
+            assert_eq!(then_branch.items.len(), 1);
+            assert_eq!(elifs.len(), 1);
+            assert_eq!(elifs[0].0.items.len(), 1);
+            assert_eq!(elifs[0].1.items.len(), 1);
+            assert!(else_branch.is_some());
+        } else {
+            panic!("expected if");
+        }
+        // Nested ifs and `fi` as a plain word elsewhere.
+        let list = parse("if a; then if b; then c; fi; fi").unwrap();
+        assert!(matches!(
+            list.items[0].0.first.commands[0].kind,
+            CommandKind::If { .. }
+        ));
+    }
+
+    #[test]
+    fn for_while_until() {
+        let list = parse("for i in a b c; do echo $i; done").unwrap();
+        if let CommandKind::For { var, words, body } = &list.items[0].0.first.commands[0].kind {
+            assert_eq!(var, "i");
+            assert_eq!(words.as_ref().unwrap().len(), 3);
+            assert_eq!(body.items.len(), 1);
+        } else {
+            panic!("expected for");
+        }
+        let list = parse("for i; do echo $i; done").unwrap();
+        if let CommandKind::For { words, .. } = &list.items[0].0.first.commands[0].kind {
+            assert!(words.is_none()); // iterates over $@
+        } else {
+            panic!("expected for");
+        }
+        let list = parse("while a; do b; done; until c; do d; done").unwrap();
+        assert_eq!(list.items.len(), 2);
+        if let CommandKind::While { until, .. } = &list.items[0].0.first.commands[0].kind {
+            assert!(!until);
+        } else {
+            panic!("expected while");
+        }
+        if let CommandKind::While { until, .. } = &list.items[1].0.first.commands[0].kind {
+            assert!(until);
+        } else {
+            panic!("expected until");
+        }
+    }
+
+    #[test]
+    fn case_arms() {
+        let list = parse("case $x in (a|b) echo one;; *) echo other;; esac").unwrap();
+        if let CommandKind::Case { word, arms } = &list.items[0].0.first.commands[0].kind {
+            // `$x` is a Var part, not a literal word.
+            assert!(word.as_literal().is_none());
+            assert_eq!(arms.len(), 2);
+            assert_eq!(arms[0].0.len(), 2);
+            assert_eq!(arms[0].1.items.len(), 1);
+            assert_eq!(arms[1].0.len(), 1);
+        } else {
+            panic!("expected case");
+        }
+        // No `;;` before `esac` is fine.
+        let list = parse("case $x in a) echo one\nesac").unwrap();
+        assert!(matches!(
+            list.items[0].0.first.commands[0].kind,
+            CommandKind::Case { .. }
+        ));
+    }
+
+    #[test]
+    fn function_defs() {
+        let list = parse("greet() { echo hi; }").unwrap();
+        if let CommandKind::Function { name, body } = &list.items[0].0.first.commands[0].kind {
+            assert_eq!(name, "greet");
+            assert!(matches!(body.kind, CommandKind::Group(_)));
+        } else {
+            panic!("expected function");
+        }
+        let list = parse("function f { echo hi; }").unwrap();
+        assert!(matches!(
+            list.items[0].0.first.commands[0].kind,
+            CommandKind::Function { .. }
+        ));
+        let list = parse("function g() (echo hi)").unwrap();
+        assert!(matches!(
+            list.items[0].0.first.commands[0].kind,
+            CommandKind::Function { .. }
+        ));
+        // A simple command is not a valid function body.
+        assert!(parse("f() echo hi").is_err());
+        // `name()` at command position is a definition, not a call.
+        assert!(parse("f() { :; }; f").is_ok());
+    }
+
+    #[test]
+    fn test2_parsing() {
+        let list = parse("[[ -f /tmp && $x == *.txt || ! -z $y ]]").unwrap();
+        assert!(matches!(
+            list.items[0].0.first.commands[0].kind,
+            CommandKind::Test2(_)
+        ));
+        assert!(parse("[[ -f /tmp ]").is_err()); // missing ]]
+        assert!(parse("[[ $x == (a) ]]").is_err()); // unquoted ( is grouping
+        let list = parse("[[ ($a -eq 1) ]]").unwrap();
+        assert!(matches!(
+            list.items[0].0.first.commands[0].kind,
+            CommandKind::Test2(_)
+        ));
+    }
+
+    #[test]
+    fn control_flow_syntax_errors() {
+        assert!(parse("if a; echo b; fi").is_err()); // missing then
+        assert!(parse("if a; then b").is_err()); // missing fi
+        assert!(parse("for i in a b do echo; done").is_err()); // missing ;
+        assert!(parse("while a; echo b; done").is_err()); // missing do
+        assert!(parse("case $x in a) echo;;").is_err()); // missing esac
+        assert!(parse("for 1x in a; do :; done").is_err()); // bad var name
     }
 }

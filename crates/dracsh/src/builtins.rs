@@ -6,15 +6,15 @@
 //! builtin here — exec.rs falls through to the external `/usr/bin/env`.
 
 use crate::jobs::JobState;
-use crate::shell::Shell;
+use crate::shell::{Flow, HashEntry, Shell};
 use crate::sys;
 use crate::testexpr::eval_test;
 use std::io::{self, BufRead, Write};
 
 pub const BUILTINS: &[&str] = &[
-    ":", ".", "source", "[", "bg", "cd", "echo", "eval", "exec", "exit", "export", "false", "fg",
-    "jobs", "kill", "printf", "pwd", "read", "readonly", "set", "shift", "test", "true", "type",
-    "umask", "unset", "wait", "env",
+    ":", ".", "source", "[", "bg", "break", "cd", "command", "continue", "echo", "eval", "exec",
+    "exit", "export", "false", "fg", "getopts", "hash", "jobs", "kill", "printf", "pwd", "read",
+    "readonly", "return", "set", "shift", "test", "true", "type", "umask", "unset", "wait", "env",
 ];
 
 pub fn is_builtin(name: &str) -> bool {
@@ -81,6 +81,11 @@ pub fn run_builtin(shell: &mut Shell, name: &str, args: &[String]) -> io::Result
         "bg" => builtin_bg(shell, args),
         "wait" => builtin_wait(shell, args),
         "kill" => builtin_kill(shell, args),
+        "break" | "continue" => builtin_break_continue(shell, name, args),
+        "return" => builtin_return(shell, args),
+        "command" => builtin_command(shell, args),
+        "hash" => builtin_hash(shell, args),
+        "getopts" => builtin_getopts(shell, args),
         _ => Ok(127),
     }
 }
@@ -648,8 +653,14 @@ fn builtin_unset(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
     let mut status = 0;
     let mut names = args;
     if names.first().map(|s| s.as_str()) == Some("-f") {
-        eprint("unset: functions are not supported yet (Phase 3 M2)");
-        return Ok(1);
+        // `unset -f name...` removes functions.
+        for name in &names[1..] {
+            if shell.functions.remove(name).is_none() {
+                eprint(&format!("unset: {name}: not a function"));
+                status = 1;
+            }
+        }
+        return Ok(status);
     }
     if names.first().map(|s| s.as_str()) == Some("-v") {
         names = &names[1..];
@@ -663,6 +674,34 @@ fn builtin_unset(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
     Ok(status)
 }
 
+/// Set one `set -o` option by name.
+fn set_option(shell: &mut Shell, name: &str, enable: bool) -> Result<(), String> {
+    match name {
+        "errexit" => shell.opt_errexit = enable,
+        "nounset" => shell.opt_nounset = enable,
+        "xtrace" => shell.opt_xtrace = enable,
+        _ => return Err(format!("set: -o: {name}: invalid option name")),
+    }
+    Ok(())
+}
+
+/// Print the tracked `set -o` options. `set -o` prints `name on/off`;
+/// `set +o` prints them as commands. Format matches bash exactly:
+/// the name padded to 15 columns, a tab, then `on` / `off`.
+fn print_set_o(shell: &Shell, plus_o: bool) {
+    for (name, on) in [
+        ("errexit", shell.opt_errexit),
+        ("nounset", shell.opt_nounset),
+        ("xtrace", shell.opt_xtrace),
+    ] {
+        if plus_o {
+            println!("set {}o {name}", if on { '-' } else { '+' });
+        } else {
+            println!("{name:<15}\t{}", if on { "on" } else { "off" });
+        }
+    }
+}
+
 fn builtin_set(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
     if args.is_empty() {
         let mut names: Vec<&String> = shell.vars.keys().collect();
@@ -673,18 +712,58 @@ fn builtin_set(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
         }
         return Ok(0);
     }
-    if args[0] == "--" || args[0] == "-" {
-        shell.positional = args[1..].to_vec();
-        return Ok(0);
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--" {
+            i += 1;
+            break;
+        }
+        if a == "-" {
+            // `set -` turns tracing off (bash also turns off -v).
+            shell.opt_xtrace = false;
+            i += 1;
+            break;
+        }
+        if a == "-o" || a == "+o" {
+            let enable = a == "-o";
+            match args.get(i + 1) {
+                None => {
+                    print_set_o(shell, !enable);
+                    return Ok(0);
+                }
+                Some(name) => {
+                    if let Err(e) = set_option(shell, name, enable) {
+                        eprint(&e);
+                        return Ok(1);
+                    }
+                    i += 2;
+                    continue;
+                }
+            }
+        }
+        if (a.starts_with('-') || a.starts_with('+'))
+            && a.len() > 1
+            && a[1..].chars().all(|c| c.is_ascii_alphabetic())
+        {
+            let enable = a.starts_with('-');
+            for c in a[1..].chars() {
+                match c {
+                    'e' => shell.opt_errexit = enable,
+                    'u' => shell.opt_nounset = enable,
+                    'x' => shell.opt_xtrace = enable,
+                    _ => {
+                        eprint(&format!("set: -{c}: invalid option"));
+                        return Ok(1);
+                    }
+                }
+            }
+            i += 1;
+            continue;
+        }
+        break;
     }
-    if args[0].starts_with('-') || args[0].starts_with('+') {
-        eprint(&format!(
-            "set: option {} is not supported yet (Phase 3 M2)",
-            args[0]
-        ));
-        return Ok(1);
-    }
-    shell.positional = args.to_vec();
+    shell.positional = args[i..].to_vec();
     Ok(0)
 }
 
@@ -758,7 +837,9 @@ fn builtin_type(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
     }
     let mut status = 0;
     for name in args {
-        if is_builtin(name) {
+        if shell.functions.contains_key(name) {
+            println!("{name} is a function");
+        } else if is_builtin(name) {
             println!("{name} is a shell builtin");
         } else if let Some(path) = shell.resolve_command(name) {
             println!("{name} is {path}");
@@ -879,10 +960,18 @@ fn builtin_source(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
     };
     let saved_positional = std::mem::replace(&mut shell.positional, args[1..].to_vec());
     let saved_argv0 = std::mem::replace(&mut shell.argv0, file.clone());
-    let status = shell.run_text(&content);
+    shell.source_depth += 1;
+    let result = shell.run_text(&content);
+    shell.source_depth -= 1;
+    let mut status = result?;
+    // `return` in a sourced script ends the script with its status.
+    if let Flow::Return(n) = shell.flow {
+        status = n;
+        shell.flow = Flow::Normal;
+    }
     shell.positional = saved_positional;
     shell.argv0 = saved_argv0;
-    status
+    Ok(status)
 }
 
 fn builtin_exec(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
@@ -1152,4 +1241,377 @@ fn builtin_kill(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
         i += 1;
     }
     Ok(status)
+}
+
+fn builtin_break_continue(shell: &mut Shell, name: &str, args: &[String]) -> io::Result<i32> {
+    let n: usize = match args.first() {
+        None => 1,
+        Some(a) => match a.parse() {
+            Ok(v) if v >= 1 => v,
+            _ => {
+                eprint(&format!("{name}: {a}: numeric argument required"));
+                return Ok(1);
+            }
+        },
+    };
+    if shell.loop_depth == 0 {
+        eprint(&format!(
+            "{name}: only meaningful in a `for', `while', or `until' loop"
+        ));
+        return Ok(1);
+    }
+    shell.flow = if name == "break" {
+        Flow::Break(n)
+    } else {
+        Flow::Continue(n)
+    };
+    Ok(0)
+}
+
+fn builtin_return(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let status = match args.first() {
+        None => shell.last_status,
+        Some(a) => match a.trim().parse::<i32>() {
+            Ok(n) => n & 0xff,
+            Err(_) => {
+                eprint(&format!("return: {a}: numeric argument required"));
+                return Ok(1);
+            }
+        },
+    };
+    if shell.fn_depth == 0 && shell.source_depth == 0 {
+        eprint("return: can only `return' from a function or sourced script");
+        return Ok(1);
+    }
+    shell.flow = Flow::Return(status);
+    Ok(status)
+}
+
+/// Default PATH used by `command -p`: the POSIX default path, i.e.
+/// glibc's `confstr(_CS_PATH)` (`/bin:/usr/bin`, as `getconf PATH`
+/// reports) — the same path bash's `command -p` searches. It is
+/// deliberately NOT the login default PATH: `/usr/local/bin` and
+/// `/usr/sbin` commands are not found by `command -p` (verified
+/// against host bash: `aa-status`/`adduser` → not found).
+const DEFAULT_PATH: &str = "/bin:/usr/bin";
+
+fn builtin_command(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let mut verbose = false; // -v
+    let mut very_verbose = false; // -V
+    let mut default_path = false; // -p
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-v" => {
+                verbose = true;
+                i += 1;
+            }
+            "-V" => {
+                very_verbose = true;
+                i += 1;
+            }
+            "-p" => {
+                default_path = true;
+                i += 1;
+            }
+            "--" => {
+                i += 1;
+                break;
+            }
+            a if a.starts_with('-') && a.len() > 1 => {
+                eprint(&format!("command: {a}: invalid option"));
+                return Ok(2);
+            }
+            _ => break,
+        }
+    }
+    let Some(name) = args.get(i) else {
+        eprint("command: usage: command [-pVv] NAME [ARG...]");
+        return Ok(2);
+    };
+    let name = name.clone();
+    let rest = &args[i + 1..];
+    let path_override = if default_path {
+        Some(DEFAULT_PATH)
+    } else {
+        None
+    };
+    if verbose || very_verbose {
+        if shell.functions.contains_key(&name) {
+            if very_verbose {
+                println!("{name} is a function");
+            } else {
+                println!("{name}");
+            }
+            return Ok(0);
+        }
+        if is_builtin(&name) {
+            if very_verbose {
+                println!("{name} is a shell builtin");
+            } else {
+                println!("{name}");
+            }
+            return Ok(0);
+        }
+        return match shell.resolve_command_in(&name, path_override) {
+            Some(p) => {
+                if very_verbose {
+                    println!("{name} is {p}");
+                } else {
+                    println!("{p}");
+                }
+                Ok(0)
+            }
+            None => {
+                eprint(&format!("command: {name}: not found"));
+                Ok(1)
+            }
+        };
+    }
+    // Run the command, bypassing shell functions (builtins still run).
+    if is_builtin(&name) {
+        return run_builtin(shell, &name, rest);
+    }
+    match shell.resolve_command_in(&name, path_override) {
+        Some(path) => {
+            let mut full_args = vec![name.clone()];
+            full_args.extend(rest.iter().cloned());
+            shell.run_external(&path, &full_args, Some(&path))
+        }
+        None => {
+            eprint(&format!("command: {name}: not found"));
+            Ok(127)
+        }
+    }
+}
+
+fn builtin_hash(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let mut i = 0;
+    let mut status = 0;
+    if args.is_empty() {
+        let mut names: Vec<&String> = shell.hash.keys().collect();
+        names.sort();
+        println!("hits\tcommand");
+        for n in names {
+            let e = &shell.hash[n];
+            println!("{:>4}\t{}", e.hits, e.path);
+        }
+        return Ok(0);
+    }
+    while i < args.len() {
+        match args[i].as_str() {
+            "-r" => {
+                shell.hash.clear();
+                i += 1;
+            }
+            "-l" => {
+                let mut names: Vec<&String> = shell.hash.keys().collect();
+                names.sort();
+                for n in names {
+                    let e = &shell.hash[n];
+                    println!("builtin hash -p {} {}", e.path, n);
+                }
+                i += 1;
+            }
+            "-d" => {
+                i += 1;
+                match args.get(i) {
+                    Some(n) => {
+                        shell.hash.remove(n);
+                    }
+                    None => {
+                        eprint("hash: -d: option requires an argument");
+                        return Ok(2);
+                    }
+                }
+                i += 1;
+            }
+            "-p" => {
+                i += 1;
+                let path = match args.get(i) {
+                    Some(p) => p.clone(),
+                    None => {
+                        eprint("hash: -p: option requires an argument");
+                        return Ok(2);
+                    }
+                };
+                i += 1;
+                let name = match args.get(i) {
+                    Some(n) => n.clone(),
+                    None => {
+                        eprint("hash: -p: option requires a command name");
+                        return Ok(2);
+                    }
+                };
+                shell.hash.insert(name, HashEntry { path, hits: 0 });
+                i += 1;
+            }
+            "-t" => {
+                i += 1;
+                match args.get(i) {
+                    Some(n) => match shell.hash.get(n) {
+                        Some(e) => println!("{}", e.path),
+                        None => match shell.resolve_command(n) {
+                            Some(p) => println!("{p}"),
+                            None => {
+                                eprint(&format!("hash: {n}: not found"));
+                                status = 1;
+                            }
+                        },
+                    },
+                    None => {
+                        eprint("hash: -t: option requires an argument");
+                        return Ok(2);
+                    }
+                }
+                i += 1;
+            }
+            a if a.starts_with('-') && a.len() > 1 => {
+                eprint(&format!("hash: {a}: invalid option"));
+                return Ok(2);
+            }
+            name => {
+                if shell.hash_command(name).is_none() {
+                    eprint(&format!("hash: {name}: not found"));
+                    status = 1;
+                }
+                i += 1;
+            }
+        }
+    }
+    Ok(status)
+}
+
+fn builtin_getopts(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    if args.len() < 2 {
+        eprint("getopts: usage: getopts OPTSTRING NAME [ARG...]");
+        return Ok(2);
+    }
+    let optstring_raw = args[0].clone();
+    let name = args[1].clone();
+    let words: Vec<String> = if args.len() > 2 {
+        args[2..].to_vec()
+    } else {
+        shell.positional.clone()
+    };
+    let silent = optstring_raw.starts_with(':');
+    let optstring: Vec<char> = optstring_raw
+        .strip_prefix(':')
+        .unwrap_or(&optstring_raw)
+        .chars()
+        .collect();
+
+    let set_optind = |shell: &mut Shell, v: usize| {
+        let _ = shell.set_var("OPTIND", &v.to_string(), false);
+    };
+    let finish_no_more = |shell: &mut Shell, optind: usize| {
+        let _ = shell.set_var(&name, "?", false);
+        let _ = shell.unset_var("OPTARG");
+        set_optind(shell, optind);
+        shell.getopts_pos = 0;
+    };
+
+    let mut optind: usize = shell
+        .get_var("OPTIND")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1);
+    if optind == 0 {
+        optind = 1;
+    }
+    // An OPTIND change since the last call resets the cluster position.
+    if shell.getopts_optind != optind {
+        shell.getopts_pos = 0;
+        shell.getopts_optind = optind;
+    }
+
+    loop {
+        if optind > words.len() {
+            finish_no_more(shell, optind);
+            return Ok(1);
+        }
+        let word = words[optind - 1].clone();
+        if word == "--" {
+            optind += 1;
+            finish_no_more(shell, optind);
+            return Ok(1);
+        }
+        if !word.starts_with('-') || word == "-" {
+            finish_no_more(shell, optind);
+            return Ok(1);
+        }
+        let chars: Vec<char> = word.chars().collect();
+        let mut pos = shell.getopts_pos;
+        if pos == 0 {
+            pos = 1;
+        }
+        if pos >= chars.len() {
+            // Cluster exhausted: move to the next word.
+            shell.getopts_pos = 0;
+            optind += 1;
+            shell.getopts_optind = optind;
+            continue;
+        }
+        let opt = chars[pos];
+        // Is `opt` in the optstring, and does it take an argument?
+        let opt_idx = optstring.iter().position(|c| *c == opt);
+        let takes_arg = match opt_idx {
+            Some(p) => optstring.get(p + 1) == Some(&':'),
+            None => false,
+        };
+        if opt_idx.is_none() {
+            let _ = shell.set_var(&name, "?", false);
+            let _ = shell.set_var("OPTARG", &opt.to_string(), false);
+            if !silent {
+                eprint(&format!("illegal option -- {opt}"));
+            }
+            if pos + 1 >= chars.len() {
+                shell.getopts_pos = 0;
+                optind += 1;
+                shell.getopts_optind = optind;
+            } else {
+                shell.getopts_pos = pos + 1;
+            }
+            set_optind(shell, optind);
+            return Ok(0);
+        }
+        if takes_arg {
+            let arg = if pos + 1 < chars.len() {
+                chars[pos + 1..].iter().collect::<String>()
+            } else if optind < words.len() {
+                optind += 1;
+                words[optind - 1].clone()
+            } else {
+                // Missing argument: report, then move past the option
+                // so the next call finishes (as bash does).
+                let _ = shell.set_var(&name, if silent { ":" } else { "?" }, false);
+                let _ = shell.set_var("OPTARG", &opt.to_string(), false);
+                if !silent {
+                    eprint(&format!("option requires an argument -- {opt}"));
+                }
+                shell.getopts_pos = 0;
+                optind += 1;
+                shell.getopts_optind = optind;
+                set_optind(shell, optind);
+                return Ok(0);
+            };
+            let _ = shell.set_var(&name, &opt.to_string(), false);
+            let _ = shell.set_var("OPTARG", &arg, false);
+            shell.getopts_pos = 0;
+            optind += 1;
+            shell.getopts_optind = optind;
+            set_optind(shell, optind);
+            return Ok(0);
+        }
+        let _ = shell.set_var(&name, &opt.to_string(), false);
+        let _ = shell.unset_var("OPTARG");
+        if pos + 1 >= chars.len() {
+            shell.getopts_pos = 0;
+            optind += 1;
+            shell.getopts_optind = optind;
+        } else {
+            shell.getopts_pos = pos + 1;
+        }
+        set_optind(shell, optind);
+        return Ok(0);
+    }
 }

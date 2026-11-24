@@ -45,7 +45,16 @@ impl Lexer {
         c
     }
 
-    fn next_token(&mut self) -> Result<Tok, String> {
+    fn next_token(&mut self) -> Result<(Tok, usize, usize), String> {
+        // Token spans are char positions in the input; every token
+        // the lexer can produce is ASCII, so they double as byte
+        // positions for slicing the source expression.
+        let start = self.pos;
+        let tok = self.next_token_inner()?;
+        Ok((tok, start, self.pos))
+    }
+
+    fn next_token_inner(&mut self) -> Result<Tok, String> {
         while matches!(self.peek(), Some(' ') | Some('\t') | Some('\n')) {
             self.bump();
         }
@@ -156,14 +165,17 @@ impl Lexer {
 }
 
 struct Parser<'a> {
-    tokens: Vec<Tok>,
+    tokens: Vec<(Tok, usize, usize)>,
     pos: usize,
     shell: &'a Shell,
+    /// The source expression, for error messages (bash reports the
+    /// whole expression plus the offending token's text).
+    src: &'a str,
 }
 
 impl<'a> Parser<'a> {
     fn peek(&self) -> &Tok {
-        self.tokens.get(self.pos).unwrap_or(&Tok::Eof)
+        self.tokens.get(self.pos).map(|t| &t.0).unwrap_or(&Tok::Eof)
     }
 
     fn bump(&mut self) -> Tok {
@@ -172,6 +184,18 @@ impl<'a> Parser<'a> {
             self.pos += 1;
         }
         t
+    }
+
+    /// Source text of the tokens consumed from `from` (inclusive) to
+    /// `self.pos` (exclusive).
+    fn span_text(&self, from: usize) -> &'a str {
+        let start = self.tokens.get(from).map(|t| t.1).unwrap_or(0);
+        let end = self
+            .tokens
+            .get(self.pos.saturating_sub(1))
+            .map(|t| t.2)
+            .unwrap_or(start);
+        &self.src[start..end]
     }
 
     fn expect(&mut self, tok: &Tok) -> Result<(), String> {
@@ -354,24 +378,33 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
             self.bump();
+            let rhs_start = self.pos;
             let rhs = self.parse_unary()?;
             lhs = match op {
                 "*" => lhs.wrapping_mul(rhs),
                 "/" => {
                     if rhs == 0 {
-                        return Err("division by zero in $((...))".to_string());
+                        return Err(self.div_zero_error(rhs_start));
                     }
                     lhs / rhs
                 }
                 _ => {
                     if rhs == 0 {
-                        return Err("division by zero in $((...))".to_string());
+                        return Err(self.div_zero_error(rhs_start));
                     }
                     lhs % rhs
                 }
             };
         }
         Ok(lhs)
+    }
+
+    /// bash's message for division/modulo by zero: the whole
+    /// expression, then the divisor's source text as the error token
+    /// (e.g. `10/(5-5): division by 0 (error token is "(5-5)")`).
+    fn div_zero_error(&self, rhs_start: usize) -> String {
+        let token = self.span_text(rhs_start);
+        format!("{}: division by 0 (error token is \"{token}\")", self.src)
     }
 
     fn parse_unary(&mut self) -> Result<i64, String> {
@@ -415,26 +448,27 @@ pub fn eval_arith(expr: &str, shell: &Shell) -> Result<i64, String> {
     let mut lx = Lexer::new(expr);
     let mut tokens = Vec::new();
     loop {
-        let t = lx.next_token()?;
+        let (t, start, end) = lx.next_token()?;
         let done = t == Tok::Eof;
-        tokens.push(t);
+        tokens.push((t, start, end));
         if done {
             break;
         }
     }
     // The lexer above never produces "<=" / ">=" as single tokens
-    // (they come out as "<" then "="); normalise them here.
-    let mut norm: Vec<Tok> = Vec::new();
+    // (they come out as "<" then "="); normalise them here, merging
+    // the two tokens' spans.
+    let mut norm: Vec<(Tok, usize, usize)> = Vec::new();
     let mut i = 0;
     while i < tokens.len() {
         if i + 1 < tokens.len() {
-            if tokens[i] == Tok::Op("<") && tokens[i + 1] == Tok::Op("=") {
-                norm.push(Tok::Op("<="));
+            if tokens[i].0 == Tok::Op("<") && tokens[i + 1].0 == Tok::Op("=") {
+                norm.push((Tok::Op("<="), tokens[i].1, tokens[i + 1].2));
                 i += 2;
                 continue;
             }
-            if tokens[i] == Tok::Op(">") && tokens[i + 1] == Tok::Op("=") {
-                norm.push(Tok::Op(">="));
+            if tokens[i].0 == Tok::Op(">") && tokens[i + 1].0 == Tok::Op("=") {
+                norm.push((Tok::Op(">="), tokens[i].1, tokens[i + 1].2));
                 i += 2;
                 continue;
             }
@@ -446,6 +480,7 @@ pub fn eval_arith(expr: &str, shell: &Shell) -> Result<i64, String> {
         tokens: norm,
         pos: 0,
         shell,
+        src: expr,
     };
     let v = p.parse_expr()?;
     if *p.peek() != Tok::Eof {
@@ -485,5 +520,18 @@ mod tests {
     fn division_by_zero_errors() {
         let sh = Shell::new();
         assert!(eval_arith("1/0", &sh).is_err());
+        // bash's message: whole expression + divisor's source text.
+        assert_eq!(
+            eval_arith("1/0", &sh).unwrap_err(),
+            "1/0: division by 0 (error token is \"0\")"
+        );
+        assert_eq!(
+            eval_arith("10/(5-5)", &sh).unwrap_err(),
+            "10/(5-5): division by 0 (error token is \"(5-5)\")"
+        );
+        assert_eq!(
+            eval_arith("10%0", &sh).unwrap_err(),
+            "10%0: division by 0 (error token is \"0\")"
+        );
     }
 }

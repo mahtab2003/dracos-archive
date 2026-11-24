@@ -7,6 +7,7 @@
 //! list.
 
 pub mod arith;
+pub mod brace;
 pub mod builtins;
 pub mod exec;
 pub mod expand;
@@ -14,6 +15,8 @@ pub mod glob;
 pub mod jobs;
 pub mod lexer;
 pub mod parser;
+pub mod regex;
 pub mod shell;
 pub mod sys;
+pub mod test2;
 pub mod testexpr;

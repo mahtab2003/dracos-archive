@@ -59,6 +59,7 @@ fn main() {
 
     // `-c command [name [args...]]`
     if args.first().map(|s| s.as_str()) == Some("-c") {
+        shell.opt_command = true;
         let command = args.get(1).cloned().unwrap_or_default();
         if let Some(name) = args.get(2) {
             shell.argv0 = name.clone();

@@ -8,6 +8,7 @@
 
 use crate::builtins::{is_builtin, run_builtin};
 use crate::jobs::JobState;
+use crate::lexer::Word;
 use crate::parser::{
     parse, Command, CommandKind, List, LogicOp, Pipeline, RedirKind, Redirect, Terminator,
 };
@@ -76,6 +77,13 @@ fn resolve_redirects(
 ) -> io::Result<Vec<ResolvedRedirect>> {
     let mut out = Vec::new();
     for r in redirects {
+        // A brace-expanded target is an ambiguous redirect in bash.
+        if crate::brace::brace_expand(&r.target).len() > 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{}: ambiguous redirect", r.target.display()),
+            ));
+        }
         let target = shell.expand_single(&r.target)?;
         let action = match r.kind {
             RedirKind::Input => RedirAction::ReadFile(target),
@@ -176,6 +184,20 @@ fn eprint(msg: &str) {
     let _ = io::stderr().write_all(format!("dracsh: {msg}\n").as_bytes());
 }
 
+/// Resolve a command's redirects: on failure print the error and
+/// return `None` so the caller fails the command (status 1) instead
+/// of aborting the script, as bash does. (`set -u` still exits the
+/// shell — see `nounset_fail`, which sets `exit_requested`.)
+fn cmd_redirects(shell: &mut Shell, redirects: &[Redirect]) -> Option<Vec<ResolvedRedirect>> {
+    match resolve_redirects(shell, redirects) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            eprint(&format!("{e}"));
+            None
+        }
+    }
+}
+
 /// A one-line description of a command for `jobs` output.
 fn describe_command(cmd: &Command) -> String {
     match &cmd.kind {
@@ -192,6 +214,18 @@ fn describe_command(cmd: &Command) -> String {
         }
         CommandKind::Subshell(_) => "(subshell)".to_string(),
         CommandKind::Group(_) => "{ group }".to_string(),
+        CommandKind::If { .. } => "if ...".to_string(),
+        CommandKind::For { var, .. } => format!("for {var} ..."),
+        CommandKind::While { until, .. } => {
+            if *until {
+                "until ...".to_string()
+            } else {
+                "while ...".to_string()
+            }
+        }
+        CommandKind::Case { .. } => "case ...".to_string(),
+        CommandKind::Function { name, .. } => format!("{name}() ..."),
+        CommandKind::Test2(_) => "[[ ... ]]".to_string(),
     }
 }
 
@@ -241,7 +275,16 @@ impl Shell {
             let mut f = unsafe { std::fs::File::from_raw_fd(read_fd) };
             let _ = f.read_to_end(&mut out);
         }
-        let _ = sys::wait_for(pid);
+        let wait = sys::wait_for(pid).ok().flatten();
+        let status = wait.map(sys::wait_status).unwrap_or(1);
+        // Record the substitution's status: an assignment-only
+        // command takes it as its own status (POSIX).
+        self.last_subst_status = Some(status);
+        // `set -e`: a failing command substitution exits the shell
+        // (unless its status is being tested).
+        if self.opt_errexit && status != 0 && self.test_depth == 0 {
+            self.exit_requested = Some(status);
+        }
         let mut text = String::from_utf8_lossy(&out).into_owned();
         while text.ends_with('\n') {
             text.pop();
@@ -261,22 +304,65 @@ impl Shell {
                 }
             }
             self.last_status = status;
-            if self.exit_requested.is_some() {
+            // `set -e`: a failing untested command exits the shell.
+            // Suppressed while a condition is being evaluated
+            // (`test_depth > 0`), once a flow signal is pending, and
+            // when the status came from a negated pipeline (`! cmd`).
+            let negated = std::mem::take(&mut self.last_negated);
+            if self.opt_errexit
+                && status != 0
+                && self.test_depth == 0
+                && !negated
+                && self.flow == crate::shell::Flow::Normal
+            {
+                self.exit_requested = Some(status);
+            }
+            if self.exit_requested.is_some() || self.flow != crate::shell::Flow::Normal {
                 break;
             }
         }
         Ok(status)
     }
 
+    /// Run a list as a condition (`if` / `while` / `until` test): the
+    /// `set -e` exit is suppressed while it runs.
+    fn run_list_tested(&mut self, list: &List) -> io::Result<i32> {
+        self.test_depth += 1;
+        let result = self.run_list(list);
+        self.test_depth -= 1;
+        result
+    }
+
     fn run_and_or(&mut self, ao: &crate::parser::AndOr) -> io::Result<i32> {
-        let mut status = self.run_pipeline(&ao.first)?;
-        for (op, pipe) in &ao.rest {
-            match op {
-                LogicOp::And if status == 0 => status = self.run_pipeline(pipe)?,
-                LogicOp::Or if status != 0 => status = self.run_pipeline(pipe)?,
-                _ => {}
+        if ao.rest.is_empty() {
+            return self.run_pipeline(&ao.first);
+        }
+        // The first pipeline's status is tested by `&&` / `||`, so
+        // `set -e` is suppressed for it (and for every non-final
+        // member); only the final pipeline runs unsuppressed.
+        self.test_depth += 1;
+        let status = self.run_pipeline(&ao.first);
+        self.test_depth -= 1;
+        let mut status = status?;
+        for (idx, (op, pipe)) in ao.rest.iter().enumerate() {
+            let is_last = idx + 1 == ao.rest.len();
+            let run_it = match op {
+                LogicOp::And if status == 0 => true,
+                LogicOp::Or if status != 0 => true,
+                _ => false,
+            };
+            if !run_it {
+                continue;
             }
-            if self.exit_requested.is_some() {
+            if is_last {
+                status = self.run_pipeline(pipe)?;
+            } else {
+                self.test_depth += 1;
+                let s = self.run_pipeline(pipe);
+                self.test_depth -= 1;
+                status = s?;
+            }
+            if self.exit_requested.is_some() || self.flow != crate::shell::Flow::Normal {
                 break;
             }
         }
@@ -284,6 +370,11 @@ impl Shell {
     }
 
     fn run_pipeline(&mut self, p: &Pipeline) -> io::Result<i32> {
+        // Record whether this pipeline was negated: `run_list` needs
+        // it to suppress `set -e` on a negated pipeline's status.
+        // (Re)set on every pipeline so a later non-negated pipeline
+        // in an `&&` / `||` chain clears a negated first member.)
+        self.last_negated = p.negate;
         if p.commands.len() == 1 {
             let status = self.run_command_single(&p.commands[0])?;
             return Ok(if p.negate {
@@ -367,31 +458,60 @@ impl Shell {
         Ok(status)
     }
 
+    /// An expansion error (arithmetic error, unbound variable,
+    /// `${var:?}` failure, bad substitution) in the main shell is
+    /// fatal in a non-interactive shell: bash exits (status 1, or
+    /// 127 for `set -u`, which is already recorded in
+    /// `exit_requested` and must not be overwritten). In an
+    /// interactive shell it only fails the command. In a forked
+    /// child this touches only the child's copy, which exits with
+    /// the command's status anyway; expansions inside `$(...)` and
+    /// pipeline stages therefore never kill the parent.
+    fn expansion_error(&mut self, e: &io::Error) {
+        eprint(&format!("{e}"));
+        if !self.interactive && self.exit_requested.is_none() {
+            self.exit_requested = Some(1);
+        }
+    }
+
     /// Run a lone command: builtins in-process, everything else forked.
     fn run_command_single(&mut self, cmd: &Command) -> io::Result<i32> {
         match &cmd.kind {
             CommandKind::Simple { assignments, argv } => {
+                // A substitution in this command's expansions sets
+                // the status an assignment-only command reports.
+                self.last_subst_status = None;
                 // Assignments: expand values (no splitting/globbing).
                 let mut expanded_assignments = Vec::new();
                 for (name, word) in assignments {
-                    let value = self.expand_single(word)?;
+                    let value = match self.expand_single(word) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            self.expansion_error(&e);
+                            return Ok(1);
+                        }
+                    };
                     expanded_assignments.push((name.clone(), value));
                 }
                 if argv.is_empty() {
                     // Assignment-only command: set variables, apply
                     // redirects in this shell (side effects persist,
-                    // e.g. `>file` truncates it).
+                    // e.g. `>file` truncates it). Its status is the
+                    // last command substitution's status (POSIX), or
+                    // the redirect status when a redirect failed.
                     for (name, value) in &expanded_assignments {
                         if let Err(e) = self.set_var(name, value, false) {
                             eprint(&e);
                             return Ok(1);
                         }
                     }
-                    let resolved = resolve_redirects(self, &cmd.redirects)?;
+                    let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                        return Ok(1);
+                    };
                     let status = match apply_in_process(&resolved) {
                         Ok(guard) => {
                             drop(guard);
-                            0
+                            self.last_subst_status.unwrap_or(0)
                         }
                         Err(e) => {
                             eprint(&format!("{e}"));
@@ -403,19 +523,46 @@ impl Shell {
                 // Expand argv (splitting + globbing).
                 let mut args: Vec<String> = Vec::new();
                 for w in argv {
-                    args.extend(self.expand_word(w)?);
+                    match self.expand_word(w) {
+                        Ok(fields) => args.extend(fields),
+                        Err(e) => {
+                            self.expansion_error(&e);
+                            return Ok(1);
+                        }
+                    }
                 }
                 if args.is_empty() {
                     eprint("command not found");
                     return Ok(127);
                 }
                 let name = args[0].clone();
+                if self.opt_xtrace {
+                    self.trace(&args);
+                }
+                // Shell functions take precedence over builtins.
+                if self.functions.contains_key(&name) {
+                    let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                        return Ok(1);
+                    };
+                    let guard = match apply_in_process(&resolved) {
+                        Ok(g) => g,
+                        Err(e) => {
+                            eprint(&format!("{e}"));
+                            return Ok(1);
+                        }
+                    };
+                    let status = self.call_function(&name, &args[1..], &expanded_assignments)?;
+                    drop(guard);
+                    return Ok(status);
+                }
                 let is_exec_builtin = name == "exec" && args.len() > 1;
                 if is_builtin(&name) && !(name == "env" && args.len() > 1) {
                     // Builtin in-process, with redirects applied and
                     // restored afterwards (except `exec`, which keeps
                     // them — the process image is replaced anyway).
-                    let resolved = resolve_redirects(self, &cmd.redirects)?;
+                    let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                        return Ok(1);
+                    };
                     let mut guard = match apply_in_process(&resolved) {
                         Ok(g) => g,
                         Err(e) => {
@@ -468,6 +615,7 @@ impl Shell {
                     None,
                     0,
                     None,
+                    None,
                 )?;
                 self.wait_pipeline(&[pid], pid, &name)
             }
@@ -477,7 +625,9 @@ impl Shell {
                 self.wait_pipeline(&[pid], pid, "(subshell)")
             }
             CommandKind::Group(inner) => {
-                let resolved = resolve_redirects(self, &cmd.redirects)?;
+                let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                    return Ok(1);
+                };
                 let guard = match apply_in_process(&resolved) {
                     Ok(g) => g,
                     Err(e) => {
@@ -489,22 +639,394 @@ impl Shell {
                 drop(guard);
                 Ok(status)
             }
+            CommandKind::If {
+                cond,
+                then_branch,
+                elifs,
+                else_branch,
+            } => {
+                let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                    return Ok(1);
+                };
+                let guard = match apply_in_process(&resolved) {
+                    Ok(g) => g,
+                    Err(e) => {
+                        eprint(&format!("{e}"));
+                        return Ok(1);
+                    }
+                };
+                let status = self.run_if(cond, then_branch, elifs, else_branch)?;
+                drop(guard);
+                Ok(status)
+            }
+            CommandKind::For { var, words, body } => {
+                let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                    return Ok(1);
+                };
+                let guard = match apply_in_process(&resolved) {
+                    Ok(g) => g,
+                    Err(e) => {
+                        eprint(&format!("{e}"));
+                        return Ok(1);
+                    }
+                };
+                let status = self.run_for(var, words, body)?;
+                drop(guard);
+                Ok(status)
+            }
+            CommandKind::While { cond, body, until } => {
+                let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                    return Ok(1);
+                };
+                let guard = match apply_in_process(&resolved) {
+                    Ok(g) => g,
+                    Err(e) => {
+                        eprint(&format!("{e}"));
+                        return Ok(1);
+                    }
+                };
+                let status = self.run_while(cond, body, *until)?;
+                drop(guard);
+                Ok(status)
+            }
+            CommandKind::Case { word, arms } => {
+                let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                    return Ok(1);
+                };
+                let guard = match apply_in_process(&resolved) {
+                    Ok(g) => g,
+                    Err(e) => {
+                        eprint(&format!("{e}"));
+                        return Ok(1);
+                    }
+                };
+                let status = self.run_case(word, arms)?;
+                drop(guard);
+                Ok(status)
+            }
+            CommandKind::Function { name, body } => {
+                // Defining a function: store the body; the definition's
+                // own redirects are kept and applied at call time.
+                let def = crate::shell::FunctionDef {
+                    body: body.clone(),
+                    redirects: cmd.redirects.clone(),
+                };
+                self.functions.insert(name.clone(), def);
+                Ok(0)
+            }
+            CommandKind::Test2(expr) => {
+                let Some(resolved) = cmd_redirects(self, &cmd.redirects) else {
+                    return Ok(1);
+                };
+                let guard = match apply_in_process(&resolved) {
+                    Ok(g) => g,
+                    Err(e) => {
+                        eprint(&format!("{e}"));
+                        return Ok(1);
+                    }
+                };
+                let status = match crate::test2::eval_test2(self, expr) {
+                    Ok(true) => 0,
+                    Ok(false) => 1,
+                    Err(e) => {
+                        eprint(&format!("[[ ... ]]: {e}"));
+                        2
+                    }
+                };
+                drop(guard);
+                Ok(status)
+            }
         }
     }
 
-    /// Fork a child for one pipeline stage (or a lone external
-    /// command). `stdin`/`stdout` are pipe fds to dup; `close_fd` is
-    /// an extra fd the child must close after dup (the read end of
-    /// its own output pipe). Returns the child pid.
-    fn spawn(
+    /// `set -x` trace: print the expanded command to stderr, with
+    /// the `PS4` prefix (default `+ `).
+    fn trace(&self, args: &[String]) {
+        let ps4 = self
+            .get_var("PS4")
+            .cloned()
+            .unwrap_or_else(|| "+ ".to_string());
+        let mut line = ps4;
+        for (i, a) in args.iter().enumerate() {
+            if i > 0 {
+                line.push(' ');
+            }
+            line.push_str(a);
+        }
+        let _ = io::stderr().write_all(format!("{line}\n").as_bytes());
+        let _ = io::stderr().flush();
+    }
+
+    /// Call a shell function: save `$@`/`$0`, run the body, restore.
+    /// `return` is consumed here (its status is the call's status);
+    /// `break` / `continue` do not escape the function (see the
+    /// loop-depth reset below).
+    fn call_function(
+        &mut self,
+        name: &str,
+        args: &[String],
+        assignments: &[(String, String)],
+    ) -> io::Result<i32> {
+        let def = match self.functions.get(name) {
+            Some(d) => d.clone(),
+            None => return Ok(127),
+        };
+        let saved_positional = std::mem::replace(&mut self.positional, args.to_vec());
+        let saved_argv0 = std::mem::replace(&mut self.argv0, name.to_string());
+        let saved: Vec<(String, Option<String>, bool)> = assignments
+            .iter()
+            .map(|(n, _)| {
+                (
+                    n.clone(),
+                    self.vars.get(n).cloned(),
+                    self.exported.contains(n),
+                )
+            })
+            .collect();
+        // The definition's redirects apply for the call; resolve them
+        // before applying the temporary assignments so a redirect
+        // failure leaves the shell untouched.
+        let resolved = match resolve_redirects(self, &def.redirects) {
+            Ok(r) => r,
+            Err(e) => {
+                eprint(&format!("{e}"));
+                self.positional = saved_positional;
+                self.argv0 = saved_argv0;
+                return Ok(1);
+            }
+        };
+        let guard = match apply_in_process(&resolved) {
+            Ok(g) => g,
+            Err(e) => {
+                eprint(&format!("{e}"));
+                self.positional = saved_positional;
+                self.argv0 = saved_argv0;
+                return Ok(1);
+            }
+        };
+        for (n, v) in assignments {
+            let _ = self.set_var(n, v, true);
+        }
+        // `break` / `continue` do not cross a function boundary:
+        // bash reports them as errors inside a function even when the
+        // call sits in a loop. Reset the loop depth for the body; a
+        // loop *inside* the function still sets it back up.
+        let saved_loop_depth = self.loop_depth;
+        self.loop_depth = 0;
+        self.fn_depth += 1;
+        let body_result = self.run_command_single(&def.body);
+        self.fn_depth -= 1;
+        self.loop_depth = saved_loop_depth;
+        drop(guard);
+        for (n, old, was_exported) in saved {
+            match old {
+                Some(v) => {
+                    let _ = self.set_var(&n, &v, was_exported);
+                    if !was_exported {
+                        self.exported.remove(&n);
+                    }
+                }
+                None => {
+                    self.vars.remove(&n);
+                    self.exported.remove(&n);
+                }
+            }
+        }
+        self.positional = saved_positional;
+        self.argv0 = saved_argv0;
+        let mut status = body_result?;
+        // `return` is consumed here: its status is the call's status.
+        // A `break` / `continue` reaching here came from a loop
+        // inside the function body that already consumed it, so the
+        // flow is Normal by now; nothing propagates outward.
+        if let crate::shell::Flow::Return(n) = self.flow {
+            status = n;
+            self.flow = crate::shell::Flow::Normal;
+        }
+        Ok(status)
+    }
+
+    fn run_if(
+        &mut self,
+        cond: &List,
+        then_branch: &List,
+        elifs: &[(List, List)],
+        else_branch: &Option<Box<List>>,
+    ) -> io::Result<i32> {
+        let mut status = self.run_list_tested(cond)?;
+        if status == 0 {
+            return self.run_list(then_branch);
+        }
+        for (elif_cond, elif_branch) in elifs {
+            status = self.run_list_tested(elif_cond)?;
+            if status == 0 {
+                return self.run_list(elif_branch);
+            }
+            if self.exit_requested.is_some() || self.flow != crate::shell::Flow::Normal {
+                return Ok(status);
+            }
+        }
+        match else_branch {
+            Some(branch) => self.run_list(branch),
+            // No branch taken: the `if` command's status is 0.
+            None => Ok(0),
+        }
+    }
+
+    fn run_for(&mut self, var: &str, words: &Option<Vec<Word>>, body: &List) -> io::Result<i32> {
+        let values: Vec<String> = match words {
+            Some(ws) => {
+                let mut out = Vec::new();
+                for w in ws {
+                    match self.expand_word(w) {
+                        Ok(fields) => out.extend(fields),
+                        Err(e) => {
+                            eprint(&format!("{e}"));
+                            return Ok(1);
+                        }
+                    }
+                }
+                out
+            }
+            None => self.positional.clone(),
+        };
+        let mut status = 0;
+        self.loop_depth += 1;
+        for value in values {
+            if let Err(e) = self.set_var(var, &value, false) {
+                eprint(&e);
+                self.loop_depth -= 1;
+                return Ok(1);
+            }
+            let r = self.run_list(body);
+            match r {
+                Ok(s) => status = s,
+                Err(e) => {
+                    self.loop_depth -= 1;
+                    return Err(e);
+                }
+            }
+            if self.exit_requested.is_some() {
+                break;
+            }
+            match self.flow {
+                crate::shell::Flow::Normal => {}
+                crate::shell::Flow::Break(n) => {
+                    if n > 1 {
+                        self.flow = crate::shell::Flow::Break(n - 1);
+                    } else {
+                        self.flow = crate::shell::Flow::Normal;
+                    }
+                    break;
+                }
+                crate::shell::Flow::Continue(n) => {
+                    if n > 1 {
+                        self.flow = crate::shell::Flow::Continue(n - 1);
+                        break;
+                    }
+                    self.flow = crate::shell::Flow::Normal;
+                    // Next iteration.
+                }
+                crate::shell::Flow::Return(_) => break,
+            }
+        }
+        self.loop_depth -= 1;
+        Ok(status)
+    }
+
+    fn run_while(&mut self, cond: &List, body: &List, until: bool) -> io::Result<i32> {
+        // The loop's status is the last body command's status, or 0
+        // when the body never ran (POSIX).
+        let mut status = 0;
+        self.loop_depth += 1;
+        loop {
+            let cond_status = match self.run_list_tested(cond) {
+                Ok(s) => s,
+                Err(e) => {
+                    self.loop_depth -= 1;
+                    return Err(e);
+                }
+            };
+            let run_body = if until {
+                cond_status != 0
+            } else {
+                cond_status == 0
+            };
+            if !run_body {
+                break;
+            }
+            if self.exit_requested.is_some() {
+                break;
+            }
+            let r = self.run_list(body);
+            match r {
+                Ok(s) => status = s,
+                Err(e) => {
+                    self.loop_depth -= 1;
+                    return Err(e);
+                }
+            }
+            if self.exit_requested.is_some() {
+                break;
+            }
+            match self.flow {
+                crate::shell::Flow::Normal => {}
+                crate::shell::Flow::Break(n) => {
+                    if n > 1 {
+                        self.flow = crate::shell::Flow::Break(n - 1);
+                    } else {
+                        self.flow = crate::shell::Flow::Normal;
+                    }
+                    break;
+                }
+                crate::shell::Flow::Continue(n) => {
+                    if n > 1 {
+                        self.flow = crate::shell::Flow::Continue(n - 1);
+                        break;
+                    }
+                    self.flow = crate::shell::Flow::Normal;
+                    // Next iteration.
+                }
+                crate::shell::Flow::Return(_) => break,
+            }
+        }
+        self.loop_depth -= 1;
+        Ok(status)
+    }
+
+    fn run_case(&mut self, word: &Word, arms: &[(Vec<Word>, List)]) -> io::Result<i32> {
+        // No brace expansion on the subject or the patterns (bash).
+        let subject = match self.expand_single(word) {
+            Ok(s) => s,
+            Err(e) => {
+                eprint(&format!("{e}"));
+                return Ok(1);
+            }
+        };
+        for (patterns, body) in arms {
+            for pat in patterns {
+                let pattern = match self.expand_single(pat) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        eprint(&format!("{e}"));
+                        return Ok(1);
+                    }
+                };
+                if crate::glob::glob_match_pattern(&pattern, &subject) {
+                    return self.run_list(body);
+                }
+            }
+        }
+        Ok(0)
+    }
+
+    /// Resolve redirects and expansions for one pipeline stage, in
+    /// the parent (so expansions run once). Errors are returned to
+    /// the caller, which turns the stage into a failed child.
+    fn prepare_spawn(
         &mut self,
         cmd: &Command,
-        stdin: Option<i32>,
-        stdout: Option<i32>,
-        pgid: i32,
-        close_fd: Option<i32>,
-    ) -> io::Result<i32> {
-        // Resolve everything in the parent: expansions run once.
+    ) -> io::Result<(Vec<ResolvedRedirect>, PreparedCommand)> {
         let resolved_redirects = resolve_redirects(self, &cmd.redirects)?;
         let prepared: PreparedCommand = match &cmd.kind {
             CommandKind::Simple { assignments, argv } => {
@@ -525,11 +1047,48 @@ impl Shell {
                 PreparedCommand::Simple {
                     args,
                     assignments: expanded_assignments,
+                    exec_path: None,
                 }
             }
             CommandKind::Subshell(inner) => PreparedCommand::List(inner.clone()),
             CommandKind::Group(inner) => PreparedCommand::List(inner.clone()),
+            // Control-flow commands in a pipeline run whole in the
+            // child, via run_command_single.
+            _ => PreparedCommand::Command(Box::new(cmd.clone())),
         };
+        Ok((resolved_redirects, prepared))
+    }
+
+    /// Fork a child for one pipeline stage (or a lone external
+    /// command). `stdin`/`stdout` are pipe fds to dup; `close_fd` is
+    /// an extra fd the child must close after dup (the read end of
+    /// its own output pipe). Returns the child pid.
+    fn spawn(
+        &mut self,
+        cmd: &Command,
+        stdin: Option<i32>,
+        stdout: Option<i32>,
+        pgid: i32,
+        close_fd: Option<i32>,
+    ) -> io::Result<i32> {
+        // Resolve everything in the parent: expansions run once. A
+        // preparation failure (bad expansion, ambiguous redirect)
+        // fails just this stage with status 1, as in bash — the rest
+        // of the pipeline still runs.
+        let (resolved_redirects, prepared) = match self.prepare_spawn(cmd) {
+            Ok(v) => v,
+            Err(e) => {
+                eprint(&format!("{e}"));
+                return self.spawn_failed(stdin, stdout, pgid, close_fd);
+            }
+        };
+        // `set -x`: pipeline stages are traced here (lone commands
+        // are traced in run_command_single).
+        if self.opt_xtrace {
+            if let PreparedCommand::Simple { args, .. } = &prepared {
+                self.trace(args);
+            }
+        }
         let interactive = self.interactive;
         flush_stdio();
         let pid = sys::do_fork()?;
@@ -565,8 +1124,50 @@ impl Shell {
         Ok(pid)
     }
 
+    /// Fork a child that only closes its pipe ends and exits 1: a
+    /// pipeline stage whose preparation failed (bad expansion or
+    /// ambiguous redirect). Closing the ends lets the rest of the
+    /// pipeline drain instead of hanging.
+    fn spawn_failed(
+        &mut self,
+        stdin: Option<i32>,
+        stdout: Option<i32>,
+        pgid: i32,
+        close_fd: Option<i32>,
+    ) -> io::Result<i32> {
+        let interactive = self.interactive;
+        flush_stdio();
+        let pid = sys::do_fork()?;
+        if pid == 0 {
+            if interactive {
+                let _ = sys::do_setpgid(0, pgid);
+            }
+            reset_child_signals();
+            if let Some(fd) = stdin {
+                let _ = sys::do_dup2(fd, 0);
+                sys::do_close(fd);
+            }
+            if let Some(fd) = stdout {
+                let _ = sys::do_dup2(fd, 1);
+                sys::do_close(fd);
+            }
+            if let Some(fd) = close_fd {
+                sys::do_close(fd);
+            }
+            flush_stdio();
+            sys::do_exit(1);
+        }
+        if interactive {
+            let target = if pgid == 0 { pid } else { pgid };
+            let _ = sys::do_setpgid(pid, target);
+        }
+        Ok(pid)
+    }
+
     /// Fork a lone external command (no pipes). Used by
     /// `run_command_single` so the simple path stays readable.
+    /// `exec_path` is a pre-resolved executable path (see
+    /// `PreparedCommand::Simple`); `None` resolves `args[0]`.
     #[allow(clippy::too_many_arguments)]
     fn spawn_simple(
         &mut self,
@@ -578,11 +1179,19 @@ impl Shell {
         stdout: Option<i32>,
         pgid: i32,
         close_fd: Option<i32>,
+        exec_path: Option<String>,
     ) -> io::Result<i32> {
-        let resolved_redirects = resolve_redirects(self, redirects)?;
+        let resolved_redirects = match resolve_redirects(self, redirects) {
+            Ok(r) => r,
+            Err(e) => {
+                eprint(&format!("{e}"));
+                return self.spawn_failed(stdin, stdout, pgid, close_fd);
+            }
+        };
         let prepared = PreparedCommand::Simple {
             args: args.to_vec(),
             assignments: assignments.to_vec(),
+            exec_path,
         };
         let interactive = self.interactive;
         let _ = name;
@@ -621,8 +1230,29 @@ impl Shell {
     /// Run a prepared command in a forked child. Never returns.
     fn exec_prepared(&mut self, prepared: PreparedCommand) -> ! {
         match prepared {
-            PreparedCommand::Simple { args, assignments } => {
+            PreparedCommand::Simple {
+                args,
+                assignments,
+                exec_path,
+            } => {
                 let name = args[0].clone();
+                // A pre-resolved path (`command -p`) bypasses functions
+                // and builtins entirely: exec it directly.
+                if let Some(path) = exec_path {
+                    let status = self.exec_external_at(&path, &name, &args);
+                    flush_stdio();
+                    sys::do_exit(status);
+                }
+                // Functions take precedence over builtins, as in the
+                // lone-command path (this is a pipeline stage, so the
+                // call runs in the forked child).
+                if self.functions.contains_key(&name) {
+                    let status = self
+                        .call_function(&name, &args[1..], &assignments)
+                        .unwrap_or(1);
+                    flush_stdio();
+                    sys::do_exit(status);
+                }
                 // `env` with arguments is the external env, not the
                 // no-args builtin.
                 if is_builtin(&name) && !(name == "env" && args.len() > 1) {
@@ -643,6 +1273,11 @@ impl Shell {
                 flush_stdio();
                 sys::do_exit(status);
             }
+            PreparedCommand::Command(cmd) => {
+                let status = self.run_command_single(&cmd).unwrap_or(1);
+                flush_stdio();
+                sys::do_exit(status);
+            }
         }
     }
 
@@ -659,22 +1294,7 @@ impl Shell {
             let _ = self.set_var(n, v, true);
         }
         match self.resolve_command(name) {
-            Some(path) => {
-                let env = self.child_env();
-                match sys::do_execve(&path, args, &env) {
-                    Ok(()) => unreachable!(),
-                    Err(e) => {
-                        let code = if e.raw_os_error() == Some(sys::EACCES) {
-                            eprint(&format!("{name}: Permission denied"));
-                            126
-                        } else {
-                            eprint(&format!("{name}: {e}"));
-                            127
-                        };
-                        code
-                    }
-                }
-            }
+            Some(path) => self.exec_external_at(&path, name, args),
             None => {
                 eprint(&format!("{name}: command not found"));
                 127
@@ -682,16 +1302,53 @@ impl Shell {
         }
     }
 
+    /// Exec an already-resolved path (`command -p`): `argv[0]` stays
+    /// the command name, so no second PATH lookup happens here.
+    fn exec_external_at(&mut self, path: &str, name: &str, args: &[String]) -> i32 {
+        let env = self.child_env();
+        match sys::do_execve(path, args, &env) {
+            Ok(()) => unreachable!(),
+            Err(e) => {
+                if e.raw_os_error() == Some(sys::EACCES) {
+                    eprint(&format!("{name}: Permission denied"));
+                    126
+                } else {
+                    eprint(&format!("{name}: {e}"));
+                    127
+                }
+            }
+        }
+    }
+
     /// Resolve a command name to an executable path (PATH search).
     /// Returns `None` when it does not exist or is not executable.
-    pub fn resolve_command(&self, name: &str) -> Option<String> {
+    /// The `hash` table is consulted first (and refreshed when its
+    /// entry no longer points at an executable).
+    pub fn resolve_command(&mut self, name: &str) -> Option<String> {
+        self.resolve_command_in(name, None)
+    }
+
+    /// Resolve `name` against `path` (a `:`-separated directory list)
+    /// instead of `$PATH`. Used by `command -p`.
+    pub fn resolve_command_in(&mut self, name: &str, path: Option<&str>) -> Option<String> {
         if name.contains('/') {
             if sys::is_executable(name) {
                 return Some(name.to_string());
             }
             return None;
         }
-        let path = self.get_var("PATH").cloned().unwrap_or_default();
+        if path.is_none() {
+            if let Some(entry) = self.hash.get_mut(name) {
+                if sys::is_executable(&entry.path) {
+                    entry.hits += 1;
+                    return Some(entry.path.clone());
+                }
+            }
+        }
+        let path = match path {
+            Some(p) => p.to_string(),
+            None => self.get_var("PATH").cloned().unwrap_or_default(),
+        };
         for dir in path.split(':') {
             let dir = if dir.is_empty() { "." } else { dir };
             let candidate = format!("{dir}/{name}");
@@ -700,6 +1357,46 @@ impl Shell {
             }
         }
         None
+    }
+
+    /// Record a `hash` entry for `name` (resolving it now). Returns
+    /// the path, or `None` when the command is not found.
+    pub fn hash_command(&mut self, name: &str) -> Option<String> {
+        let path = self.resolve_command(name)?;
+        let entry = self
+            .hash
+            .entry(name.to_string())
+            .or_insert(crate::shell::HashEntry {
+                path: path.clone(),
+                hits: 0,
+            });
+        entry.path = path.clone();
+        Some(path)
+    }
+
+    /// Run an external command in a forked child and wait for it,
+    /// bypassing shell functions (used by the `command` builtin).
+    /// Returns the child's exit status, or 127 when not found.
+    /// `exec_path` is a pre-resolved path (from `command -p`);
+    /// `None` resolves `args[0]` against `$PATH` in the child.
+    pub fn run_external(
+        &mut self,
+        name: &str,
+        args: &[String],
+        exec_path: Option<&str>,
+    ) -> io::Result<i32> {
+        let pid = self.spawn_simple(
+            name,
+            args,
+            &[],
+            &[],
+            None,
+            None,
+            0,
+            None,
+            exec_path.map(|s| s.to_string()),
+        )?;
+        self.wait_pipeline(&[pid], pid, name)
     }
 
     /// Run an `and_or` list in a forked background child; record the
@@ -768,6 +1465,13 @@ enum PreparedCommand {
     Simple {
         args: Vec<String>,
         assignments: Vec<(String, String)>,
+        /// Pre-resolved executable path (`command -p`): the child
+        /// execs this directly instead of re-resolving `args[0]`
+        /// against `$PATH`. `None` for ordinary commands.
+        exec_path: Option<String>,
     },
     List(Box<List>),
+    /// A whole command (control flow, function definition, `[[ ]]`)
+    /// run via `run_command_single` in the child.
+    Command(Box<Command>),
 }

@@ -10,10 +10,19 @@
 pub fn glob_match(pattern: &str, name: &str) -> bool {
     let p: Vec<char> = pattern.chars().collect();
     let n: Vec<char> = name.chars().collect();
-    match_here(&p, 0, &n, 0)
+    match_here(&p, 0, &n, 0, false)
 }
 
-fn match_here(p: &[char], mut pi: usize, n: &[char], mut ni: usize) -> bool {
+/// Match `name` against a glob `pattern` as used by `case` and
+/// `[[ ... == ... ]]`: `*` and `?` match `/` too (POSIX pattern
+/// matching, not pathname matching).
+pub fn glob_match_pattern(pattern: &str, name: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let n: Vec<char> = name.chars().collect();
+    match_here(&p, 0, &n, 0, true)
+}
+
+fn match_here(p: &[char], mut pi: usize, n: &[char], mut ni: usize, allow_slash: bool) -> bool {
     while pi < p.len() {
         match p[pi] {
             '*' => {
@@ -25,21 +34,24 @@ fn match_here(p: &[char], mut pi: usize, n: &[char], mut ni: usize) -> bool {
                     return true;
                 }
                 for skip in ni..=n.len() {
-                    if match_here(p, pi, n, skip) {
+                    if !allow_slash && skip > ni && n[skip - 1] == '/' {
+                        break; // `*` may not cross `/` in pathnames
+                    }
+                    if match_here(p, pi, n, skip, allow_slash) {
                         return true;
                     }
                 }
                 return false;
             }
             '?' => {
-                if ni >= n.len() || n[ni] == '/' {
+                if ni >= n.len() || (!allow_slash && n[ni] == '/') {
                     return false;
                 }
                 pi += 1;
                 ni += 1;
             }
             '[' => {
-                if ni >= n.len() {
+                if ni >= n.len() || (!allow_slash && n[ni] == '/') {
                     return false;
                 }
                 let (matched, next_pi) = match_class(p, pi, n[ni]);
@@ -186,6 +198,16 @@ mod tests {
         assert!(glob_match("a*b*c", "axbyc"));
         assert!(!glob_match("a*b", "abc/c"));
         assert!(glob_match("file[0-9].log", "file3.log"));
+        // Pathname matching: `*` and `?` and `[...]` do not cross `/`.
+        assert!(!glob_match("*.txt", "a/b.txt"));
+        assert!(!glob_match("a?c", "a/c"));
+        assert!(!glob_match("a[/]c", "a/c"));
+        // Pattern matching (`case` / `[[ == ]]`): `*` and `?` cross `/`.
+        assert!(glob_match_pattern("*.txt", "a/b.txt"));
+        assert!(glob_match_pattern("a?c", "a/c"));
+        assert!(glob_match_pattern("/usr/*", "/usr/bin/sh"));
+        assert!(!glob_match_pattern("a*c", "a/c/d"));
+        assert!(glob_match_pattern("a*c", "a/c"));
     }
 
     #[test]

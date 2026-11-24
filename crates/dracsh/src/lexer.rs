@@ -49,6 +49,56 @@ impl Word {
         }
         None
     }
+
+    /// Reconstruct an approximate source form of the word, for error
+    /// messages (e.g. `f{1,2}.txt: ambiguous redirect`).
+    pub fn display(&self) -> String {
+        let mut out = String::new();
+        for part in &self.parts {
+            match part {
+                WordPart::Literal(s) => out.push_str(s),
+                WordPart::SingleQuoted(s) => {
+                    out.push('\'');
+                    out.push_str(s);
+                    out.push('\'');
+                }
+                WordPart::DoubleQuoted(inner) => {
+                    out.push('"');
+                    out.push_str(
+                        &Word {
+                            parts: inner.clone(),
+                        }
+                        .display(),
+                    );
+                    out.push('"');
+                }
+                WordPart::Var(name) => {
+                    out.push('$');
+                    out.push_str(name);
+                }
+                WordPart::Braced(inner) => {
+                    out.push_str("${");
+                    out.push_str(inner);
+                    out.push('}');
+                }
+                WordPart::Special(c) => {
+                    out.push('$');
+                    out.push(*c);
+                }
+                WordPart::CmdSubst(text) => {
+                    out.push_str("$(");
+                    out.push_str(text);
+                    out.push(')');
+                }
+                WordPart::Arith(text) => {
+                    out.push_str("$((");
+                    out.push_str(text);
+                    out.push_str("))");
+                }
+            }
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
