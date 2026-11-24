@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "drac-coreutils"
+version = "0.1.0"
+dependencies = [
+ "dracsh",
+]
+
+[[package]]
 name = "dracbuild"
 version = "0.1.0"
 

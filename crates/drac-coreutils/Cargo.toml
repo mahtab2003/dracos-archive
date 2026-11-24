@@ -1,0 +1,17 @@
+[package]
+name = "drac-coreutils"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS core utilities — multicall binary (cat/ls/cp/…), no external crates"
+
+[dependencies]
+dracsh = { path = "../dracsh" }
+
+[[bin]]
+name = "drac-coreutils"
+path = "src/bin/drac-coreutils.rs"
+
+[lib]
+name = "drac_coreutils"
+path = "src/lib.rs"

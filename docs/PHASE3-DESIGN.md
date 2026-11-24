@@ -79,6 +79,54 @@ own Rust shell and core tools, linked against the Phase 1 sysroot glibc
   sha256sum, md5sum, mktemp, readlink, realpath, yes, seq, tee.
   Parity vs busybox 1.36.1 applets (the Phase 1/2 reference) + GNU
   behaviour where they differ; each tool gets a parity sheet.
+  - **M3a — DONE 2026-11-25:** file + text + path + misc applets —
+    cat, ls, cp, mv, rm, mkdir, rmdir, touch, ln, head, tail, wc, sort,
+    uniq, cut, tr, grep, basename, dirname, env, printenv, sleep, yes,
+    seq, tee (24 applets). New crate `crates/drac-coreutils` (lib +
+    multicall bin, no external crates; `grep` reuses the dracsh regex
+    engine; FFI in `src/sys.rs`: `utimensat`, `localtime_r`/`strftime`,
+    `signal`). Verified on the VPS: **14/14 lib unit + 15/15
+    integration tests, 0 warnings, `cargo fmt --check` clean**; parity
+    `build/phase3/cross-check-m3a.sh` vs busybox 1.36.1: **115/115
+    cases pass** (stdout/stderr/exit code + resulting file tree; `wc`
+    and `ls -l` columns compared whitespace-normalised — see below).
+    M2a regression 88/88, M2b 45/45 after the change. Release binary
+    1,057,608 bytes.
+    Bugs found by the parity run (all fixed, re-verified): (1) `ls`
+    `/etc/passwd`+`/etc/group` parsing used `Iterator::nth(1)` after
+    two `next()` calls, reading field 4 instead of field 3 — group
+    names came out numeric; (2) `ls -l` printed a "total" line for
+    file operands (GNU/busybox print none) and never humanised the
+    total with `-h`; (3) `ls -R` omitted the `dir:` header for a
+    single directory operand; (4) `grep` exited 1 on file errors
+    (GNU: 2, and an error beats a match in another file); (5) `sleep`
+    exited 2 on a bad interval (GNU/busybox: 1); (6) `seq` printed
+    `1` for `seq 0.5 0.5 1.5` — GNU prints `1.0` (max decimal places
+    of the operands); (7) `sort -k` rejected the `2n`/`2,3n` per-key
+    option letters — now parsed (`n`/`f`/`r` per key). Also fixed en
+    route: `cat` line loop hung on empty input / trailing newline
+    (rewritten with `position`); `tr -s` squeezed on the wrong set
+    (GNU squeezes the output set, SET2 when present) and deleted
+    bytes wrongly broke a squeeze run.
+    Busybox-build limits found (not drac-coreutils bugs — the VPS
+    busybox is a minimal build): `cat` accepts only `[-nbvteA]` (no
+    `-E`/`-T`/`-s` alone), `cut` has no `--complement`, `seq` has no
+    `-f`. Those options are GNU behaviour and are covered by the Rust
+    integration tests instead of the parity script. GNU-vs-busybox
+    diffs where drac-coreutils follows GNU: `wc` column width (GNU
+    `%7d`; busybox pads wider and prints single-column counts
+    unpadded — parity script normalises whitespace); `ls -l` column
+    padding (busybox fixed-width, GNU minimal — normalised); old-file
+    `ls -l` year is `"%b %e  %Y"` (GNU, two spaces) vs busybox
+    `"%b %e %Y"`; `grep` on a binary file prints GNU's `Binary file
+    … matches` line.
+  - **M3b next:** system applets — uname, hostname, id, date, chmod,
+    df, du, free, ps, sync, clear, tty, sha256sum, md5sum, mktemp,
+    readlink, realpath (+ `grep -w`/`-o`, `tail -f` is already in
+    M3a, `ls -s`, `basename -z`). Needs new FFI: `uname(2)`,
+    `statvfs(2)`, `getuid`/`getpwuid` (or keep parsing
+    /etc/passwd), `gethostname`, `mktime`/`localtime` for `date`,
+    SHA-256 + MD5 in pure Rust.
 - **M4 — parity suite + QEMU integration + sysroot link:** dracsh +
   drac-coreutils built against sysroot glibc 2.44 (gcc-12 `--sysroot`,
   rustc link via a sysroot wrapper), Core rootfs rebuilt with dracsh as
