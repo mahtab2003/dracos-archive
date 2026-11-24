@@ -1,0 +1,1155 @@
+//! dracsh builtins.
+//!
+//! Builtins run in the shell process when they are a lone command
+//! (so `cd`/`export` affect the shell); inside a pipeline they run in
+//! a forked child (see exec.rs). `env` with arguments is *not* a
+//! builtin here — exec.rs falls through to the external `/usr/bin/env`.
+
+use crate::jobs::JobState;
+use crate::shell::Shell;
+use crate::sys;
+use crate::testexpr::eval_test;
+use std::io::{self, BufRead, Write};
+
+pub const BUILTINS: &[&str] = &[
+    ":", ".", "source", "[", "bg", "cd", "echo", "eval", "exec", "exit", "export", "false", "fg",
+    "jobs", "kill", "printf", "pwd", "read", "readonly", "set", "shift", "test", "true", "type",
+    "umask", "unset", "wait", "env",
+];
+
+pub fn is_builtin(name: &str) -> bool {
+    BUILTINS.contains(&name)
+}
+
+fn eprint(msg: &str) {
+    let _ = io::stderr().write_all(format!("dracsh: {msg}\n").as_bytes());
+}
+
+fn valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn shell_quote(value: &str) -> String {
+    // `'...'` with embedded `'` as `'\''`.
+    let mut out = String::from("'");
+    for c in value.chars() {
+        if c == '\'' {
+            out.push_str("'\\''");
+        } else {
+            out.push(c);
+        }
+    }
+    out.push('\'');
+    out
+}
+
+/// Run a builtin. Returns `Ok(status)`. The caller sets
+/// `shell.last_status` and handles `shell.exit_requested`.
+pub fn run_builtin(shell: &mut Shell, name: &str, args: &[String]) -> io::Result<i32> {
+    match name {
+        ":" | "true" => Ok(0),
+        "false" => Ok(1),
+        "cd" => builtin_cd(shell, args),
+        "pwd" => builtin_pwd(shell, args),
+        "echo" => builtin_echo(args),
+        "printf" => builtin_printf(args),
+        "exit" => builtin_exit(shell, args),
+        "export" => builtin_export(shell, args, true),
+        "readonly" => builtin_export(shell, args, false),
+        "unset" => builtin_unset(shell, args),
+        "set" => builtin_set(shell, args),
+        "shift" => builtin_shift(shell, args),
+        "umask" => builtin_umask(args),
+        "test" => builtin_test(args, false),
+        "[" => builtin_test(args, true),
+        "type" => builtin_type(shell, args),
+        "env" => builtin_env(shell, args),
+        "read" => builtin_read(shell, args),
+        "eval" => {
+            let text = args.join(" ");
+            shell.run_text(&text)
+        }
+        "." | "source" => builtin_source(shell, args),
+        "exec" => builtin_exec(shell, args),
+        "jobs" => builtin_jobs(shell),
+        "fg" => builtin_fg(shell, args),
+        "bg" => builtin_bg(shell, args),
+        "wait" => builtin_wait(shell, args),
+        "kill" => builtin_kill(shell, args),
+        _ => Ok(127),
+    }
+}
+
+fn builtin_cd(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let target = match args.first().map(|s| s.as_str()) {
+        None => shell
+            .get_var("HOME")
+            .cloned()
+            .unwrap_or_else(|| "/".to_string()),
+        Some("-") => match shell.get_var("OLDPWD").cloned() {
+            Some(d) => {
+                println!("{d}");
+                d
+            }
+            None => {
+                eprint("cd: OLDPWD not set");
+                return Ok(1);
+            }
+        },
+        Some(d) => d.to_string(),
+    };
+    match sys::do_chdir(&target) {
+        Ok(()) => {
+            let old_pwd = shell.get_var("PWD").cloned().unwrap_or_default();
+            let new_pwd = sys::do_getcwd().unwrap_or(target.clone());
+            let _ = shell.set_var("OLDPWD", &old_pwd, false);
+            let _ = shell.set_var("PWD", &new_pwd, false);
+            Ok(0)
+        }
+        Err(e) => {
+            eprint(&format!("cd: {target}: {e}"));
+            Ok(1)
+        }
+    }
+}
+
+fn builtin_pwd(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let physical = args.iter().any(|a| a == "-P");
+    if args.iter().any(|a| a != "-L" && a != "-P") {
+        eprint("pwd: usage: pwd [-L|-P]");
+        return Ok(2);
+    }
+    let dir = if physical {
+        sys::do_getcwd()
+    } else {
+        match shell.get_var("PWD") {
+            Some(p) => Ok(p.clone()),
+            None => sys::do_getcwd(),
+        }
+    };
+    match dir {
+        Ok(d) => {
+            println!("{d}");
+            Ok(0)
+        }
+        Err(e) => {
+            eprint(&format!("pwd: {e}"));
+            Ok(1)
+        }
+    }
+}
+
+fn builtin_echo(args: &[String]) -> io::Result<i32> {
+    let mut newline = true;
+    let mut escapes = false;
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a.len() > 1 && a.starts_with('-') && a[1..].chars().all(|c| matches!(c, 'n' | 'e' | 'E'))
+        {
+            for c in a[1..].chars() {
+                match c {
+                    'n' => newline = false,
+                    'e' => escapes = true,
+                    'E' => escapes = false,
+                    _ => {}
+                }
+            }
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    let mut out = String::new();
+    for (j, a) in args[i..].iter().enumerate() {
+        if j > 0 {
+            out.push(' ');
+        }
+        if escapes {
+            out.push_str(&expand_escapes(a, false));
+        } else {
+            out.push_str(a);
+        }
+    }
+    if newline {
+        out.push('\n');
+    }
+    print!("{out}");
+    let _ = io::stdout().flush();
+    Ok(0)
+}
+
+/// Expand `\n \t \\ \a \b \f \r \v \0ooo \xHH` escapes. When
+/// `stop_on_c` is set, `\c` returns `None` (output stops there).
+fn expand_escapes(s: &str, stop_on_c: bool) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('a') => out.push('\x07'),
+            Some('b') => out.push('\x08'),
+            Some('f') => out.push('\x0c'),
+            Some('v') => out.push('\x0b'),
+            Some('\\') => out.push('\\'),
+            Some('c') if stop_on_c => return out,
+            Some('c') => out.push('c'),
+            Some('0') => {
+                let mut val: u32 = 0;
+                let mut count = 0;
+                while count < 3 {
+                    match chars.peek() {
+                        Some(d) if ('0'..='7').contains(d) => {
+                            val = val * 8 + d.to_digit(8).unwrap();
+                            chars.next();
+                            count += 1;
+                        }
+                        _ => break,
+                    }
+                }
+                if let Some(ch) = char::from_u32(val) {
+                    out.push(ch);
+                }
+            }
+            Some('x') => {
+                let mut val: u32 = 0;
+                let mut count = 0;
+                while count < 2 {
+                    match chars.peek() {
+                        Some(d) if d.is_ascii_hexdigit() => {
+                            val = val * 16 + d.to_digit(16).unwrap();
+                            chars.next();
+                            count += 1;
+                        }
+                        _ => break,
+                    }
+                }
+                if count > 0 {
+                    if let Some(ch) = char::from_u32(val) {
+                        out.push(ch);
+                    }
+                } else {
+                    out.push('x');
+                }
+            }
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+fn builtin_printf(args: &[String]) -> io::Result<i32> {
+    if args.is_empty() {
+        eprint("printf: usage: printf FORMAT [ARGUMENT]...");
+        return Ok(2);
+    }
+    let format = &args[0];
+    let items = parse_printf_format(format);
+    let has_spec = items.iter().any(|i| matches!(i, FmtItem::Spec(_)));
+    let mut out = String::new();
+    let mut arg_idx = 1usize;
+    let mut status = 0;
+    loop {
+        let mut consumed = 0usize;
+        for item in &items {
+            match item {
+                FmtItem::Literal(s) => out.push_str(s),
+                FmtItem::Spec(spec) => {
+                    let (text, used) = render_spec(spec, &args[arg_idx + consumed..], &mut status);
+                    out.push_str(&text);
+                    consumed += used;
+                    if spec.stop {
+                        print!("{out}");
+                        let _ = io::stdout().flush();
+                        return Ok(status);
+                    }
+                }
+            }
+        }
+        arg_idx += consumed;
+        if !has_spec || arg_idx >= args.len() {
+            break;
+        }
+    }
+    print!("{out}");
+    let _ = io::stdout().flush();
+    Ok(status)
+}
+
+#[derive(Debug, Clone)]
+enum FmtItem {
+    Literal(String),
+    Spec(PrintfSpec),
+}
+
+#[derive(Debug, Clone)]
+struct PrintfSpec {
+    left: bool,
+    zero: bool,
+    width: Option<usize>,
+    width_star: bool,
+    prec: Option<usize>,
+    prec_star: bool,
+    conv: char,
+    stop: bool, // `\c` seen while rendering (not used here)
+}
+
+fn parse_printf_format(format: &str) -> Vec<FmtItem> {
+    let mut items = Vec::new();
+    let mut lit = String::new();
+    let mut chars = format.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            // Escapes in the format string; `\c` stops all output.
+            match chars.next() {
+                Some('n') => lit.push('\n'),
+                Some('t') => lit.push('\t'),
+                Some('r') => lit.push('\r'),
+                Some('a') => lit.push('\x07'),
+                Some('b') => lit.push('\x08'),
+                Some('f') => lit.push('\x0c'),
+                Some('v') => lit.push('\x0b'),
+                Some('\\') => lit.push('\\'),
+                Some('c') => {
+                    if !lit.is_empty() {
+                        items.push(FmtItem::Literal(std::mem::take(&mut lit)));
+                    }
+                    return items; // output stops here
+                }
+                Some('0') => {
+                    let mut val: u32 = 0;
+                    let mut count = 0;
+                    while count < 3 {
+                        match chars.peek() {
+                            Some(d) if ('0'..='7').contains(d) => {
+                                val = val * 8 + d.to_digit(8).unwrap();
+                                chars.next();
+                                count += 1;
+                            }
+                            _ => break,
+                        }
+                    }
+                    if let Some(ch) = char::from_u32(val) {
+                        lit.push(ch);
+                    }
+                }
+                Some(other) => {
+                    lit.push('\\');
+                    lit.push(other);
+                }
+                None => lit.push('\\'),
+            }
+            continue;
+        }
+        if c != '%' {
+            lit.push(c);
+            continue;
+        }
+        // Conversion specification.
+        if chars.peek() == Some(&'%') {
+            chars.next();
+            lit.push('%');
+            continue;
+        }
+        if !lit.is_empty() {
+            items.push(FmtItem::Literal(std::mem::take(&mut lit)));
+        }
+        let mut spec = PrintfSpec {
+            left: false,
+            zero: false,
+            width: None,
+            width_star: false,
+            prec: None,
+            prec_star: false,
+            conv: 's',
+            stop: false,
+        };
+        while let Some(&f) = chars.peek() {
+            match f {
+                '-' => spec.left = true,
+                '0' => spec.zero = true,
+                '+' | ' ' | '#' => {}
+                _ => break,
+            }
+            chars.next();
+        }
+        if chars.peek() == Some(&'*') {
+            chars.next();
+            spec.width_star = true;
+        } else {
+            let mut w = String::new();
+            while let Some(&d) = chars.peek() {
+                if d.is_ascii_digit() {
+                    w.push(d);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            if !w.is_empty() {
+                spec.width = w.parse().ok();
+            }
+        }
+        if chars.peek() == Some(&'.') {
+            chars.next();
+            if chars.peek() == Some(&'*') {
+                chars.next();
+                spec.prec_star = true;
+            } else {
+                let mut p = String::new();
+                while let Some(&d) = chars.peek() {
+                    if d.is_ascii_digit() {
+                        p.push(d);
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                spec.prec = p.parse().ok();
+            }
+        }
+        match chars.next() {
+            Some(
+                conv @ ('d' | 'i' | 'u' | 'o' | 'x' | 'X' | 'c' | 's' | 'b' | 'e' | 'f' | 'g' | 'E'
+                | 'F' | 'G'),
+            ) => {
+                spec.conv = conv;
+            }
+            Some(other) => {
+                // Unknown conversion: print it literally, like bash.
+                items.push(FmtItem::Literal(format!("%{other}")));
+                continue;
+            }
+            None => {
+                items.push(FmtItem::Literal("%".to_string()));
+                break;
+            }
+        }
+        items.push(FmtItem::Spec(spec));
+    }
+    if !lit.is_empty() {
+        items.push(FmtItem::Literal(lit));
+    }
+    items
+}
+
+fn render_spec(spec: &PrintfSpec, args: &[String], status: &mut i32) -> (String, usize) {
+    let mut used = 0usize;
+    let mut width = spec.width;
+    if spec.width_star {
+        width = args.first().and_then(|a| a.parse::<usize>().ok());
+        used += 1;
+    }
+    let mut prec = spec.prec;
+    if spec.prec_star {
+        prec = args.get(used).and_then(|a| a.parse::<usize>().ok());
+        used += 1;
+    }
+    let arg = args.get(used).cloned().unwrap_or_default();
+    used += 1;
+    let mut body = match spec.conv {
+        'd' | 'i' => {
+            let n: i64 = parse_printf_int(&arg, status);
+            match prec {
+                Some(p) => {
+                    let sign = if n < 0 { "-" } else { "" };
+                    format!("{sign}{:0>width$}", n.unsigned_abs(), width = p)
+                }
+                None => n.to_string(),
+            }
+        }
+        'u' => {
+            let n: u64 = parse_printf_uint(&arg, status);
+            match prec {
+                Some(p) => format!("{:0>width$}", n, width = p),
+                None => n.to_string(),
+            }
+        }
+        'o' => {
+            let n: u64 = parse_printf_uint(&arg, status);
+            match prec {
+                Some(p) => format!("{:0>width$}", format!("{n:o}"), width = p),
+                None => format!("{n:o}"),
+            }
+        }
+        'x' => {
+            let n: u64 = parse_printf_uint(&arg, status);
+            match prec {
+                Some(p) => format!("{:0>width$}", format!("{n:x}"), width = p),
+                None => format!("{n:x}"),
+            }
+        }
+        'X' => {
+            let n: u64 = parse_printf_uint(&arg, status);
+            match prec {
+                Some(p) => format!("{:0>width$}", format!("{n:X}"), width = p),
+                None => format!("{n:X}"),
+            }
+        }
+        'c' => arg
+            .chars()
+            .next()
+            .map(|c| c.to_string())
+            .unwrap_or_default(),
+        'b' => expand_escapes(&arg, false),
+        'e' | 'E' | 'f' | 'F' | 'g' | 'G' => {
+            let n: f64 = arg.trim().parse().unwrap_or_else(|_| {
+                eprint(&format!("printf: {arg:?}: invalid number"));
+                *status = 1;
+                0.0
+            });
+            let p = prec.unwrap_or(6);
+            match spec.conv {
+                'e' => format!("{n:.p$e}"),
+                'E' => format!("{n:.p$E}"),
+                'f' | 'F' => format!("{n:.p$}"),
+                'g' => format!("{n:.p$}"),
+                _ => format!("{n:.p$E}"),
+            }
+        }
+        _ => {
+            // %s
+            match prec {
+                Some(p) => arg.chars().take(p).collect(),
+                None => arg,
+            }
+        }
+    };
+    if let Some(w) = width {
+        if body.chars().count() < w {
+            let pad = w - body.chars().count();
+            let pad_char = if spec.zero && !spec.left { '0' } else { ' ' };
+            if spec.left {
+                body.push_str(&pad_char.to_string().repeat(pad));
+            } else if spec.zero && (body.starts_with('-') || body.starts_with('+')) {
+                let (sign, rest) = body.split_at(1);
+                body = format!("{sign}{}{rest}", pad_char.to_string().repeat(pad));
+            } else {
+                body = format!("{}{body}", pad_char.to_string().repeat(pad));
+            }
+        }
+    }
+    (body, used)
+}
+
+fn parse_printf_int(arg: &str, status: &mut i32) -> i64 {
+    let t = arg.trim();
+    if t.is_empty() {
+        return 0;
+    }
+    // A leading `'` or `"` takes the next character's code (bash).
+    if let Some(c) = t.strip_prefix('\'').or_else(|| t.strip_prefix('"')) {
+        return c.chars().next().map(|c| c as i64).unwrap_or(0);
+    }
+    match t.parse::<i64>() {
+        Ok(n) => n,
+        Err(_) => {
+            eprint(&format!("printf: {arg:?}: invalid number"));
+            *status = 1;
+            0
+        }
+    }
+}
+
+fn parse_printf_uint(arg: &str, status: &mut i32) -> u64 {
+    parse_printf_int(arg, status) as u64
+}
+
+fn builtin_exit(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let status = match args.first() {
+        None => shell.last_status,
+        Some(a) => match a.trim().parse::<i32>() {
+            Ok(n) => n & 0xff,
+            Err(_) => {
+                eprint(&format!("exit: {a}: numeric argument required"));
+                2
+            }
+        },
+    };
+    shell.exit_requested = Some(status);
+    Ok(status)
+}
+
+fn builtin_export(shell: &mut Shell, args: &[String], export: bool) -> io::Result<i32> {
+    if args.is_empty() {
+        let mut names: Vec<&String> = if export {
+            shell.exported.iter().collect()
+        } else {
+            shell.readonly.iter().collect()
+        };
+        names.sort();
+        let keyword = if export { "declare -x" } else { "declare -r" };
+        for n in names {
+            let v = shell.get_var(n).cloned().unwrap_or_default();
+            println!(
+                "{keyword} {n}=\"{}\"",
+                v.replace('\\', "\\\\").replace('"', "\\\"")
+            );
+        }
+        return Ok(0);
+    }
+    let mut status = 0;
+    for arg in args {
+        match arg.split_once('=') {
+            Some((name, value)) => {
+                if !valid_name(name) {
+                    eprint(&format!(
+                        "{}: `{arg}`: not a valid identifier",
+                        if export { "export" } else { "readonly" }
+                    ));
+                    status = 1;
+                    continue;
+                }
+                if let Err(e) = shell.set_var(name, value, export) {
+                    eprint(&e);
+                    status = 1;
+                    continue;
+                }
+                if !export {
+                    shell.readonly.insert(name.to_string());
+                }
+            }
+            None => {
+                if !valid_name(arg) {
+                    eprint(&format!(
+                        "{}: `{arg}`: not a valid identifier",
+                        if export { "export" } else { "readonly" }
+                    ));
+                    status = 1;
+                    continue;
+                }
+                if export {
+                    shell.exported.insert(arg.clone());
+                } else {
+                    shell.readonly.insert(arg.clone());
+                }
+            }
+        }
+    }
+    Ok(status)
+}
+
+fn builtin_unset(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let mut status = 0;
+    let mut names = args;
+    if names.first().map(|s| s.as_str()) == Some("-f") {
+        eprint("unset: functions are not supported yet (Phase 3 M2)");
+        return Ok(1);
+    }
+    if names.first().map(|s| s.as_str()) == Some("-v") {
+        names = &names[1..];
+    }
+    for name in names {
+        if let Err(e) = shell.unset_var(name) {
+            eprint(&e);
+            status = 1;
+        }
+    }
+    Ok(status)
+}
+
+fn builtin_set(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    if args.is_empty() {
+        let mut names: Vec<&String> = shell.vars.keys().collect();
+        names.sort();
+        for n in names {
+            let v = shell.vars.get(n).unwrap();
+            println!("{n}={}", shell_quote(v));
+        }
+        return Ok(0);
+    }
+    if args[0] == "--" || args[0] == "-" {
+        shell.positional = args[1..].to_vec();
+        return Ok(0);
+    }
+    if args[0].starts_with('-') || args[0].starts_with('+') {
+        eprint(&format!(
+            "set: option {} is not supported yet (Phase 3 M2)",
+            args[0]
+        ));
+        return Ok(1);
+    }
+    shell.positional = args.to_vec();
+    Ok(0)
+}
+
+fn builtin_shift(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let n: usize = match args.first() {
+        None => 1,
+        Some(a) => match a.parse() {
+            Ok(v) => v,
+            Err(_) => {
+                eprint(&format!("shift: {a}: numeric argument required"));
+                return Ok(1);
+            }
+        },
+    };
+    if n > shell.positional.len() {
+        eprint("shift: shift count out of range");
+        return Ok(1);
+    }
+    shell.positional.drain(..n);
+    Ok(0)
+}
+
+fn builtin_umask(args: &[String]) -> io::Result<i32> {
+    match args.first() {
+        None => {
+            // Read the current mask without changing it.
+            let cur = sys::do_umask(0o777);
+            sys::do_umask(cur);
+            println!("{cur:04o}");
+            Ok(0)
+        }
+        Some(a) => match u32::from_str_radix(a.trim(), 8) {
+            Ok(m) if m <= 0o777 => {
+                sys::do_umask(m);
+                Ok(0)
+            }
+            _ => {
+                eprint(&format!("umask: {a}: invalid mask"));
+                Ok(1)
+            }
+        },
+    }
+}
+
+fn builtin_test(args: &[String], bracket: bool) -> io::Result<i32> {
+    let args = if bracket {
+        match args.last() {
+            Some(last) if last == "]" => &args[..args.len() - 1],
+            _ => {
+                eprint("[: missing `]`");
+                return Ok(2);
+            }
+        }
+    } else {
+        args
+    };
+    match eval_test(args) {
+        Ok(true) => Ok(0),
+        Ok(false) => Ok(1),
+        Err(e) => {
+            eprint(&e);
+            Ok(2)
+        }
+    }
+}
+
+fn builtin_type(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    if args.is_empty() {
+        eprint("type: usage: type NAME...");
+        return Ok(2);
+    }
+    let mut status = 0;
+    for name in args {
+        if is_builtin(name) {
+            println!("{name} is a shell builtin");
+        } else if let Some(path) = shell.resolve_command(name) {
+            println!("{name} is {path}");
+        } else {
+            eprint(&format!("type: {name}: not found"));
+            status = 1;
+        }
+    }
+    Ok(status)
+}
+
+fn builtin_env(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    if !args.is_empty() {
+        // With arguments this is the external `env` (handled by exec.rs
+        // falling through); reaching here means no external env exists.
+        eprint("env: arguments are not supported by the builtin (no /usr/bin/env found)");
+        return Ok(127);
+    }
+    for kv in shell.child_env() {
+        println!("{kv}");
+    }
+    Ok(0)
+}
+
+fn builtin_read(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let mut raw = false;
+    let mut prompt: Option<String> = None;
+    let mut names: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-r" => raw = true,
+            "-p" => {
+                i += 1;
+                prompt = args.get(i).cloned();
+            }
+            a if a.starts_with('-') && a.len() > 1 => {
+                eprint(&format!("read: unsupported option: {a}"));
+                return Ok(2);
+            }
+            _ => names.push(args[i].clone()),
+        }
+        i += 1;
+    }
+    if names.is_empty() {
+        names.push("REPLY".to_string());
+    }
+    if let Some(p) = prompt {
+        let _ = io::stderr().write_all(p.as_bytes());
+        let _ = io::stderr().flush();
+    }
+    let stdin = io::stdin();
+    let mut line = String::new();
+    let n = stdin.lock().read_line(&mut line)?;
+    if n == 0 {
+        return Ok(1); // EOF
+    }
+    let line = line.strip_suffix('\n').unwrap_or(&line);
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let line = if raw {
+        line.to_string()
+    } else {
+        // Without -r, backslash escapes the next character.
+        let mut out = String::new();
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                if let Some(n) = chars.next() {
+                    out.push(n);
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    };
+    // Split on IFS; the last variable gets the remainder.
+    let ifs = shell.ifs();
+    let mut fields: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for ch in line.chars() {
+        if ifs.contains(ch) {
+            if !cur.is_empty() {
+                fields.push(std::mem::take(&mut cur));
+            }
+        } else {
+            cur.push(ch);
+        }
+    }
+    if !cur.is_empty() {
+        fields.push(cur);
+    }
+    for (idx, name) in names.iter().enumerate() {
+        let value = if idx + 1 == names.len() {
+            fields[idx..].join(" ")
+        } else {
+            fields.get(idx).cloned().unwrap_or_default()
+        };
+        if let Err(e) = shell.set_var(name, &value, false) {
+            eprint(&e);
+            return Ok(1);
+        }
+    }
+    Ok(0)
+}
+
+fn builtin_source(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let Some(file) = args.first() else {
+        eprint("source: filename argument required");
+        return Ok(2);
+    };
+    let content = match std::fs::read_to_string(file) {
+        Ok(c) => c,
+        Err(e) => {
+            eprint(&format!("source: {file}: {e}"));
+            return Ok(1);
+        }
+    };
+    let saved_positional = std::mem::replace(&mut shell.positional, args[1..].to_vec());
+    let saved_argv0 = std::mem::replace(&mut shell.argv0, file.clone());
+    let status = shell.run_text(&content);
+    shell.positional = saved_positional;
+    shell.argv0 = saved_argv0;
+    status
+}
+
+fn builtin_exec(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    if args.is_empty() {
+        // Bare `exec` with only redirects: redirects were applied
+        // permanently by the caller. Nothing else to do.
+        return Ok(0);
+    }
+    let name = &args[0];
+    match shell.resolve_command(name) {
+        Some(path) => {
+            // Replace the shell. This never returns on success.
+            let env = shell.child_env();
+            match sys::do_execve(&path, args, &env) {
+                Ok(()) => unreachable!(),
+                Err(e) => {
+                    eprint(&format!("exec: {name}: {e}"));
+                    Ok(127)
+                }
+            }
+        }
+        None => {
+            eprint(&format!("exec: {name}: command not found"));
+            Ok(127)
+        }
+    }
+}
+
+fn builtin_jobs(shell: &mut Shell) -> io::Result<i32> {
+    for note in shell.reap_jobs() {
+        println!("{note}");
+    }
+    let total = shell.jobs.len();
+    for (idx, job) in shell.jobs.iter().enumerate() {
+        let marker = if idx + 1 == total {
+            "+"
+        } else if idx + 2 == total {
+            "-"
+        } else {
+            " "
+        };
+        let state = match job.state {
+            JobState::Running => "Running".to_string(),
+            JobState::Stopped => "Stopped".to_string(),
+            JobState::Done(s) => format!("Done({s})"),
+        };
+        println!("[{}]{}  {:<8} {}", job.id, marker, state, job.cmd);
+    }
+    Ok(0)
+}
+
+fn builtin_fg(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let id = match args.first() {
+        Some(spec) => match shell.find_job(spec) {
+            Some(id) => id,
+            None => {
+                eprint(&format!("fg: {spec}: no such job"));
+                return Ok(1);
+            }
+        },
+        None => match shell.current_job_id() {
+            Some(id) => id,
+            None => {
+                eprint("fg: no current job");
+                return Ok(1);
+            }
+        },
+    };
+    let (pgid, pids, cmd) = match shell.job_by_id(id) {
+        Some(job) => (job.pgid, job.pids.clone(), job.cmd.clone()),
+        None => {
+            eprint("fg: no such job");
+            return Ok(1);
+        }
+    };
+    if matches!(shell.job_by_id(id).unwrap().state, JobState::Done(_)) {
+        eprint(&format!("fg: %{id}: no such job"));
+        return Ok(1);
+    }
+    // Bring the job to the foreground and continue it.
+    let _ = sys::do_kill(-pgid, sys::SIGCONT);
+    if shell.interactive {
+        let _ = sys::do_tcsetpgrp(0, pgid);
+    }
+    if let Some(job) = shell.job_by_id_mut(id) {
+        job.state = JobState::Running;
+    }
+    let mut status = 0;
+    let mut stopped = false;
+    for pid in &pids {
+        match sys::wait_for_trace(*pid) {
+            Ok(Some(w)) => {
+                status = sys::wait_status(w);
+                if matches!(w, sys::WaitResult::Stopped(_)) {
+                    stopped = true;
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                eprint(&format!("fg: wait: {e}"));
+            }
+        }
+    }
+    if shell.interactive {
+        let _ = sys::do_tcsetpgrp(0, shell.saved_pgrp);
+    }
+    if stopped {
+        if let Some(job) = shell.job_by_id_mut(id) {
+            job.state = JobState::Stopped;
+        }
+        println!("[{id}]+  Stopped                 {cmd}");
+        return Ok(status);
+    }
+    shell.jobs.retain(|j| j.id != id);
+    Ok(status)
+}
+
+fn builtin_bg(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let id = match args.first() {
+        Some(spec) => match shell.find_job(spec) {
+            Some(id) => id,
+            None => {
+                eprint(&format!("bg: {spec}: no such job"));
+                return Ok(1);
+            }
+        },
+        None => match shell.current_job_id() {
+            Some(id) => id,
+            None => {
+                eprint("bg: no current job");
+                return Ok(1);
+            }
+        },
+    };
+    let (pgid, cmd) = match shell.job_by_id(id) {
+        Some(job) => (job.pgid, job.cmd.clone()),
+        None => {
+            eprint("bg: no such job");
+            return Ok(1);
+        }
+    };
+    let _ = sys::do_kill(-pgid, sys::SIGCONT);
+    if let Some(job) = shell.job_by_id_mut(id) {
+        job.state = JobState::Running;
+        job.background = true;
+    }
+    println!("[{id}]+ {cmd} &");
+    Ok(0)
+}
+
+fn builtin_wait(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    let mut pids: Vec<i32> = Vec::new();
+    if args.is_empty() {
+        for job in &shell.jobs {
+            pids.extend(job.pids.iter().copied());
+        }
+    } else {
+        for arg in args {
+            if let Some(spec) = arg.strip_prefix('%') {
+                let spec = format!("%{spec}");
+                match shell.find_job(&spec) {
+                    Some(id) => {
+                        if let Some(job) = shell.job_by_id(id) {
+                            pids.extend(job.pids.iter().copied());
+                        }
+                    }
+                    None => {
+                        eprint(&format!("wait: {arg}: no such job"));
+                        return Ok(1);
+                    }
+                }
+            } else if let Ok(pid) = arg.parse::<i32>() {
+                pids.push(pid);
+            } else {
+                eprint(&format!("wait: {arg}: not a pid or job spec"));
+                return Ok(1);
+            }
+        }
+    }
+    let mut status = 0;
+    for pid in pids {
+        match sys::wait_for(pid) {
+            Ok(Some(w)) => status = sys::wait_status(w),
+            Ok(None) => {}
+            Err(e) => {
+                eprint(&format!("wait: {e}"));
+            }
+        }
+    }
+    Ok(status)
+}
+
+fn builtin_kill(shell: &mut Shell, args: &[String]) -> io::Result<i32> {
+    if args.is_empty() {
+        eprint("kill: usage: kill [-s SIGNAL | -SIGNAL] PID|%JOB...");
+        return Ok(2);
+    }
+    if args[0] == "-l" {
+        let mut names: Vec<&str> = crate::jobs::SIGNAL_NAMES.iter().map(|(n, _)| *n).collect();
+        names.sort();
+        for (i, n) in names.iter().enumerate() {
+            if i % 8 == 0 && i > 0 {
+                println!();
+            }
+            print!("{n} ");
+        }
+        println!();
+        return Ok(0);
+    }
+    let mut sig = sys::SIGTERM;
+    let mut i = 0;
+    if args[0] == "-s" {
+        let name = args.get(1).cloned().unwrap_or_default();
+        match crate::jobs::signal_number(&name) {
+            Some(n) => sig = n,
+            None => {
+                eprint(&format!("kill: {name}: invalid signal specification"));
+                return Ok(1);
+            }
+        }
+        i = 2;
+    } else if args[0].starts_with('-') && args[0].len() > 1 {
+        let name = &args[0][1..];
+        match crate::jobs::signal_number(name) {
+            Some(n) => sig = n,
+            None => {
+                eprint(&format!("kill: {name}: invalid signal specification"));
+                return Ok(1);
+            }
+        }
+        i = 1;
+    }
+    let mut status = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if let Some(spec) = arg.strip_prefix('%') {
+            let spec = format!("%{spec}");
+            match shell.find_job(&spec) {
+                Some(id) => {
+                    let pgid = shell.job_by_id(id).unwrap().pgid;
+                    if let Err(e) = sys::do_kill(-pgid, sig) {
+                        eprint(&format!("kill: %{id}: {e}"));
+                        status = 1;
+                    }
+                }
+                None => {
+                    eprint(&format!("kill: {arg}: no such job"));
+                    status = 1;
+                }
+            }
+        } else {
+            match arg.parse::<i32>() {
+                Ok(pid) => {
+                    if let Err(e) = sys::do_kill(pid, sig) {
+                        eprint(&format!("kill: {pid}: {e}"));
+                        status = 1;
+                    }
+                }
+                Err(_) => {
+                    eprint(&format!(
+                        "kill: {arg}: arguments must be process or job IDs"
+                    ));
+                    status = 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    Ok(status)
+}

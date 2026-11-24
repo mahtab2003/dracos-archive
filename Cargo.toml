@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dracbuild", "crates/draclog", "crates/dracinit", "crates/dracdev"]
+members = ["crates/dracbuild", "crates/draclog", "crates/dracinit", "crates/dracdev", "crates/dracsh"]
 
 [workspace.package]
 version = "0.1.0"

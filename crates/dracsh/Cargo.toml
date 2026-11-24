@@ -1,0 +1,16 @@
+[package]
+name = "dracsh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS shell — POSIX-style shell in Rust, no external crates"
+
+[dependencies]
+
+[[bin]]
+name = "dracsh"
+path = "src/bin/dracsh.rs"
+
+[lib]
+name = "dracsh"
+path = "src/lib.rs"
