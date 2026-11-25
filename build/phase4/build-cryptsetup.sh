@@ -669,10 +669,13 @@ step_cryptsetup() {
   [ -f "$STAGING/usr/lib64/libcryptsetup.so.12" ] || { echo "libcryptsetup.so.12 not installed in staging"; exit 1; }
   # libcryptsetup (+ header + .pc) is a sysroot dev library for later
   # phases; the tools stay in staging only.
+  # libcryptsetup.so* + header + .pc are sysroot dev files for later
+  # phases. NOTE: the installed public header is libcryptsetup.h (not
+  # cryptsetup.h — the RESUME4 run copied the wrong name).
   cp -a "$STAGING"/usr/lib64/libcryptsetup.* "$SYSROOT/usr/lib64/" \
     || { echo "libcryptsetup copy to sysroot failed"; exit 1; }
-  cp -a "$STAGING/usr/include/cryptsetup.h" "$SYSROOT/usr/include/" \
-    || { echo "cryptsetup.h copy to sysroot failed"; exit 1; }
+  cp -a "$STAGING/usr/include/libcryptsetup.h" "$SYSROOT/usr/include/" \
+    || { echo "libcryptsetup.h copy to sysroot failed"; exit 1; }
   mkdir -p "$SYSROOT/usr/lib64/pkgconfig"
   cp -a "$STAGING/usr/lib64/pkgconfig/libcryptsetup.pc" "$SYSROOT/usr/lib64/pkgconfig/" \
     || { echo "libcryptsetup.pc copy to sysroot failed"; exit 1; }
@@ -717,8 +720,16 @@ step_verify() {
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/veritysetup" --version 2>&1 | head -2
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/integritysetup" --version 2>&1 | head -2
   echo "=== reencrypt subcommand (no standalone binary in 2.8.9) ==="
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/cryptsetup" reencrypt --help 2>&1 | head -3 \
+  # NOTE: do NOT pipe this through `head` — the help is ~200 lines and
+  # head closes the pipe early, so cryptsetup dies on SIGPIPE and the
+  # pipeline fails under pipefail (RESUME4). Redirect to a file and
+  # grep it instead.
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/cryptsetup" reencrypt --help > /tmp/m4-reencrypt-help.txt 2>&1 \
     || { echo "cryptsetup reencrypt subcommand failed"; exit 1; }
+  grep -q "reencrypt <device>" /tmp/m4-reencrypt-help.txt \
+    || { echo "reencrypt action missing from cryptsetup help"; exit 1; }
+  echo "  reencrypt action present: $(grep 'reencrypt <device>' /tmp/m4-reencrypt-help.txt)"
+  rm -f /tmp/m4-reencrypt-help.txt
   echo "=== isLuks negative (garbage file must NOT be LUKS) ==="
   head -c 4096 /dev/urandom > /tmp/m4-notluks
   if "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/cryptsetup" isLuks /tmp/m4-notluks 2>/tmp/m4-notluks.err; then
