@@ -1,0 +1,15 @@
+#!/bin/sh
+# dracOS Phase 4 M3 — C++ linker wrapper: g++-12 targeting the dracOS sysroot
+# glibc 2.44 (~/dracos/sysroot/x86_64). C++ counterpart of
+# build/phase3/x86_64-dracos-gcc (same sysroot + -L flags, same reason:
+# plain `g++-12 --sysroot=...` resolves -lc to the HOST libc first).
+# Needed by xfsprogs: its configure enables -ftrivial-auto-var-init=zero
+# after testing the TARGET C compiler, and its one C++ file
+# (libxfs/ioctl_cxx_dummy.cpp — a compile-only test that the exported
+# xfs headers compile as C++) is built with CXX, so CXX must be a
+# gcc-12 compiler that ALSO sees the sysroot headers (uuid/uuid.h lives
+# in the sysroot, not on the host). Host g++-12 fails on the missing
+# header; this wrapper fixes both the flag and the headers.
+# Override the sysroot with DRACOS_SYSROOT if needed.
+SYSROOT="${DRACOS_SYSROOT:-$HOME/dracos/sysroot/x86_64}"
+exec g++-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib64" -L"$SYSROOT/lib64" "$@"

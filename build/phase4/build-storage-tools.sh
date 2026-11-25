@@ -71,6 +71,7 @@ LOADER=$SYSROOT/lib64/ld-linux-x86-64.so.2
 LIBPATH=$SYSROOT/lib64:$SYSROOT/usr/lib64:$SYSROOT/usr/lib
 STAGING=$PWD/staging/storage
 WRAP="$HOME/dracos/build/phase3/x86_64-dracos-gcc"
+WRAPXX="$HOME/dracos/build/phase3/x86_64-dracos-g++"
 LOG=$PWD/m3-$1.log
 ZLIB_VER=1.4
 ZLIB_SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
@@ -732,21 +733,27 @@ step_xfsprogs() {
   # interactive shell). --disable-nls does NOT remove the msgfmt check:
   # xfsprogs 7.3.0 configure fatals without msgfmt, so gettext is now a
   # required host build dep (installed via apt, 2026-11-25).
-  # FIX 2026-11-25 (RESUME7): configure tests the TARGET C compiler
-  # (the gcc-12 wrapper) for -ftrivial-auto-var-init=zero, accepts it,
-  # and puts it in SANITIZER_CFLAGS (m4/package_sanitizer.m4, unconditional
-  # check, no --disable option) — but libxfs compiles its one C++ file,
-  # ioctl_cxx_dummy.cpp (a compile-only test that the exported xfs
-  # headers compile as C++), with CXX, which defaults to host g++
-  # (Ubuntu 22.04 gcc 11.4), and GCC 11 rejects the flag:
-  # "unrecognized command-line option '-ftrivial-auto-var-init=zero'".
-  # CXX=g++-12 (installed host compiler, same major as the wrapper)
-  # accepts the flag; the dummy defines no symbols, so host-compiling
-  # that one object is harmless, and the flag stays on for the C build.
+  # FIX 2026-11-25 (RESUME7+RESUME8): configure tests the TARGET C
+  # compiler (the gcc-12 wrapper) for -ftrivial-auto-var-init=zero,
+  # accepts it, and puts it in SANITIZER_CFLAGS (m4/package_sanitizer.m4,
+  # unconditional check, no --disable option) — but libxfs compiles its
+  # one C++ file, ioctl_cxx_dummy.cpp (a compile-only test that the
+  # exported xfs headers compile as C++), with CXX, which defaults to
+  # host g++ (Ubuntu 22.04 gcc 11.4), and GCC 11 rejects the flag:
+  # "unrecognized command-line option '-ftrivial-auto-var-init=zero'"
+  # (RESUME7). Pointing CXX at host g++-12 fixed the flag but exposed
+  # the second half: the dummy includes <uuid/uuid.h>, which lives in
+  # the sysroot (util-linux installed it there), not on the host
+  # (RESUME8: "fatal error: uuid/uuid.h: No such file or directory").
+  # So CXX is the C++ counterpart wrapper (build/phase3/
+  # x86_64-dracos-g++: g++-12 --sysroot + -L, same pattern as CC) —
+  # gcc-12 accepts the flag AND sees the sysroot headers. The dummy
+  # defines no symbols, so it adds no link-time dependency.
+  [ -x "$WRAPXX" ] || { echo "C++ wrapper missing: $WRAPXX"; exit 1; }
   ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
     --prefix=/usr --libdir=/usr/lib64 \
     --disable-nls --enable-readline=no \
-    CC="$WRAP" CXX="g++-12" || { echo "xfsprogs configure failed"; exit 1; }
+    CC="$WRAP" CXX="$WRAPXX" || { echo "xfsprogs configure failed"; exit 1; }
   make -j2 || { echo "xfsprogs make failed"; exit 1; }
   mkdir -p "$STAGING"
   make install DESTDIR="$STAGING" || { echo "xfsprogs install failed"; exit 1; }
