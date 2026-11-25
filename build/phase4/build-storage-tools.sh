@@ -16,6 +16,14 @@
 #                       zlib.net and checked in step_zlib)
 #   zstd       1.5.7   (build dep for btrfs-progs; latest stable release
 #                       per GitHub API, sampled Nov 2026)
+#   libinih    r62     (2024-07-13; single-file INI parser — xfsprogs
+#                       7.3.0 configure FATALS without ini.h + -linih,
+#                       and there is no --disable-libinih option.
+#                       Second mirror: git tag r62, commit
+#                       26254ee9de7681f8825433415443e7116ff24b98 —
+#                       codeload tarball and the git tree were diffed
+#                       byte-identical 2026-11-25. No Debian/Ubuntu orig
+#                       tarball exists for inih.)
 #
 # Build model follows Phase 3 M4c (build-bash.sh): cross-configure
 # (--host != --build) so configure never tries to RUN a sysroot-linked
@@ -37,11 +45,12 @@
 # then util-linux (libuuid/libblkid for e2fsprogs/btrfs-progs/xfsprogs),
 # then e2fsprogs (with --disable-libuuid --disable-libblkid so it uses
 # the sysroot copies — the two must never both install libuuid.so),
-# then btrfs-progs, dosfstools, xfsprogs.
+# then btrfs-progs, dosfstools, libinih (xfsprogs needs ini.h + -linih),
+# xfsprogs.
 #
 # Usage (runs on the VPS in ~/dracos/build/phase4):
 #   build-storage-tools.sh fetch      fetch+verify all tarballs only
-#   build-storage-tools.sh zlib|zstd|utillinux|e2fsprogs|btrfsprogs|dosfstools|xfsprogs
+#   build-storage-tools.sh zlib|zstd|utillinux|e2fsprogs|btrfsprogs|dosfstools|libinih|xfsprogs
 #   build-storage-tools.sh verify     linkage + version checks on staging
 #   build-storage-tools.sh all        fetch + all builds + verify
 set -uo pipefail
@@ -62,6 +71,8 @@ BTRFS_VER=7.3
 BTRFS_SHA256=d37b63403d25fe025704c758e6a3da0979ae50c30c5f02aa78e4410e7b346e3a
 DOSFS_VER=4.2
 XFSPROGS_VER=7.3.0
+INIH_VER=r62
+INIH_SHA256=9c15fa751bb8093d042dae1b9f125eb45198c32c6704cd5481ccde460d4f8151
 export PATH="$HOME/.cargo/bin:$PATH"
 export PKG_CONFIG_PATH="$SYSROOT/usr/lib64/pkgconfig:$SYSROOT/usr/lib/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
@@ -360,6 +371,18 @@ step_e2fsprogs() {
   cp -a "$STAGING/usr/include/ext2fs" "$STAGING/usr/include/e2p" \
         "$STAGING/usr/include/et" "$SYSROOT/usr/include/" \
     || { echo "e2fsprogs header copy to sysroot failed"; exit 1; }
+  # FIX 2026-11-25 (RESUME4): btrfs-progs configure needs ext2fs via
+  # pkg-config, and PKG_CONFIG_PATH covers only the sysroot — the .pc
+  # files were left in staging, so btrfs-progs died with "No package
+  # 'ext2fs' found". Copy them to the sysroot too.
+  mkdir -p "$SYSROOT/usr/lib64/pkgconfig"
+  cp -a "$STAGING"/usr/lib64/pkgconfig/ext2fs.pc \
+        "$STAGING"/usr/lib64/pkgconfig/e2p.pc \
+        "$STAGING"/usr/lib64/pkgconfig/com_err.pc \
+        "$STAGING"/usr/lib64/pkgconfig/ss.pc \
+        "$SYSROOT/usr/lib64/pkgconfig/" \
+    || { echo "e2fsprogs .pc copy to sysroot failed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/ext2fs.pc" ] || { echo "ext2fs.pc not in sysroot"; exit 1; }
   cd ../..
   rm -rf "src/e2fsprogs-${E2FSPROGS_VER}"
   echo "E2FSPROGS DONE: tools staged; libext2fs/libe2p/libcom_err/libss in sysroot"
@@ -371,6 +394,10 @@ step_btrfsprogs() {
   [ -f "$SYSROOT/usr/lib64/libz.so.1" ] || { echo "libz missing in sysroot — run 'zlib' first"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/libzstd.so.1" ] || { echo "libzstd missing in sysroot — run 'zstd' first"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/libblkid.so.1" ] || { echo "libblkid missing in sysroot — run 'utillinux' first"; exit 1; }
+  # FIX 2026-11-25 (RESUME4): btrfs-progs configure resolves ext2fs
+  # through pkg-config; fail early with the real cause if the .pc is
+  # missing instead of dying inside configure.
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/ext2fs.pc" ] || { echo "ext2fs.pc missing in sysroot — run 'e2fsprogs' first"; exit 1; }
   [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
   fetch_two_mirrors "btrfs-progs-$BTRFS_VER" "btrfs-progs-v${BTRFS_VER}.tar.xz" \
     "https://mirrors.edge.kernel.org/pub/linux/kernel/people/kdave/btrfs-progs/btrfs-progs-v${BTRFS_VER}.tar.xz" \
@@ -440,11 +467,85 @@ step_dosfstools() {
   echo "DOSFSTOOLS DONE: mkfs.fat/fsck.fat/fatlabel staged"
 }
 
+step_libinih() {
+  # libinih r62 — xfsprogs 7.3.0 configure FATALS without ini.h + -linih
+  # and has no --disable-libinih option (verified 2026-11-25:
+  # ./configure --help lists no inih switch). The host's libinih-dev
+  # cannot help: the wrapper compiles with --sysroot, so host
+  # /usr/include is invisible — inih must live in the sysroot.
+  # inih is a single-file library (ini.c + ini.h, MIT); build it
+  # directly, no autotools. Static archive only: xfsprogs' configure
+  # check is a plain -linih link test, and a static lib means the
+  # staged xfs tools carry no extra runtime dependency.
+  need curl; need sha256sum; need git; need ar
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  mkdir -p sources src
+  cd sources
+  if [ ! -f "inih-${INIH_VER}.tar.gz" ]; then
+    curl -fL -o "inih-${INIH_VER}.tar.gz" \
+      "https://github.com/benhoyt/inih/archive/refs/tags/${INIH_VER}.tar.gz" \
+      || { echo "inih download failed"; exit 1; }
+  fi
+  local ih; ih=$(sha256sum "inih-${INIH_VER}.tar.gz" | awk '{print $1}')
+  [ "$ih" = "$INIH_SHA256" ] || { echo "inih SHA256 MISMATCH vs pin: $ih"; exit 1; }
+  echo "inih SHA256 OK (pinned): $ih"
+  cd ..
+  # Second retrieval path: git tag r62 must produce a byte-identical
+  # tree (same rule as the other packages' two mirrors; no Debian/
+  # Ubuntu orig tarball exists for inih).
+  rm -rf src/inih-git-check
+  git clone -q --depth 1 --branch "$INIH_VER" https://github.com/benhoyt/inih.git src/inih-git-check \
+    || { echo "inih git clone failed"; exit 1; }
+  cd src
+  rm -rf "inih-${INIH_VER}"
+  tar xzf "../sources/inih-${INIH_VER}.tar.gz" || { echo "extract failed"; exit 1; }
+  diff -r "inih-${INIH_VER}" inih-git-check --exclude=.git \
+    || { echo "inih tarball/git tree MISMATCH"; exit 1; }
+  echo "inih tarball == git tag $INIH_VER tree"
+  rm -rf inih-git-check
+  cd "inih-${INIH_VER}"
+  "$WRAP" -O2 -c ini.c -o ini.o || { echo "inih compile failed"; exit 1; }
+  ar rcs libinih.a ini.o || { echo "inih archive failed"; exit 1; }
+  cp -a ini.h "$SYSROOT/usr/include/ini.h" || { echo "ini.h install failed"; exit 1; }
+  cp -a libinih.a "$SYSROOT/usr/lib64/libinih.a" || { echo "libinih.a install failed"; exit 1; }
+  # Functional check: the exact thing xfsprogs configure tests —
+  # compile + link a program that calls ini_parse, then RUN it under
+  # the sysroot loader (it must print the parsed value, not just link).
+  cat > /tmp/m3-inih-test.c <<'EOF'
+#include <stdio.h>
+#include "ini.h"
+static int h(void* u, const char* s, const char* n, const char* v) {
+  if (s[0]=='s' && n[0]=='k') { *(int*)u = 42; }
+  return 1;
+}
+int main(void) {
+  int v = 0;
+  if (ini_parse("/tmp/m3-inih-test.ini", h, &v) != 0) return 2;
+  printf("inih test: %d\n", v);
+  return v == 42 ? 0 : 3;
+}
+EOF
+  printf '[sect]\nkey = x\n' > /tmp/m3-inih-test.ini
+  "$WRAP" -O2 /tmp/m3-inih-test.c -linih -o /tmp/m3-inih-test \
+    || { echo "inih link test failed"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" /tmp/m3-inih-test \
+    || { echo "inih run test failed"; exit 1; }
+  rm -f /tmp/m3-inih-test.c /tmp/m3-inih-test.ini /tmp/m3-inih-test
+  cd ../..
+  rm -rf "src/inih-${INIH_VER}"
+  echo "LIBINIH DONE: ini.h + libinih.a in sysroot (static, no runtime dep)"
+}
+
 step_xfsprogs() {
   need curl; need sha256sum; need make; need gcc-12; need pkg-config
   [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/libuuid.so.1" ] || { echo "libuuid missing in sysroot — run 'utillinux' first"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/libblkid.so.1" ] || { echo "libblkid missing in sysroot — run 'utillinux' first"; exit 1; }
+  # FIX 2026-11-25 (RESUME4): xfsprogs configure FATALS without ini.h
+  # + -linih; fail early with the real cause if libinih is missing.
+  [ -f "$SYSROOT/usr/include/ini.h" ] || { echo "ini.h missing in sysroot — run 'libinih' first"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libinih.a" ] || { echo "libinih.a missing in sysroot — run 'libinih' first"; exit 1; }
   [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
   fetch_two_mirrors "xfsprogs-$XFSPROGS_VER" "xfsprogs-${XFSPROGS_VER}.tar.xz" \
     "https://mirrors.edge.kernel.org/pub/linux/utils/fs/xfs/xfsprogs/xfsprogs-${XFSPROGS_VER}.tar.xz" \
@@ -556,7 +657,21 @@ step_fetch() {
   fetch_two_mirrors "xfsprogs-$XFSPROGS_VER" "xfsprogs-${XFSPROGS_VER}.tar.xz" \
     "https://mirrors.edge.kernel.org/pub/linux/utils/fs/xfs/xfsprogs/xfsprogs-${XFSPROGS_VER}.tar.xz" \
     "https://www.kernel.org/pub/linux/utils/fs/xfs/xfsprogs/xfsprogs-${XFSPROGS_VER}.tar.xz"
-  echo "FETCH DONE: all 7 tarballs verified (both mirrors, byte-identical SHA256)"
+  # inih: no second tarball mirror exists (no Debian/Ubuntu orig) —
+  # download + pin check here; step_libinih cross-checks the tarball
+  # against a git clone of tag r62 before building.
+  mkdir -p sources
+  cd sources
+  if [ ! -f "inih-${INIH_VER}.tar.gz" ]; then
+    curl -fL -o "inih-${INIH_VER}.tar.gz" \
+      "https://github.com/benhoyt/inih/archive/refs/tags/${INIH_VER}.tar.gz" \
+      || { echo "inih download failed"; exit 1; }
+  fi
+  local ih; ih=$(sha256sum "inih-${INIH_VER}.tar.gz" | awk '{print $1}')
+  [ "$ih" = "$INIH_SHA256" ] || { echo "inih SHA256 MISMATCH vs pin: $ih"; exit 1; }
+  echo "inih SHA256 OK (pinned): $ih"
+  cd ..
+  echo "FETCH DONE: all 8 tarballs verified (both mirrors, byte-identical SHA256)"
 }
 
 case "${1:-all}" in
@@ -567,8 +682,9 @@ case "${1:-all}" in
   e2fsprogs)  step_e2fsprogs 2>&1 | tee "$LOG.e2fsprogs" ;;
   btrfsprogs) step_btrfsprogs 2>&1 | tee "$LOG.btrfsprogs" ;;
   dosfstools) step_dosfstools 2>&1 | tee "$LOG.dosfstools" ;;
+  libinih)    step_libinih 2>&1 | tee "$LOG.libinih" ;;
   xfsprogs)   step_xfsprogs 2>&1 | tee "$LOG.xfsprogs" ;;
   verify)     step_verify 2>&1 | tee "$LOG.verify" ;;
-  all)        { step_fetch; step_zlib; step_zstd; step_utillinux; step_e2fsprogs; step_btrfsprogs; step_dosfstools; step_xfsprogs; step_verify; } 2>&1 | tee "$LOG.all" ;;
-  *) echo "usage: $0 {fetch|zlib|zstd|utillinux|e2fsprogs|btrfsprogs|dosfstools|xfsprogs|verify|all}"; exit 1 ;;
+  all)        { step_fetch; step_zlib; step_zstd; step_utillinux; step_e2fsprogs; step_btrfsprogs; step_dosfstools; step_libinih; step_xfsprogs; step_verify; } 2>&1 | tee "$LOG.all" ;;
+  *) echo "usage: $0 {fetch|zlib|zstd|utillinux|e2fsprogs|btrfsprogs|dosfstools|libinih|xfsprogs|verify|all}"; exit 1 ;;
 esac
