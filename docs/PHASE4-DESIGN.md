@@ -62,8 +62,11 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
   established — not needed for M2, which is pure file parsing).
   MBR + GPT parsing (protective MBR, header + entries,
   CRC32 — own implementation, verified against an independently
-  Python-built image; `sgdisk -p`/`fdisk -l` cross-check still pending —
-  neither tool is installed locally, run on the VPS next), block-device
+  Python-built image; `sgdisk -p`/`fdisk -l` cross-check script
+  `build/phase4/verify-dracdisk-vps.sh` written 2026-11-25 and
+  dry-run validated locally (Python-built images parse with the exact
+  expected values) — runs on the VPS once the kernel rebuild finishes,
+  since both tools are installed there), block-device
   listing from `/sys/block` (size, rotational,
   partitions), `/proc/mounts` + `/proc/filesystems` parsing,
   `dracdisk list` / `dracdisk info <dev>` / `dracdisk partitions <dev>`
