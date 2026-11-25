@@ -104,8 +104,17 @@ const BTRFS_IOC_SNAP_DESTROY_V2: c_ulong = 1342215231;
 const BTRFS_IOC_DEFAULT_SUBVOL: c_ulong = 1074304019;
 /// `BTRFS_IOC_GET_SUBVOL_INFO` — `_IOR(0x94, 60, get_subvol_info_args)`.
 const BTRFS_IOC_GET_SUBVOL_INFO: c_ulong = 2180551740;
-/// `BTRFS_SUBVOL_RDONLY` — snapshot created read-only.
+/// `BTRFS_SUBVOL_RDONLY` — snapshot created read-only. This is the
+/// bit for the *vol_args* flags (`SNAP_CREATE_V2`, `SUBVOL_SETFLAGS`).
 const BTRFS_SUBVOL_RDONLY: u64 = 2;
+/// `BTRFS_ROOT_SUBVOL_RDONLY` — read-only bit in a *root item's*
+/// flags, which is what `GET_SUBVOL_INFO` returns in its `flags`
+/// field (`include/uapi/linux/btrfs_tree.h`). It is bit 0, NOT bit 1:
+/// using `BTRFS_SUBVOL_RDONLY` here reports every read-only snapshot
+/// as writable (found 2026-11-25: the first QEMU run printed
+/// `read-only: false` for a `--readonly` snapshot — the create had
+/// worked, only the report bit was wrong).
+const BTRFS_ROOT_SUBVOL_RDONLY: u64 = 1;
 /// `BTRFS_FIRST_FREE_OBJECTID` — inode number of a subvolume root.
 const BTRFS_FIRST_FREE_OBJECTID: u64 = 256;
 /// `BTRFS_FS_TREE_OBJECTID` — the top-level subvolume id (never
@@ -314,7 +323,9 @@ pub fn get_subvol_info(path: &Path) -> Result<SubvolInfo, String> {
         name: cstr(&args.name),
         parent_id: args.parent_id,
         generation: args.generation,
-        readonly: args.flags & BTRFS_SUBVOL_RDONLY != 0,
+        // NOTE: GET_SUBVOL_INFO reports the root-item flags, where
+        // read-only is BTRFS_ROOT_SUBVOL_RDONLY (bit 0) — see above.
+        readonly: args.flags & BTRFS_ROOT_SUBVOL_RDONLY != 0,
         is_snapshot: args.parent_uuid.iter().any(|&b| b != 0),
         uuid: args.uuid,
         parent_uuid: args.parent_uuid,

@@ -206,6 +206,11 @@ def scenario_snapshot(guest, chk):
     run_rc(guest, chk,
            "dracdisk snapshot create /mnt/data/root /mnt/data/snap-ro --readonly",
            "dracdisk snapshot create snap-ro (read-only)")
+    # Behavioural proof the snapshot is read-only, independent of the
+    # flags bit dracdisk reports: a write into it must fail (EROFS).
+    run_rc_fail(guest, chk,
+                "echo probe > /mnt/data/snap-ro/probe.txt",
+                "guard: write into a read-only snapshot fails")
     # --- list (ours) + list (upstream) cross-check ---
     run_rc(guest, chk, "dracdisk snapshot list /mnt/data",
            "dracdisk snapshot list runs")
