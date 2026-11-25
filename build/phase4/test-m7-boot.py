@@ -18,7 +18,7 @@ gate scenarios the per-milestone drivers did not cover:
   breakit        single boot: corrupt GPT header (bad CRC, bad magic,
                  bad MBR signature), truncated LUKS header (zeroed
                  JSON area, zeroed binary header), mkfs on a too-small
-                 loop device (64 KiB — mke2fs refuses it), write to a
+                 loop device (32 KiB — mke2fs refuses it), write to a
                  full filesystem, bad fstab entry, snapshot guards
                  (delete of a mounted subvolume, create into a
                  read-only subvolume), corrupted external quota files
@@ -29,15 +29,20 @@ gate scenarios the per-milestone drivers did not cover:
                  no panic, no hang) and the system must recover to a
                  working state.
   powercut       two boots: boot1 starts a slow mkfs.ext4 (32 GiB
-                 drive, lazy init off) in the background on a
+                 drive, lazy init off, -i 1024 so the format takes
+                 tens of seconds) in the background on a
                  freshly zeroed drive and the driver hard-kills QEMU
-                 1 s later (SIGKILL = power cut) — the format takes
-                 ~8 s and writes the superblock last, so the cut
-                 lands mid-format; boot2 must find no valid ext4
-                 signature, then re-format + mount + sentinel + fsck
-                 clean. (The run-2 probe-loop design could not hit
-                 the window: the 8 GiB format finished in ~2-3 s,
-                 before the first probe completed.)
+                 1 s later (SIGKILL = power cut) — the format writes
+                 the superblock last, so the cut lands mid-format;
+                 boot2 must find no valid ext4 signature, then
+                 re-format + mount + sentinel + fsck clean. (The run-2
+                 probe-loop design could not hit the window: the 8 GiB
+                 format finished in ~2-3 s, before the first probe
+                 completed; run 3 proved the 32 GiB default-ratio
+                 format also finishes in ~2-4 s, and a resend had
+                 started two concurrent mke2fs jobs — hence -i 1024
+                 plus a start sentinel, and no liveness probe, whose
+                 own 1-3 s cost consumed the cut window.)
 
 Usage:
   test-m7-boot.py [--initrd PATH] [--scenario NAME] [--logdir DIR]
@@ -307,13 +312,15 @@ def scenario_resize_boot1(guest, chk):
            "boot1: wipe stale signatures on both drives")
     run_rc(guest, chk, "mkfs.btrfs -f /dev/vda",
            "boot1: mkfs.btrfs on vda (128 MiB)", timeout=120)
-    run_rc(guest, chk, "mkdir -p /mnt/b && mount -t btrfs /dev/vda /mnt/b",
+    run_rc(guest, chk,
+           "umount /mnt/b 2>/dev/null; mkdir -p /mnt/b && mount -t btrfs /dev/vda /mnt/b",
            "boot1: mount btrfs on /mnt/b")
     run_rc(guest, chk, "echo BTRFS-SENTINEL-77 > /mnt/b/sentinel.txt",
            "boot1: btrfs sentinel written")
     run_rc(guest, chk, "mkfs.xfs -f /dev/vdb",
            "boot1: mkfs.xfs on vdb (320 MiB)", timeout=120)
-    run_rc(guest, chk, "mkdir -p /mnt/x && mount -t xfs /dev/vdb /mnt/x",
+    run_rc(guest, chk,
+           "umount /mnt/x 2>/dev/null; mkdir -p /mnt/x && mount -t xfs /dev/vdb /mnt/x",
            "boot1: mount xfs on /mnt/x")
     run_rc(guest, chk, "echo XFS-SENTINEL-88 > /mnt/x/sentinel.txt",
            "boot1: xfs sentinel written")
@@ -326,9 +333,11 @@ def scenario_resize_boot2(guest, chk):
     if not boot_and_login_root(guest, chk):
         return
     # Online grow: both filesystems stay mounted while they grow.
-    run_rc(guest, chk, "mkdir -p /mnt/b /mnt/x && mount -t btrfs /dev/vda /mnt/b",
+    run_rc(guest, chk,
+           "umount /mnt/b 2>/dev/null; umount /mnt/x 2>/dev/null; mkdir -p /mnt/b /mnt/x && mount -t btrfs /dev/vda /mnt/b",
            "boot2: remount btrfs (grown disk)")
-    run_rc(guest, chk, "mount -t xfs /dev/vdb /mnt/x",
+    run_rc(guest, chk,
+           "umount /mnt/x 2>/dev/null; mount -t xfs /dev/vdb /mnt/x",
            "boot2: remount xfs (grown disk)")
     _, mark = run_rc(guest, chk, "dracdisk resize /dev/vda",
                      "boot2: dracdisk resize grows btrfs ONLINE (mounted)",
@@ -443,43 +452,45 @@ def scenario_breakit(guest, chk):
     # (verified on the host with the staged mke2fs at 64/32/16/8/4 KiB).
     run_rc(guest, chk, "dd if=/dev/zero of=/tmp/tiny.img bs=1024 count=32",
            "breakit: 32 KiB backing file for the loop device")
-    # losetup -f picks the first FREE loop device, which is not
-    # necessarily loop0: the driver resends a command whose echo it
-    # missed (dracsh input-window race), so run 2 attached loop0 on
-    # the first send and loop1 on the resend, then mkfs'd the wrong
-    # device. Capture the device the shell actually reports
-    # (LOOPDEV=, last occurrence wins) instead of assuming loop0.
-    mark = send_marked(guest,
-                       "DEV=$(losetup -f --show /tmp/tiny.img || "
-                       "(mknod /dev/loop0 b 7 0; losetup /dev/loop0 /tmp/tiny.img; "
-                       "echo /dev/loop0)); echo LOOPDEV=$DEV\n")
-    loopdev = None
-    if wait_prompt(guest, timeout=60):
-        tail = guest.buf[mark:].decode(errors="replace")
-        found = re.findall(r"LOOPDEV=(/dev/loop\d+)", tail)
-        loopdev = found[-1] if found else None
-    chk.record("breakit: loop device attached (losetup or mknod fallback)",
-               loopdev is not None)
-    if loopdev is None:
-        chk.record("breakit: mkfs.ext4 on a 32 KiB device fails cleanly",
-                   False)
-        chk.record("breakit: tiny-mkfs failure is a size error, not a crash",
-                   False)
-    else:
-        _, mark = run_rc_fail(guest, chk,
-                              f"dracdisk mkfs ext4 --force {loopdev}",
-                              "breakit: mkfs.ext4 on a 32 KiB device fails cleanly",
-                              timeout=60)
-        chk.record("breakit: tiny-mkfs failure is a size error, not a crash",
-                   expect_fresh(guest, r"Not enough space|too small|smaller|minimum|too little", mark))
-        no_panic(guest, chk, mark, "breakit: tiny-mkfs failure")
-        run_rc(guest, chk, f"losetup -d {loopdev}",
-               "breakit: loop device detached")
+    # Fixed /dev/loop0, idempotent under the driver's resend: the old
+    # `losetup -f --show` + LOOPDEV= parse attached loop0 on the first
+    # send and loop1 on the resend, and the driver's parse then saw
+    # nothing (gate run 3: both LOOPDEV= lines are in the serial log,
+    # the driver still recorded loopdev=None — the resend resets the
+    # buffer mark past the first execution's output). A detach-then-
+    # attach sequence re-runs to the same final state, and `losetup -a`
+    # is a single source of truth instead of a racy echo parse.
+    run_rc(guest, chk,
+           "mknod /dev/loop0 b 7 0 2>/dev/null; "
+           "losetup -d /dev/loop0 2>/dev/null; "
+           "losetup /dev/loop0 /tmp/tiny.img",
+           "breakit: loop device attached (/dev/loop0)", timeout=60)
+    _, mark = run_rc(guest, chk, "losetup -a | grep /tmp/tiny.img",
+                     "breakit: loop device shows the backing file")
+    chk.record("breakit: attached loop is loop0",
+               expect_fresh(guest, r"/dev/loop0:.*\(/tmp/tiny\.img\)", mark))
+    _, mark = run_rc_fail(guest, chk,
+                          "dracdisk mkfs ext4 --force /dev/loop0",
+                          "breakit: mkfs.ext4 on a 32 KiB device fails cleanly",
+                          timeout=60)
+    chk.record("breakit: tiny-mkfs failure is a size error, not a crash",
+               expect_fresh(guest, r"Not enough space|too small|smaller|minimum|too little", mark))
+    no_panic(guest, chk, mark, "breakit: tiny-mkfs failure")
+    run_rc(guest, chk, "losetup -d /dev/loop0 || true",
+           "breakit: loop device detached")
 
     # --- 4. write to a full filesystem ---
     run_rc(guest, chk, "mkfs.ext4 -F /dev/vda",
            "breakit: mkfs.ext4 on vda for the full-fs test", timeout=120)
-    run_rc(guest, chk, "mkdir -p /mnt/f && mount /dev/vda /mnt/f",
+    # `umount ... 2>/dev/null;` guard on every plain mount in this
+    # driver: the driver's resend can re-run a mount on an already-
+    # mounted device, and with quota options mount(8) takes the
+    # remount path and issues a plain mount(2) — which STACKS a
+    # second vfsmount (reproduced: /proc/mounts shows the device
+    # 2-3x, one umount leaves it mounted). The guard makes each
+    # mount idempotent: a re-run unmounts first, then mounts once.
+    run_rc(guest, chk,
+           "umount /mnt/f 2>/dev/null; mkdir -p /mnt/f && mount /dev/vda /mnt/f",
            "breakit: mount the test fs")
     # dd's "No space left on device" goes to stderr, which is the same
     # serial console — it appears in the buffer alongside RC.
@@ -495,7 +506,8 @@ def scenario_breakit(guest, chk):
     run_rc(guest, chk, "umount /mnt/f", "breakit: umount the full fs")
     run_rc(guest, chk, "dracdisk fsck /dev/vda",
            "breakit: fsck on the full-but-clean fs is clean", timeout=120)
-    run_rc(guest, chk, "mount /dev/vda /mnt/f && rm /mnt/f/full",
+    run_rc(guest, chk,
+           "umount /mnt/f 2>/dev/null; mount /dev/vda /mnt/f && rm /mnt/f/full",
            "breakit: remount and remove the filler")
     run_rc(guest, chk, "echo RECOVERED > /mnt/f/ok.txt && cat /mnt/f/ok.txt",
            "breakit: writes work again after freeing space")
@@ -524,7 +536,8 @@ def scenario_breakit(guest, chk):
     # --- 6. snapshot guards (mounted subvolume) ---
     run_rc(guest, chk, "mkfs.btrfs -f /dev/vda",
            "breakit: mkfs.btrfs for the snapshot guards", timeout=120)
-    run_rc(guest, chk, "mkdir -p /mnt/b && mount -t btrfs /dev/vda /mnt/b",
+    run_rc(guest, chk,
+           "umount /mnt/b 2>/dev/null; mkdir -p /mnt/b && mount -t btrfs /dev/vda /mnt/b",
            "breakit: mount btrfs")
     run_rc(guest, chk, "btrfs subvolume create /mnt/b/root",
            "breakit: create subvolume root")
@@ -535,7 +548,8 @@ def scenario_breakit(guest, chk):
                      "breakit: snapshot of a MOUNTED subvolume succeeds (legal)")
     chk.record("breakit: snapshot of the mounted subvolume is listed",
                expect_fresh(guest, r"snap1|created", mark))
-    run_rc(guest, chk, "mkdir -p /mnt/s && mount -o subvol=root /dev/vda /mnt/s",
+    run_rc(guest, chk,
+           "umount /mnt/s 2>/dev/null; mkdir -p /mnt/s && mount -o subvol=root /dev/vda /mnt/s",
            "breakit: mount the root subvolume itself")
     _, mark = run_rc_fail(guest, chk,
                           "dracdisk snapshot delete --force /mnt/s",
@@ -565,7 +579,7 @@ def scenario_breakit(guest, chk):
     run_rc(guest, chk, "mkfs.ext4 -F /dev/vda",
            "breakit: mkfs.ext4 for the quota-corruption test", timeout=120)
     run_rc(guest, chk,
-           "mkdir -p /mnt/q && mount -o usrquota,grpquota /dev/vda /mnt/q",
+           "umount /mnt/q 2>/dev/null; mkdir -p /mnt/q && mount -o usrquota,grpquota /dev/vda /mnt/q",
            "breakit: mount with usrquota,grpquota")
     run_rc(guest, chk, "dracdisk quota on /dev/vda",
            "breakit: quota on (external files)")
@@ -592,8 +606,16 @@ def scenario_breakit(guest, chk):
     # would fail on the second execution with ENOENT after the
     # first one removed the files — that is what failed this check
     # in the first M7 gate run.
+    # The umount guard is load-bearing here: gate run 3 resent this
+    # exact command and the second `mount -o usrquota,grpquota`
+    # stacked a second vfsmount (mount(8) takes the remount path
+    # when the options differ from the recorded mount — the kernel
+    # adds the "quota" flag — and issues a plain mount(2), RC=0).
+    # The single `umount` at the end of §7 then removed only the
+    # top layer, so /dev/vda stayed mounted and every §8 check
+    # failed on a "mounted" device after an RC=0 umount.
     run_rc(guest, chk,
-           "mount -o usrquota,grpquota /dev/vda /mnt/q && rm -f /mnt/q/aquota.user /mnt/q/aquota.group",
+           "umount /mnt/q 2>/dev/null; mount -o usrquota,grpquota /dev/vda /mnt/q && rm -f /mnt/q/aquota.user /mnt/q/aquota.group",
            "breakit: remount and remove the corrupt quota files")
     run_rc(guest, chk, "dracdisk quota on /dev/vda",
            "breakit: quota on again after removing corrupt files")
@@ -613,6 +635,13 @@ def scenario_breakit(guest, chk):
     # (ambiguous — prints nothing, exit 2). dracdisk must refuse
     # too, but it must NAME both signatures instead of reporting
     # "no filesystem signature".
+    # Fail fast if the device is still mounted: every §8 step below
+    # refuses a mounted device, and a stale mount (the run-3
+    # stacked-mount leak) would otherwise surface as four confusing
+    # FAILs instead of one clear one. (grep exits 1 when nothing is
+    # mounted, so `test $? -eq 1` is the pass condition.)
+    run_rc(guest, chk, "grep -q /dev/vda /proc/mounts; test $? -eq 1",
+           "breakit: vda is not mounted before the ambiguity test")
     run_rc(guest, chk, "mkfs.ext4 -F /dev/vda",
            "breakit: mkfs.ext4 for the ambiguity test", timeout=120)
     run_rc(guest, chk, "mkfs.btrfs -f /dev/vda",
@@ -637,41 +666,33 @@ def scenario_powercut_boot1(guest, chk):
     mark = send_marked(guest, "ls -l /dev/vda\n")
     chk.record("/dev/vda node exists",
                expect_fresh(guest, r"brw-rw----.* /dev/vda", mark))
-    # Slow format: 32 GiB drive, lazy inode/journal init OFF, so mkfs
-    # spends ~8 s writing inode tables + journal — the kill below
-    # lands mid-format. The drive was zeroed on the host before this
-    # boot, so there is no stale superblock for boot2 to mistake for
-    # a completed format.
+    # Slow format: 32 GiB drive, lazy inode/journal init OFF, and
+    # `-i 1024` (16x the default inode count → ~8 GiB of inode-table
+    # writes at ~100-200 MB/s, so the format takes tens of seconds).
+    # The drive was zeroed on the host before this boot, so there is
+    # no stale superblock for boot2 to mistake for a completed
+    # format. The sentinel guard stops the driver's resend from
+    # starting a SECOND concurrent mke2fs (gate run 3 started two —
+    # jobs [1] 69 and [2] 71 — and the first finished before the
+    # kill, so the cut never landed mid-format).
     mark = send_marked(guest,
-                       "mkfs.ext4 -F -E lazy_itable_init=0,lazy_journal_init=0 "
-                       "/dev/vda > /tmp/mkfs.log 2>&1 &\n")
+                       "test -f /tmp/mkfs.started || (touch /tmp/mkfs.started; "
+                       "mkfs.ext4 -F -i 1024 -E lazy_itable_init=0,lazy_journal_init=0 "
+                       "/dev/vda > /tmp/mkfs.log 2>&1 &)\n")
     # The prompt must come back while mkfs runs in the background —
     # that proves dracsh backgrounded the job instead of blocking.
     chk.record("powercut: mkfs started in the background (prompt returned)",
                wait_prompt(guest, timeout=10))
-    # Kill 1 s after the prompt returns. The old probe-loop design
-    # could not hit the cut window: the 8 GiB format finished in
-    # ~2-3 s, before the first probe completed (run 2 proved it —
-    # both probes saw SIG-YES/RUN-NO), and each probe iteration could
-    # burn 10 s on an expect timeout. A 32 GiB format takes ~8 s
-    # (inode tables + journal at guest write speed) and mke2fs writes
-    # the superblock last, so a cut at ~1 s is mid-format with a wide
-    # margin; boot2's "no valid ext4 signature" check is the proof
-    # the cut landed before the superblock write — if the format ever
-    # completes inside 1 s, that check fails and tells us to enlarge
-    # the drive, not to re-add polling.
+    # Kill 1 s after the prompt returns. mke2fs writes the superblock
+    # last, so a cut now is mid-format (inode tables) with a wide
+    # margin, and boot2's "no valid ext4 signature" check is the
+    # proof the cut landed before the superblock write. The old
+    # RUN-YES probe is gone: the probe itself (send_marked + ps)
+    # cost 1-3 s — more than the 32 GiB default-ratio format took —
+    # so it consumed the cut window instead of measuring it, and it
+    # could not distinguish a finished format from a never-started
+    # one under a double-start.
     time.sleep(1)
-    # Confirm mkfs is still running at kill time (a plain `ps` check;
-    # the answer is matched on a cleaned output line, never on the
-    # command echo — the echo itself contains the string RUN-YES).
-    mark = send_marked(guest,
-                       "ps | grep -q \"[m]kfs.ext4\" && echo RUN-YES || echo RUN-NO\n")
-    wait_prompt(guest, timeout=10)
-    tail = guest.buf[mark:].decode(errors="replace")
-    tail = tail.replace("\x1b[K", "").replace("\r", "\n")
-    running = any(ln.strip() == "RUN-YES" for ln in tail.split("\n"))
-    chk.record("powercut: mkfs still running 1 s after start (mid-format)",
-               running)
     # Hard kill = power cut. No clean shutdown, no sync.
     print("powercut: killing QEMU mid-format (SIGKILL)", flush=True)
     guest.proc.kill()
@@ -693,7 +714,8 @@ def scenario_powercut_boot2(guest, chk):
                not tail_ok)
     run_rc(guest, chk, "dracdisk mkfs ext4 --force /dev/vda",
            "powercut: re-format after the cut succeeds", timeout=300)
-    run_rc(guest, chk, "mkdir -p /mnt/p && mount /dev/vda /mnt/p",
+    run_rc(guest, chk,
+           "umount /mnt/p 2>/dev/null; mkdir -p /mnt/p && mount /dev/vda /mnt/p",
            "powercut: mount the re-formatted fs")
     run_rc(guest, chk, "echo AFTER-CUT-OK > /mnt/p/sentinel.txt && cat /mnt/p/sentinel.txt",
            "powercut: sentinel written + read back")
