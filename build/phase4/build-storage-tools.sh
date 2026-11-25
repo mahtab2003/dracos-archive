@@ -580,7 +580,14 @@ step_liblzo() {
     --disable-nls CC="$WRAP" || { echo "lzo configure failed"; exit 1; }
   make -j2 || { echo "lzo make failed"; exit 1; }
   make install DESTDIR="$SYSROOT" || { echo "lzo install failed"; exit 1; }
-  [ -f "$SYSROOT/usr/lib64/liblzo2.so.2" ] || { echo "liblzo2.so.2 not installed"; exit 1; }
+  # NOTE 2026-11-25 (RESUME6): lzo's configure.ac carries AC_DISABLE_SHARED
+  # — shared is OFF by default (`--enable-shared` defaults to no), so a
+  # plain build installs liblzo2.a only, never liblzo2.so.2. Static-only
+  # is fine here (same as libinih): btrfs-progs' -llzo2 link test is
+  # satisfied by the .a, and the staged tools carry no extra runtime
+  # dependency. The assert accepts either form.
+  [ -f "$SYSROOT/usr/lib64/liblzo2.so.2" ] || [ -f "$SYSROOT/usr/lib64/liblzo2.a" ] \
+    || { echo "liblzo2 not installed"; exit 1; }
   [ -f "$SYSROOT/usr/include/lzo/lzo1x.h" ] || { echo "lzo1x.h not installed"; exit 1; }
   # Functional check: real compress/decompress round-trip under the
   # sysroot loader (lzo_init + lzo1x_1_compress + lzo1x_decompress).
