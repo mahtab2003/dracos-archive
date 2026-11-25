@@ -54,6 +54,15 @@
 //! refuses a destination that already exists. All four subcommands
 //! fail cleanly with `ENOTTY` mapped to "not a btrfs subvolume" when
 //! the target is not on btrfs.
+//!
+//! Ioctl return convention (found 2026-11-25, first QEMU run): the
+//! kernel returns a *negative* value (`-errno`) on failure and a
+//! non-negative value on success — and `GET_SUBVOL_INFO` can return
+//! **1** on success (its handler returns `btrfs_search_slot`'s
+//! "key not found, positioned" result unchanged after filling the
+//! name). Testing `rc != 0` rejects every non-top-level subvolume
+//! with the baffling error "Success (os error 0)". See
+//! `ioctl_failed` below.
 
 use crate::mounts::read_mounts;
 use std::ffi::CString;
@@ -264,6 +273,22 @@ fn is_btrfs(path: &Path) -> Result<bool, String> {
     Ok(buf.f_type == BTRFS_SUPER_MAGIC)
 }
 
+/// Kernel ioctl return convention: a negative return is `-errno`,
+/// a non-negative return is success — which for `GET_SUBVOL_INFO`
+/// can be **1**, not 0. Its handler (`fs/btrfs/ioctl.c`,
+/// `btrfs_ioctl_get_subvol_info`) searches the root tree for the
+/// subvolume's backref with `btrfs_search_slot`, which returns 1 when
+/// the exact key is not found (the search key has offset 0, but a real
+/// backref's offset is the parent id, so the exact key never matches);
+/// on a successful name fill the handler returns that 1 unchanged,
+/// with errno untouched (0). Testing `rc != 0` therefore rejects every
+/// non-top-level subvolume with the baffling "Success (os error 0)" —
+/// found 2026-11-25 in the first QEMU run. All ioctl checks in this
+/// file use `rc < 0`.
+fn ioctl_failed(rc: c_int) -> bool {
+    rc < 0
+}
+
 /// `GET_SUBVOL_INFO` on `path`. Errors when the path is not a btrfs
 /// subvolume root (or not a directory at all).
 pub fn get_subvol_info(path: &Path) -> Result<SubvolInfo, String> {
@@ -281,7 +306,7 @@ pub fn get_subvol_info(path: &Path) -> Result<SubvolInfo, String> {
     };
     let errno = std::io::Error::last_os_error().raw_os_error();
     close_fd(fd);
-    if rc != 0 {
+    if ioctl_failed(rc) {
         return Err(ioctl_err("GET_SUBVOL_INFO", path, errno.unwrap_or(0)));
     }
     Ok(SubvolInfo {
@@ -389,7 +414,7 @@ pub fn snapshot_create(src: &Path, dest: &Path, readonly: bool) -> Result<Subvol
     let errno = std::io::Error::last_os_error().raw_os_error();
     close_fd(parent_fd);
     close_fd(src_fd);
-    if rc != 0 {
+    if ioctl_failed(rc) {
         return Err(ioctl_err("SNAP_CREATE_V2", dest, errno.unwrap_or(0)));
     }
     // Re-read the new snapshot so the caller gets its real id.
@@ -448,7 +473,7 @@ pub fn snapshot_delete(path: &Path, force: bool) -> Result<(), String> {
     };
     let errno = std::io::Error::last_os_error().raw_os_error();
     close_fd(parent_fd);
-    if rc != 0 {
+    if ioctl_failed(rc) {
         return Err(ioctl_err("SNAP_DESTROY_V2", path, errno.unwrap_or(0)));
     }
     Ok(())
@@ -555,7 +580,7 @@ pub fn snapshot_rollback(
     let rc = unsafe { ffi::ioctl(parent_fd, BTRFS_IOC_DEFAULT_SUBVOL, &id as *const u64) };
     let errno = std::io::Error::last_os_error().raw_os_error();
     close_fd(parent_fd);
-    if rc != 0 {
+    if ioctl_failed(rc) {
         return Err(ioctl_err("DEFAULT_SUBVOL", snap_path, errno.unwrap_or(0)));
     }
     if let Some(dir) = state_file.parent() {
@@ -796,6 +821,18 @@ mod tests {
         assert!(is_mounted_subvol_in(&base, Path::new("/mnt/other"), 257).unwrap());
         assert!(!is_mounted_subvol_in(&base, Path::new("/mnt/nowhere"), 999).unwrap());
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn ioctl_failed_convention() {
+        // Negative = -errno (failure); 0 and positive = success.
+        // GET_SUBVOL_INFO returns 1 on success for non-top-level
+        // subvolumes (see the `ioctl_failed` comment) — it must NOT
+        // be treated as a failure.
+        assert!(ioctl_failed(-1));
+        assert!(ioctl_failed(-2));
+        assert!(!ioctl_failed(0));
+        assert!(!ioctl_failed(1));
     }
 
     #[test]
