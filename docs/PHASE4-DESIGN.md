@@ -1,0 +1,143 @@
+# Phase 4 — Storage Complete — Design
+
+Date: 2026-11-25 · Plan refs: §10 Phase 4, §5 Area F, §4 Storage, §11.
+Phase 3 DONE (dracsh + drac-coreutils replace busybox, bash 5.3, QEMU
+137/137, commit 7aab739). This phase makes storage real: filesystems
+beyond ext4, a disk tool, encryption, snapshots/rollback, quotas, zram.
+
+## Kernel config audit (M1 — this run)
+
+Audited the live 6.18.65-dracos `.config` on the VPS
+(`~/dracos/build/phase1/src/linux-6.18.65/.config`, 1,747 options):
+
+| Option | Before | Needed for |
+|---|---|---|
+| `EXT4_FS` | `=y` | default root fs (already) |
+| `VFAT_FS` | `=y` | EFI/fat32 (already) |
+| `BLK_DEV_DM` | `=y` | device-mapper base (already) |
+| `QUOTA` | `=y` | quotas — ext4 quota objects compile under `CONFIG_QUOTA` (verify in `fs/ext4/Makefile` during M6) |
+| `BLK_DEV_LOOP`, `BLK_DEV_RAM` | `=y` | loop mounts, initrd (already) |
+| `VIRTIO_BLK`, `SCSI`, `ATA`, `SD`, `USB_STORAGE` | `=y` | disks in QEMU + real hardware (already) |
+| `EFI_PARTITION`, `MSDOS_PARTITION` | `=y` | GPT/MBR parsing in-kernel (already) |
+| `BTRFS_FS` | not set | **enable `=y`** — snapshots/rollback (plan §4) |
+| `XFS_FS` | not set | **enable `=y`** — xfs support package |
+| `NTFS3_FS` | not set | **enable `=y`** — ntfs-3g-class read/write (in-kernel driver) |
+| `DM_CRYPT` | not set | **enable `=y`** — LUKS2 (plan §4) |
+| `DM_THIN_POOL` → `DM_THIN_PROVISIONING` | not set | **enable `=y`** — LVM-thin option (Area F). **Correction found during M1:** the Kconfig symbol is `DM_THIN_PROVISIONING` (`drivers/md/Kconfig:322`); `DM_THIN_POOL` does not exist — `scripts/config --enable` on a nonexistent symbol silently succeeds, so every option is verified by grep after `olddefconfig`. |
+| `DM_SNAPSHOT` | not set | **enable `=y`** — LVM snapshots |
+| `ZRAM` | not set | **enable `=y`** — zram swap default on low-RAM/Pi (Area F) |
+| `BLK_DEV_NVME` | not set | **enable `=y`** — real NVMe disks (QEMU tests use virtio-blk; NVMe is for real hardware, untestable here beyond config) |
+| `CRYPTO_XTS` | not set | **enable `=y`** — `aes-xts-plain64` is LUKS2's default cipher; `DM_CRYPT` does **not** select it, so it must be enabled explicitly or `luksFormat`/`luksOpen` fails at runtime |
+| `CRYPTO_CRC32C` | not set | **enable `=y`** — btrfs checksums (also auto-selected by `BTRFS_FS`) |
+
+All new options are `=y` (built-in), not `=m`: dracOS has no module
+autoload yet (dracdev does not load modules; Phase 1 installed only 9
+modules and nothing loads them), so anything the guest needs at boot
+must be built in. Dependencies (`CRYPTO_CRC32C`, `CRC32`, `DM_PERSISTENT_DATA`,
+`ZSMALLOC`, …) are selected by `make olddefconfig` — verified in the M1
+log, not assumed. Two corrections found while verifying: the thin-pool
+symbol is `DM_THIN_PROVISIONING`, not `DM_THIN_POOL`, and `CRYPTO_XTS`
+must be enabled explicitly (`DM_CRYPT` does not select it). There is no
+`LIBCRC32C` symbol in 6.18 — btrfs selects `CRC32` + `CRYPTO_CRC32C`.
+`DEBUG_KERNEL` stays off.
+
+The rebuild is incremental in the existing tree (2.5 GB, most objects
+reused; btrfs/xfs/ntfs3/dm-crypt/zram are the new compiles). It runs in
+screen `dracos-kernel-p4` with Phase 4 log names (`kernel-p4-x86_64.log*`)
+so Phase 1 logs are not overwritten. The previous bzImage is kept as
+`images/x86_64/bzImage-6.18.65-dracos-p3` (14 MB rollback copy) before
+the new one is staged. `.config` is backed up as `.config.p3` first.
+
+## Milestones
+
+- **M1 — kernel storage config + rebuild (this run):** audit above;
+  `build/phase4/config-kernel-storage.sh` (scripts/config tweaks +
+  olddefconfig + verification greps); `build/phase4/build-kernel-storage.sh`
+  (incremental `make -j2 bzImage modules` in screen, Phase 4 logs,
+  bzImage staging + modules_install as in Phase 1). Next runs check the
+  build, then boot-test the new kernel against the M4c image (regression:
+  main 21/21) before any M2 code lands on it.
+- **M2 — `dracdisk` inspection (read-only):** new crate `crates/dracdisk`
+  (lib + `dracdisk` binary, no external crates; FFI in `src/sys.rs` as
+  established). MBR + GPT parsing (protective MBR, header + entries,
+  CRC32 — own implementation, verified against `sgdisk -p`/`fdisk -l`
+  output), block-device listing from `/sys/block` (size, rotational,
+  partitions), `/proc/mounts` + `/proc/filesystems` parsing,
+  `dracdisk list` / `dracdisk info <dev>` / `dracdisk partitions <dev>`.
+  Host unit tests on crafted image files (loop devices only in tests
+  that need a block device; never a host disk — read-only ops, and the
+  test harness asserts the target path is a file under `/tmp`).
+- **M3 — format / mount / fsck / resize:** build e2fsprogs, util-linux
+  (mount helpers), btrfs-progs, dosfstools, xfsprogs from source into the
+  sysroot (pins + SHA256, same pattern as bash/ncurses in M4c); `dracdisk`
+  wraps them (`mkfs`, `mount`, `fsck`, `resize` subcommands) with a
+  guard: refuse to operate on a mounted filesystem or a device that is
+  not a whole disk/partition under `/dev` in the guest. QEMU tests with
+  a second virtio-blk drive: mkfs.ext4 + mount + write + fsck clean,
+  mkfs.btrfs + mount, mkfs.vfat + mount, resize2fs grow on a grown image.
+- **M4 — encryption (LUKS2):** build cryptsetup + deps (libdevmapper,
+  libargon2, json-c, popt, libuuid already in util-linux) from source;
+  `dracdisk luksFormat / luksOpen / luksClose / luksDump` (header parse
+  in Rust for `luksDump`, open/format delegate to cryptsetup — writing
+  our own LUKS2 crypto is out of scope and a security risk). QEMU test:
+  LUKS2 volume on the second drive, open with a test passphrase from a
+  file, mkfs + mount inside, reboot, reopen, data intact; wrong
+  passphrase fails cleanly (break-it).
+- **M5 — snapshots / rollback:** btrfs subvolume snapshots via
+  `dracdisk snapshot create/list/delete/rollback <subvol>` (ioctl
+  `BTRFS_IOC_SNAP_CREATE_V2` via own FFI — no shelling out to `btrfs`
+  for the create path); rollback = set-default-subvolume to the snapshot
+  + reboot (dracinit reads `rootflags=subvol=` from the kernel cmdline;
+  the snapshot name is recorded in `/etc/dracos/snapshot-state`).
+  QEMU test: snapshot → modify root → rollback → verify the old
+  content is back. Boot-counted automatic rollback is Phase 6
+  (sysupgrade), not here — M5 proves the mechanism only.
+- **M6 — quotas + zram:** ext4 quotas via `quotactl(2)` FFI
+  (`Q_QUOTAON/Q_GETQUOTA/Q_SETQUOTA`, `usrquota`/`grpquota` mount
+  options); `dracdisk quota on/off/set/report <fs>`; zram via
+  `/sys/block/zram<N>` attributes + `mkswap`/`swapon` wrappers
+  (`dracdisk zram <size>`), plus a `dracinit` unit `zram.service`
+  (WantedBy=core.target, low-RAM default on). QEMU test: quota enforced
+  (write past the limit fails EDQUOT), zram device appears and swap is
+  active, `free` shows it.
+- **M7 — gate:** QEMU integration suite (M3–M6 scenarios on the new
+  kernel + M4c rootfs with dracdisk), break-it (corrupt GPT header,
+  truncated LUKS header, full disk during mkfs, bad fstab entry,
+  power-cut mid-format, snapshot of a mounted subvolume, quota file
+  corruption), security review, `docs/PHASE4-REPORT.md`, commit.
+
+## Design decisions
+
+- **No own filesystem code.** dracdisk parses tables and drives the
+  kernel/userspace tools; it never implements ext4/btrfs/LUKS crypto
+  itself. Filesystem correctness is the kernel's and the upstream
+  tools' job; our job is a safe, auditable wrapper + a consistent CLI.
+- **Safety guard, everywhere destructive:** every write/format/partition
+  operation requires the target to be an unmounted block device (checked
+  via `/proc/mounts` + a `BLKROGET`-style ioctl read-only check) and
+  refuses paths outside `/dev` in the guest. Tests use image files and
+  loop devices, never host disks.
+- **btrfs is the snapshot vehicle; ext4 stays the default root fs.**
+  The plan (§4) says ext4 default, btrfs option — M5 proves snapshots on
+  a btrfs data volume first; making btrfs a bootable root option is
+  installer work (Phase 9), not this phase.
+- **zram default-on is a service, not a kernel default:** the kernel
+  only provides the device; `dracdisk zram` + the dracinit unit decide
+  policy (size = 50% of RAM on ≤1 GB, per Area F "zram default on
+  low-RAM/Pi").
+- **Disk is the binding constraint** (5.0 GB free at M1 start; kernel
+  tree 2.5 GB kept). New userspace builds (e2fsprogs etc.) clean their
+  intermediates after install, as in Phase 1/3. If free space drops
+  below 2 GB, M3+ defers to a later run and records it — never delete
+  anything outside `~/dracos` build artefacts (owner order).
+
+## Debt carried in (not this phase's to fix)
+
+- Phase 3 debt stands (bash patches, no fork-bomb guard, EPIPE panics,
+  `/dev/pts` not mounted, getty-tty1 coldplug race, dracsh `pipefail`
+  etc. — see `docs/PHASE3-REPORT.md` §12).
+- Kernel modules remain unsigned; `KEXEC=y` remains (Phase 18
+  hardening). New attack surface this phase (LUKS passphrase handling,
+  partition-table parsers, btrfs ioctls) gets fuzz targets in the M7
+  security review — the parsers are ours, so they are fuzzed; the
+  crypto is upstream cryptsetup, so it is version-pinned + CVE-checked.
