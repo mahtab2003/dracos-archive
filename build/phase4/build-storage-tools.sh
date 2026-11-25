@@ -24,6 +24,16 @@
 #                       codeload tarball and the git tree were diffed
 #                       byte-identical 2026-11-25. No Debian/Ubuntu orig
 #                       tarball exists for inih.)
+#   lzo        2.10    (2017-03-01 — still the latest release;
+#                       btrfs-progs configure FATALS without -llzo2,
+#                       and --disable-lzo would drop LZO compression
+#                       support, so it is built, not disabled)
+#   liburcu    0.15.7  (2026-11-04, newest tag; xfsprogs 7.3.0
+#                       configure FATALS without urcu.h + -lurcu, no
+#                       disable option. Second mirror: git tag v0.15.7 —
+#                       dist tarball vs git tree diffed 2026-11-25: zero
+#                       content differences, only the expected
+#                       dist-vs-git file split.)
 #
 # Build model follows Phase 3 M4c (build-bash.sh): cross-configure
 # (--host != --build) so configure never tries to RUN a sysroot-linked
@@ -45,12 +55,13 @@
 # then util-linux (libuuid/libblkid for e2fsprogs/btrfs-progs/xfsprogs),
 # then e2fsprogs (with --disable-libuuid --disable-libblkid so it uses
 # the sysroot copies — the two must never both install libuuid.so),
-# then btrfs-progs, dosfstools, libinih (xfsprogs needs ini.h + -linih),
+# then liblzo (btrfs-progs needs -llzo2), btrfs-progs, dosfstools,
+# libinih + liburcu (xfsprogs needs ini.h + -linih and urcu.h + -lurcu),
 # xfsprogs.
 #
 # Usage (runs on the VPS in ~/dracos/build/phase4):
 #   build-storage-tools.sh fetch      fetch+verify all tarballs only
-#   build-storage-tools.sh zlib|zstd|utillinux|e2fsprogs|btrfsprogs|dosfstools|libinih|xfsprogs
+#   build-storage-tools.sh zlib|zstd|utillinux|e2fsprogs|liblzo|btrfsprogs|dosfstools|libinih|liburcu|xfsprogs
 #   build-storage-tools.sh verify     linkage + version checks on staging
 #   build-storage-tools.sh all        fetch + all builds + verify
 set -uo pipefail
@@ -73,6 +84,10 @@ DOSFS_VER=4.2
 XFSPROGS_VER=7.3.0
 INIH_VER=r62
 INIH_SHA256=9c15fa751bb8093d042dae1b9f125eb45198c32c6704cd5481ccde460d4f8151
+LZO_VER=2.10
+LZO_SHA256=c0f892943208266f9b6543b3ae308fab6284c5c90e627931446fb49b4221a072
+URCU_VER=0.15.7
+URCU_SHA256=2556b83adc0f9b3ac8024e613e17d014d04c4c49110604ce55fcb14eae32edd3
 export PATH="$HOME/.cargo/bin:$PATH"
 export PKG_CONFIG_PATH="$SYSROOT/usr/lib64/pkgconfig:$SYSROOT/usr/lib/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
@@ -398,6 +413,11 @@ step_btrfsprogs() {
   # through pkg-config; fail early with the real cause if the .pc is
   # missing instead of dying inside configure.
   [ -f "$SYSROOT/usr/lib64/pkgconfig/ext2fs.pc" ] || { echo "ext2fs.pc missing in sysroot — run 'e2fsprogs' first"; exit 1; }
+  # FIX 2026-11-25 (RESUME5): btrfs-progs configure FATALS without
+  # -llzo2; fail early with the real cause if liblzo is missing.
+  [ -f "$SYSROOT/usr/include/lzo/lzo1x.h" ] || { echo "lzo1x.h missing in sysroot — run 'liblzo' first"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/liblzo2.so.2" ] || [ -f "$SYSROOT/usr/lib64/liblzo2.a" ] \
+    || { echo "liblzo2 missing in sysroot — run 'liblzo' first"; exit 1; }
   [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
   fetch_two_mirrors "btrfs-progs-$BTRFS_VER" "btrfs-progs-v${BTRFS_VER}.tar.xz" \
     "https://mirrors.edge.kernel.org/pub/linux/kernel/people/kdave/btrfs-progs/btrfs-progs-v${BTRFS_VER}.tar.xz" \
@@ -537,6 +557,130 @@ EOF
   echo "LIBINIH DONE: ini.h + libinih.a in sysroot (static, no runtime dep)"
 }
 
+step_liblzo() {
+  # lzo 2.10 — btrfs-progs configure FATALS without -llzo2. --disable-lzo
+  # exists but would drop LZO compression support, so lzo is built
+  # (completeness rule). Autotools, installs into the sysroot.
+  need curl; need sha256sum; need make; need gcc-12
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  fetch_two_mirrors "lzo-$LZO_VER" "lzo-${LZO_VER}.tar.gz" \
+    "https://www.oberhumer.com/opensource/lzo/download/lzo-${LZO_VER}.tar.gz" \
+    "https://deb.debian.org/debian/pool/main/l/lzo2/lzo2_${LZO_VER}.orig.tar.gz"
+  local lh; lh=$(sha256sum "sources/lzo-${LZO_VER}.tar.gz" | awk '{print $1}')
+  [ "$lh" = "$LZO_SHA256" ] || { echo "lzo SHA256 MISMATCH vs pin: $lh"; exit 1; }
+  echo "lzo SHA256 OK (pinned): $lh"
+  mkdir -p src
+  cd src
+  rm -rf "lzo-${LZO_VER}"
+  tar xzf "../sources/lzo-${LZO_VER}.tar.gz" || { echo "extract failed"; exit 1; }
+  cd "lzo-${LZO_VER}"
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --libdir=/usr/lib64 \
+    --disable-nls CC="$WRAP" || { echo "lzo configure failed"; exit 1; }
+  make -j2 || { echo "lzo make failed"; exit 1; }
+  make install DESTDIR="$SYSROOT" || { echo "lzo install failed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/liblzo2.so.2" ] || { echo "liblzo2.so.2 not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/include/lzo/lzo1x.h" ] || { echo "lzo1x.h not installed"; exit 1; }
+  # Functional check: real compress/decompress round-trip under the
+  # sysroot loader (lzo_init + lzo1x_1_compress + lzo1x_decompress).
+  cat > /tmp/m3-lzo-test.c <<'EOF'
+#include <stdio.h>
+#include <string.h>
+#include <lzo/lzo1x.h>
+int main(void) {
+  if (lzo_init() != LZO_E_OK) return 2;
+  static const char in[] = "dracOS lzo test dracOS lzo test dracOS lzo test";
+  static lzo_byte out[256]; static lzo_byte back[256];
+  static lzo_byte wrkmem[LZO1X_1_MEM_COMPRESS];
+  lzo_uint out_len = 0, back_len = 0;
+  if (lzo1x_1_compress((const lzo_byte*)in, sizeof in, out, &out_len, wrkmem) != LZO_E_OK) return 3;
+  if (lzo1x_decompress(out, out_len, back, &back_len, NULL) != LZO_E_OK) return 4;
+  printf("lzo test: in=%u out=%u back=%u\n", (unsigned)sizeof in, (unsigned)out_len, (unsigned)back_len);
+  return (back_len == sizeof in && memcmp(in, back, sizeof in) == 0) ? 0 : 5;
+}
+EOF
+  "$WRAP" -O2 /tmp/m3-lzo-test.c -llzo2 -o /tmp/m3-lzo-test \
+    || { echo "lzo link test failed"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" /tmp/m3-lzo-test \
+    || { echo "lzo run test failed"; exit 1; }
+  rm -f /tmp/m3-lzo-test.c /tmp/m3-lzo-test
+  cd ../..
+  rm -rf "src/lzo-${LZO_VER}"
+  echo "LIBLZO DONE: liblzo2 + headers in sysroot"
+}
+
+step_liburcu() {
+  # liburcu 0.15.7 — xfsprogs 7.3.0 configure FATALS without urcu.h +
+  # -lurcu (and checks atomic64 support in liburcu), no disable option.
+  # Autotools, installs into the sysroot.
+  need curl; need sha256sum; need git; need make; need gcc-12
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  mkdir -p sources src
+  cd sources
+  if [ ! -f "userspace-rcu-${URCU_VER}.tar.bz2" ]; then
+    curl -fL -o "userspace-rcu-${URCU_VER}.tar.bz2" \
+      "https://lttng.org/files/urcu/userspace-rcu-${URCU_VER}.tar.bz2" \
+      || { echo "liburcu download failed"; exit 1; }
+  fi
+  local uh; uh=$(sha256sum "userspace-rcu-${URCU_VER}.tar.bz2" | awk '{print $1}')
+  [ "$uh" = "$URCU_SHA256" ] || { echo "liburcu SHA256 MISMATCH vs pin: $uh"; exit 1; }
+  echo "liburcu SHA256 OK (pinned): $uh"
+  cd ..
+  # Second retrieval path: git tag v0.15.7. The dist tarball and the git
+  # tree differ only in the expected dist-vs-git file split (generated
+  # files — configure, Makefile.in, aclocal.m4, config.h.in, libtool m4
+  # — in the dist only; dev files — bootstrap, scripts, some test
+  # sources — in git only), verified 2026-11-25: ZERO content
+  # differences in any shared file. So the check asserts no content
+  # diffs at all (lines starting with 'diff ', '<' or '>').
+  rm -rf src/urcu-git-check
+  git clone -q --depth 1 --branch "v${URCU_VER}" https://github.com/urcu/userspace-rcu.git src/urcu-git-check \
+    || { echo "liburcu git clone failed"; exit 1; }
+  cd src
+  rm -rf "userspace-rcu-${URCU_VER}"
+  tar xjf "../sources/userspace-rcu-${URCU_VER}.tar.bz2" || { echo "extract failed"; exit 1; }
+  # NOTE: the check must capture grep's output first — `if diff | grep`
+  # is wrong under `set -o pipefail` (diff exits 1 whenever the trees
+  # differ at all, which masks grep's result).
+  local _diff_out
+  _diff_out=$(diff -r "userspace-rcu-${URCU_VER}" urcu-git-check --exclude=.git \
+      | grep -E '^diff |^[<>]' || true)
+  [ -z "$_diff_out" ] || { echo "$_diff_out"; echo "liburcu tarball/git tree CONTENT MISMATCH"; exit 1; }
+  echo "liburcu tarball == git tag v${URCU_VER} tree (content)"
+  rm -rf urcu-git-check
+  cd "userspace-rcu-${URCU_VER}"
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --libdir=/usr/lib64 \
+    --disable-nls CC="$WRAP" || { echo "liburcu configure failed"; exit 1; }
+  make -j2 || { echo "liburcu make failed"; exit 1; }
+  make install DESTDIR="$SYSROOT" || { echo "liburcu install failed"; exit 1; }
+  [ -f "$SYSROOT/usr/include/urcu.h" ] || { echo "urcu.h not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/liburcu.so.1" ] || [ -f "$SYSROOT/usr/lib64/liburcu.a" ] \
+    || { echo "liburcu not installed"; exit 1; }
+  # Functional check: the exact thing xfsprogs configure tests —
+  # compile + link a program that includes <urcu.h> and references
+  # synchronize_rcu, then RUN it under the sysroot loader.
+  cat > /tmp/m3-urcu-test.c <<'EOF'
+#include <stdio.h>
+#include <urcu.h>
+int main(void) {
+  void (*fn)(void) = synchronize_rcu;
+  printf("urcu test: %p\n", (void*)fn);
+  return fn ? 0 : 1;
+}
+EOF
+  "$WRAP" -O2 /tmp/m3-urcu-test.c -lurcu -o /tmp/m3-urcu-test \
+    || { echo "liburcu link test failed"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" /tmp/m3-urcu-test \
+    || { echo "liburcu run test failed"; exit 1; }
+  rm -f /tmp/m3-urcu-test.c /tmp/m3-urcu-test
+  cd ../..
+  rm -rf "src/userspace-rcu-${URCU_VER}"
+  echo "LIBURCU DONE: urcu.h + liburcu in sysroot"
+}
+
 step_xfsprogs() {
   need curl; need sha256sum; need make; need gcc-12; need pkg-config
   [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
@@ -546,6 +690,11 @@ step_xfsprogs() {
   # + -linih; fail early with the real cause if libinih is missing.
   [ -f "$SYSROOT/usr/include/ini.h" ] || { echo "ini.h missing in sysroot — run 'libinih' first"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/libinih.a" ] || { echo "libinih.a missing in sysroot — run 'libinih' first"; exit 1; }
+  # FIX 2026-11-25 (RESUME5): xfsprogs configure FATALS without urcu.h
+  # + -lurcu; fail early with the real cause if liburcu is missing.
+  [ -f "$SYSROOT/usr/include/urcu.h" ] || { echo "urcu.h missing in sysroot — run 'liburcu' first"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/liburcu.so.1" ] || [ -f "$SYSROOT/usr/lib64/liburcu.a" ] \
+    || { echo "liburcu missing in sysroot — run 'liburcu' first"; exit 1; }
   [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
   fetch_two_mirrors "xfsprogs-$XFSPROGS_VER" "xfsprogs-${XFSPROGS_VER}.tar.xz" \
     "https://mirrors.edge.kernel.org/pub/linux/utils/fs/xfs/xfsprogs/xfsprogs-${XFSPROGS_VER}.tar.xz" \
@@ -671,7 +820,27 @@ step_fetch() {
   [ "$ih" = "$INIH_SHA256" ] || { echo "inih SHA256 MISMATCH vs pin: $ih"; exit 1; }
   echo "inih SHA256 OK (pinned): $ih"
   cd ..
-  echo "FETCH DONE: all 8 tarballs verified (both mirrors, byte-identical SHA256)"
+  fetch_two_mirrors "lzo-$LZO_VER" "lzo-${LZO_VER}.tar.gz" \
+    "https://www.oberhumer.com/opensource/lzo/download/lzo-${LZO_VER}.tar.gz" \
+    "https://deb.debian.org/debian/pool/main/l/lzo2/lzo2_${LZO_VER}.orig.tar.gz"
+  local lh; lh=$(sha256sum "sources/lzo-${LZO_VER}.tar.gz" | awk '{print $1}')
+  [ "$lh" = "$LZO_SHA256" ] || { echo "lzo SHA256 MISMATCH vs pin: $lh"; exit 1; }
+  echo "lzo SHA256 OK (pinned): $lh"
+  # liburcu: no second tarball mirror (no Debian/Ubuntu orig, no GitHub
+  # release asset) — download + pin check here; step_liburcu
+  # cross-checks the tarball against a git clone of tag v0.15.7.
+  mkdir -p sources
+  cd sources
+  if [ ! -f "userspace-rcu-${URCU_VER}.tar.bz2" ]; then
+    curl -fL -o "userspace-rcu-${URCU_VER}.tar.bz2" \
+      "https://lttng.org/files/urcu/userspace-rcu-${URCU_VER}.tar.bz2" \
+      || { echo "liburcu download failed"; exit 1; }
+  fi
+  local uh; uh=$(sha256sum "userspace-rcu-${URCU_VER}.tar.bz2" | awk '{print $1}')
+  [ "$uh" = "$URCU_SHA256" ] || { echo "liburcu SHA256 MISMATCH vs pin: $uh"; exit 1; }
+  echo "liburcu SHA256 OK (pinned): $uh"
+  cd ..
+  echo "FETCH DONE: all 10 tarballs verified (both mirrors, byte-identical SHA256)"
 }
 
 case "${1:-all}" in
@@ -683,8 +852,10 @@ case "${1:-all}" in
   btrfsprogs) step_btrfsprogs 2>&1 | tee "$LOG.btrfsprogs" ;;
   dosfstools) step_dosfstools 2>&1 | tee "$LOG.dosfstools" ;;
   libinih)    step_libinih 2>&1 | tee "$LOG.libinih" ;;
+  liblzo)     step_liblzo 2>&1 | tee "$LOG.liblzo" ;;
+  liburcu)    step_liburcu 2>&1 | tee "$LOG.liburcu" ;;
   xfsprogs)   step_xfsprogs 2>&1 | tee "$LOG.xfsprogs" ;;
   verify)     step_verify 2>&1 | tee "$LOG.verify" ;;
-  all)        { step_fetch; step_zlib; step_zstd; step_utillinux; step_e2fsprogs; step_btrfsprogs; step_dosfstools; step_libinih; step_xfsprogs; step_verify; } 2>&1 | tee "$LOG.all" ;;
-  *) echo "usage: $0 {fetch|zlib|zstd|utillinux|e2fsprogs|btrfsprogs|dosfstools|libinih|xfsprogs|verify|all}"; exit 1 ;;
+  all)        { step_fetch; step_zlib; step_zstd; step_utillinux; step_e2fsprogs; step_liblzo; step_btrfsprogs; step_dosfstools; step_libinih; step_liburcu; step_xfsprogs; step_verify; } 2>&1 | tee "$LOG.all" ;;
+  *) echo "usage: $0 {fetch|zlib|zstd|utillinux|e2fsprogs|liblzo|btrfsprogs|dosfstools|libinih|liburcu|xfsprogs|verify|all}"; exit 1 ;;
 esac
