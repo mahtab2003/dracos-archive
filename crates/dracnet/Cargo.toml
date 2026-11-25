@@ -1,0 +1,16 @@
+[package]
+name = "dracnet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS network manager: netlink link/address/route management (Phase 5, M2)"
+
+[dependencies]
+
+[[bin]]
+name = "dracnet"
+path = "src/main.rs"
+
+[lib]
+name = "dracnet"
+path = "src/lib.rs"
