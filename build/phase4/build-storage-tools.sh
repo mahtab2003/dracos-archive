@@ -705,7 +705,7 @@ EOF
 }
 
 step_xfsprogs() {
-  need curl; need sha256sum; need make; need gcc-12; need pkg-config
+  need curl; need sha256sum; need make; need gcc-12; need g++-12; need pkg-config
   [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/libuuid.so.1" ] || { echo "libuuid missing in sysroot — run 'utillinux' first"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/libblkid.so.1" ] || { echo "libblkid missing in sysroot — run 'utillinux' first"; exit 1; }
@@ -732,10 +732,21 @@ step_xfsprogs() {
   # interactive shell). --disable-nls does NOT remove the msgfmt check:
   # xfsprogs 7.3.0 configure fatals without msgfmt, so gettext is now a
   # required host build dep (installed via apt, 2026-11-25).
+  # FIX 2026-11-25 (RESUME7): configure tests the TARGET C compiler
+  # (the gcc-12 wrapper) for -ftrivial-auto-var-init=zero, accepts it,
+  # and puts it in SANITIZER_CFLAGS (m4/package_sanitizer.m4, unconditional
+  # check, no --disable option) — but libxfs compiles its one C++ file,
+  # ioctl_cxx_dummy.cpp (a compile-only test that the exported xfs
+  # headers compile as C++), with CXX, which defaults to host g++
+  # (Ubuntu 22.04 gcc 11.4), and GCC 11 rejects the flag:
+  # "unrecognized command-line option '-ftrivial-auto-var-init=zero'".
+  # CXX=g++-12 (installed host compiler, same major as the wrapper)
+  # accepts the flag; the dummy defines no symbols, so host-compiling
+  # that one object is harmless, and the flag stays on for the C build.
   ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
     --prefix=/usr --libdir=/usr/lib64 \
     --disable-nls --enable-readline=no \
-    CC="$WRAP" || { echo "xfsprogs configure failed"; exit 1; }
+    CC="$WRAP" CXX="g++-12" || { echo "xfsprogs configure failed"; exit 1; }
   make -j2 || { echo "xfsprogs make failed"; exit 1; }
   mkdir -p "$STAGING"
   make install DESTDIR="$STAGING" || { echo "xfsprogs install failed"; exit 1; }
