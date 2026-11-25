@@ -174,8 +174,10 @@ def scenario_luks(guest, chk):
     chk.record("/dev/vda node exists (dracdev coldplug)",
                guest.expect(r"brw-rw----.* /dev/vda", timeout=30))
     send_cmd(guest, "ls -l /dev/mapper/control\n")
+    # dracdev creates nodes 0660 (crw-rw----), like /dev/vda above —
+    # NOT 0600 (the first run's `crw-------` pattern was wrong).
     chk.record("/dev/mapper/control exists (dracdev coldplug, dm)",
-               guest.expect(r"crw-------.* /dev/mapper/control", timeout=30))
+               guest.expect(r"crw-rw----.* /dev/mapper/control", timeout=30))
     # Does /dev/mapper exist yet, or does libdevmapper/cryptsetup have
     # to create it? Record the answer; mkdir unconditionally so the
     # rest of the scenario does not depend on it.
@@ -214,7 +216,16 @@ def scenario_luks(guest, chk):
            "--label dracos-test --pbkdf-memory 65536 --pbkdf-parallel 1",
            "dracdisk luksFormat LUKS2 on vda", timeout=180)
     # --- dump (ours) + dump (upstream) cross-check ---
-    send_cmd(guest, "dracdisk luksDump /dev/vda\n")
+    # Run the dump through run_rc (not a bare send_cmd + expect):
+    # the RC=0 expect guarantees the command finished and ALL its
+    # output is in the buffer before the content expects run. The
+    # first luks run showed the bare form racing: the "Version: 2"
+    # expect timed out after 30 s while the later content expects
+    # passed on the same output block (the dump line was processed
+    # late by dracsh — same input-window race as the M3b wait_prompt
+    # finding, in a new guise).
+    run_rc(guest, chk, "dracdisk luksDump /dev/vda",
+           "dracdisk luksDump runs")
     chk.record("luksDump: version 2",
                guest.expect(r"Version: +2", timeout=30))
     chk.record("luksDump: label dracos-test",
@@ -237,8 +248,11 @@ def scenario_luks(guest, chk):
            "dracdisk luksOpen /dev/vda testvol --key-file /tmp/luks.key",
            "dracdisk luksOpen testvol")
     send_cmd(guest, "ls -l /dev/mapper/testvol\n")
+    # libdevmapper creates mapper nodes 0600 (brw-------), unlike
+    # dracdev's 0660 nodes — the first run's `brw-rw----` pattern was
+    # wrong for mapper devices.
     chk.record("/dev/mapper/testvol node exists",
-               guest.expect(r"brw-rw----.* /dev/mapper/testvol", timeout=30))
+               guest.expect(r"brw-------.* /dev/mapper/testvol", timeout=30))
     # --- wrong passphrase fails cleanly (break-it) ---
     run_rc(guest, chk,
            "printf 'wrong-passphrase' > /tmp/wrong.key && chmod 600 /tmp/wrong.key",
