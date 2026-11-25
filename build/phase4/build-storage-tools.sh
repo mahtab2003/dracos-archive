@@ -195,7 +195,16 @@ step_utillinux() {
     CC="$WRAP" || { echo "util-linux configure failed"; exit 1; }
   make -j2 || { echo "util-linux make failed"; exit 1; }
   mkdir -p "$STAGING"
-  make install DESTDIR="$STAGING" || { echo "util-linux install failed"; exit 1; }
+  # The install hook chowns mount/umount to root:root and chmods them
+  # 4755 (setuid mount is correct for the shipped image). A non-root
+  # DESTDIR install cannot chown, so install under passwordless sudo;
+  # mount/umount stay root-owned in staging, the rest of the tree is
+  # ubuntu-owned. Falls back to a plain install if sudo is unavailable.
+  if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo -n make install DESTDIR="$STAGING" || { echo "util-linux install failed"; exit 1; }
+  else
+    make install DESTDIR="$STAGING" || { echo "util-linux install failed"; exit 1; }
+  fi
   # Libraries (+ headers + .pc) are sysroot inputs: copy them out of
   # staging. The tools stay in staging only.
   for lib in libuuid libblkid libmount libsmartcols libfdisk; do
