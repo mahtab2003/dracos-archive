@@ -181,14 +181,25 @@ step_utillinux() {
   # packages link against. --without-systemd/--without-udev: neither
   # exists in the sysroot; --disable-nls: no msgfmt on the host.
   # --disable-bash-completion/--disable-pylibmount: unneeded extras.
+  # OPTION CORRECTIONS (2026-11-25, verified against
+  # ./configure --help + configure.ac + m4/ul.m4 — the old flags were
+  # silently ignored, configure only warns "unrecognized options"):
+  #   --enable-fdisk/--enable-sfdisk do NOT exist; the group toggle is
+  #   --enable-fdisks (fdisk + sfdisk + cfdisk; cfdisk needs ncurses,
+  #   present in the sysroot from Phase 3, else it auto-disables).
+  #   --enable-umount does NOT exist; umount rides with --enable-mount.
+  #   --enable-findmnt/--enable-mkswap/--enable-blockdev do NOT exist:
+  #   those three have UL_BUILD_INIT but no AC_ARG_ENABLE, so under
+  #   --disable-all-programs (ul_default_estate=no) they are forced off
+  #   with no override. They are built in build_utillinux_extra below.
   ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
     --prefix=/usr --libdir=/usr/lib64 \
     --disable-nls --without-systemd --without-udev \
     --disable-bash-completion --disable-pylibmount \
     --disable-all-programs \
-    --enable-mount --enable-umount --enable-losetup --enable-blkid \
-    --enable-findmnt --enable-lsblk --enable-mkswap --enable-swapon \
-    --enable-fdisk --enable-sfdisk --enable-partx --enable-blockdev \
+    --enable-mount --enable-losetup --enable-blkid \
+    --enable-lsblk --enable-swapon \
+    --enable-fdisks --enable-partx \
     --enable-wipefs \
     --enable-libuuid --enable-libblkid --enable-libmount \
     --enable-libsmartcols --enable-libfdisk \
@@ -205,6 +216,17 @@ step_utillinux() {
   else
     make install DESTDIR="$STAGING" || { echo "util-linux install failed"; exit 1; }
   fi
+  # OWNERSHIP FIX (2026-11-25): the sudo install leaves every staging
+  # dir root-owned, so the later non-root installs (e2fsprogs, dosfstools)
+  # fail writing man pages into the shared usr/share/man/man8
+  # ("Permission denied" killed both in the m3c run). Normalise staging
+  # back to ubuntu, then re-chown mount/umount to root:root — a root
+  # chown keeps the 4755 setuid mode (CAP_FSETID); verified by ls below.
+  if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo -n chown -R "$(id -un):$(id -gn)" "$STAGING"
+    sudo -n chown root:root "$STAGING/bin/mount" "$STAGING/bin/umount"
+    ls -l "$STAGING/bin/mount" "$STAGING/bin/umount"
+  fi
   # Libraries (+ headers + .pc) are sysroot inputs: copy them out of
   # staging. The tools stay in staging only.
   for lib in libuuid libblkid libmount libsmartcols libfdisk; do
@@ -219,13 +241,65 @@ step_utillinux() {
         "$STAGING"/usr/lib64/pkgconfig/mount.pc "$STAGING"/usr/lib64/pkgconfig/smartcols.pc \
         "$STAGING"/usr/lib64/pkgconfig/fdisk.pc "$SYSROOT/usr/lib64/pkgconfig/" \
     || { echo "util-linux .pc copy to sysroot failed"; exit 1; }
+  # PATH FIX (2026-11-25): the header is usr/include/libfdisk/libfdisk.h
+  # (a directory), NOT a top-level usr/include/libfdisk.h — the old path
+  # made the whole copy fail and aborted the step after a good install.
   cp -a "$STAGING/usr/include/uuid" "$STAGING/usr/include/blkid" \
         "$STAGING/usr/include/libmount" "$STAGING/usr/include/libsmartcols" \
-        "$STAGING/usr/include/libfdisk.h" "$SYSROOT/usr/include/" \
+        "$STAGING/usr/include/libfdisk" "$SYSROOT/usr/include/" \
     || { echo "util-linux header copy to sysroot failed"; exit 1; }
   cd ../..
   rm -rf "src/util-linux-${UTILLINUX_VER}"
+  # findmnt + mkswap + blockdev: no --enable-* toggle exists for them
+  # (see the configure comment above), so they are built in a second
+  # tree without --disable-all-programs and cherry-picked into staging.
+  build_utillinux_extra
   echo "UTIL-LINUX DONE: tools staged; libuuid/libblkid/libmount/libsmartcols/libfdisk in sysroot"
+}
+
+# Second util-linux tree, WITHOUT --disable-all-programs, to build the
+# three programs that have no --enable-* toggle (findmnt, mkswap,
+# blockdev — verified in configure.ac/m4/ul.m4, 2026-11-25). Full make +
+# install into a throwaway DESTDIR, then cherry-pick the three binaries
+# (+ man pages) into the shared staging dir. The install runs as ubuntu:
+# --disable-makeinstall-chown/--disable-makeinstall-setuid stop the
+# mount chown/setuid hook that needs root (the real setuid mount already
+# lives in the main staging dir from step_utillinux). mkswap is required
+# by M6 (zram); findmnt's role is already covered by `dracdisk mounts`.
+build_utillinux_extra() {
+  local ver="$UTILLINUX_VER" dir="util-linux-${ver}-extra"
+  mkdir -p src
+  cd src
+  rm -rf "$dir"
+  tar xf "../sources/util-linux-${ver}.tar.xz" || { echo "extra extract failed"; exit 1; }
+  mv "util-linux-${ver}" "$dir"
+  cd "$dir"
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --libdir=/usr/lib64 \
+    --disable-nls --without-systemd --without-udev \
+    --disable-bash-completion --disable-pylibmount \
+    --disable-makeinstall-chown --disable-makeinstall-setuid \
+    CC="$WRAP" || { echo "util-linux-extra configure failed"; exit 1; }
+  make -j2 || { echo "util-linux-extra make failed"; exit 1; }
+  local extra="$PWD/extra-staging"
+  rm -rf "$extra"
+  make install DESTDIR="$extra" || { echo "util-linux-extra install failed"; exit 1; }
+  # Install paths from Makemodule.am (bindir=/bin, sbindir=/sbin):
+  # mkswap + blockdev -> /sbin, findmnt -> /bin.
+  [ -x "$extra/sbin/mkswap" ] || { echo "extra mkswap missing"; exit 1; }
+  [ -x "$extra/sbin/blockdev" ] || { echo "extra blockdev missing"; exit 1; }
+  [ -x "$extra/bin/findmnt" ] || { echo "extra findmnt missing"; exit 1; }
+  mkdir -p "$STAGING/sbin" "$STAGING/bin" "$STAGING/usr/share/man/man8"
+  cp -a "$extra/sbin/mkswap" "$STAGING/sbin/mkswap"
+  cp -a "$extra/sbin/blockdev" "$STAGING/sbin/blockdev"
+  cp -a "$extra/bin/findmnt" "$STAGING/bin/findmnt"
+  for m in mkswap blockdev findmnt; do
+    [ -f "$extra/usr/share/man/man8/$m.8" ] && cp -a "$extra/usr/share/man/man8/$m.8" "$STAGING/usr/share/man/man8/"
+  done
+  rm -rf "$extra"
+  cd ../..
+  rm -rf "src/$dir"
+  echo "UTIL-LINUX-EXTRA DONE: mkswap + blockdev in sbin, findmnt in bin"
 }
 
 step_e2fsprogs() {
@@ -376,7 +450,9 @@ step_xfsprogs() {
   cd "xfsprogs-${XFSPROGS_VER}"
   # --enable-readline=no: no libreadline in the sysroot (xfs_db loses
   # interactive line editing — acceptable for the guest; dracsh is the
-  # interactive shell). --disable-nls: no msgfmt on the host.
+  # interactive shell). --disable-nls does NOT remove the msgfmt check:
+  # xfsprogs 7.3.0 configure fatals without msgfmt, so gettext is now a
+  # required host build dep (installed via apt, 2026-11-25).
   ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
     --prefix=/usr --libdir=/usr/lib64 \
     --disable-nls --enable-readline=no \
@@ -396,28 +472,34 @@ step_verify() {
   need readelf
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== staged tools present ==="
+  # PATHS (2026-11-25, verified from Makemodule.am + the m3c staging
+  # tree): util-linux uses bindir=/bin, sbindir=/sbin with --prefix=/usr,
+  # so mount/umount/lsblk/findmnt live in bin/, blkid/losetup/swapon/
+  # wipefs/fdisk/sfdisk/mkswap/blockdev in sbin/; partx+addpart+delpart+
+  # resizepart are usrsbin (/usr/sbin). e2fsprogs/xfsprogs/dosfstools
+  # use /usr/sbin, btrfs-progs /usr/bin.
   for b in \
     usr/sbin/mke2fs usr/sbin/e2fsck usr/sbin/resize2fs usr/sbin/tune2fs \
     usr/sbin/dumpe2fs usr/sbin/debugfs usr/sbin/e2label \
     usr/sbin/mkfs.xfs usr/sbin/xfs_repair usr/sbin/xfs_growfs usr/sbin/xfs_db \
     usr/sbin/mkfs.fat usr/sbin/fsck.fat usr/sbin/fatlabel \
     usr/bin/mkfs.btrfs usr/bin/btrfs usr/bin/btrfsck \
-    usr/bin/mount usr/bin/umount usr/sbin/losetup usr/sbin/blkid \
-    usr/bin/findmnt usr/bin/lsblk usr/sbin/mkswap usr/sbin/swapon \
-    usr/sbin/fdisk usr/sbin/sfdisk usr/sbin/partx usr/sbin/blockdev \
-    usr/sbin/wipefs; do
+    bin/mount bin/umount sbin/losetup sbin/blkid \
+    bin/findmnt bin/lsblk sbin/mkswap sbin/swapon \
+    sbin/fdisk sbin/sfdisk usr/sbin/partx sbin/blockdev \
+    sbin/wipefs; do
     if [ -x "$STAGING/$b" ]; then echo "  OK $b"; else echo "  MISSING $b"; exit 1; fi
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
   for b in "$STAGING"/usr/sbin/mke2fs "$STAGING"/usr/bin/mkfs.btrfs \
            "$STAGING"/usr/sbin/mkfs.xfs "$STAGING"/usr/sbin/mkfs.fat \
-           "$STAGING"/usr/bin/mount; do
+           "$STAGING"/bin/mount; do
     local max; max=$(readelf -V "$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "  $(basename "$b"): max ${max:-none}"
     case "${max:-GLIBC_2.0}" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
   done
   echo "=== sysroot-only linkage (all staged ELF tools) ==="
-  for b in "$STAGING"/usr/sbin/* "$STAGING"/usr/bin/*; do
+  for b in "$STAGING"/usr/sbin/* "$STAGING"/usr/bin/* "$STAGING"/sbin/* "$STAGING"/bin/*; do
     [ -x "$b" ] || continue
     readelf -h "$b" >/dev/null 2>&1 || continue  # skip scripts/symlinks-to-scripts
     assert_sysroot_only "$b"
@@ -430,8 +512,8 @@ step_verify() {
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/btrfs" --version 2>&1 | head -2
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/mkfs.xfs" -V 2>&1 | head -2
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/xfs_repair" -V 2>&1 | head -2
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/mount" --version 2>&1 | head -2
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/blkid" --version 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/bin/mount" --version 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/blkid" --version 2>&1 | head -2
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/mkfs.fat" --help 2>&1 | head -2
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/fsck.fat" --help 2>&1 | head -2
   echo "=== STORAGE VERIFY DONE ==="
