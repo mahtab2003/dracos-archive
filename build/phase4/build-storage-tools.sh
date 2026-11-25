@@ -661,8 +661,18 @@ step_liburcu() {
   ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
     --prefix=/usr --libdir=/usr/lib64 \
     --disable-nls CC="$WRAP" || { echo "liburcu configure failed"; exit 1; }
-  make -j2 || { echo "liburcu make failed"; exit 1; }
-  make install DESTDIR="$SYSROOT" || { echo "liburcu install failed"; exit 1; }
+  # FIX 2026-11-25 (RESUME6): build + install the LIBRARY only (src/ +
+  # include/). The top-level `make` also builds liburcu's own C++ test
+  # programs, which link with the HOST g++ against the host glibc 2.35 —
+  # but liburcu.so references __isoc23_strtol@GLIBC_2.38 (the glibc
+  # 2.44 header redirect), so the host ld fails with undefined
+  # references. The library itself builds fine with the wrapper; the
+  # bundled tests are not shipped (the step's own functional test below
+  # verifies the library works). `make -C src install` also installs
+  # the liburcu*.pc files; `make -C include install` the headers.
+  make -C src -j2 || { echo "liburcu make failed"; exit 1; }
+  make -C src install DESTDIR="$SYSROOT" || { echo "liburcu install failed"; exit 1; }
+  make -C include install DESTDIR="$SYSROOT" || { echo "liburcu header install failed"; exit 1; }
   [ -f "$SYSROOT/usr/include/urcu.h" ] || { echo "urcu.h not installed"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/liburcu.so.1" ] || [ -f "$SYSROOT/usr/lib64/liburcu.a" ] \
     || { echo "liburcu not installed"; exit 1; }
