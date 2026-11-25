@@ -138,6 +138,40 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
     libtinfo's compiled-in terminfo search path is ONLY
     /usr/share/terminfo, so the guest image must ship its terminfo db
     there (or set TERMINFO/TERMINFO_DIRS).
+  - **M3 wrappers — `dracdisk mkfs/mount/umount/fsck/resize` (this run,
+    2026-11-25):** new `crates/dracdisk/src/ops.rs` (guard + tool
+    runner) + CLI wiring in `main.rs`. Safety guard, every destructive
+    op: absolute path under `--dev-root` (`/dev` in the guest), no `..`
+    components, not mounted (`/proc/mounts`), real block devices not
+    read-only (`BLKROGET` ioctl, own FFI — glibc `open` is variadic,
+    declared as such after rustc 1.99 rejected the 2-arg form as an
+    invalid runtime-symbol definition). `mkfs` needs an explicit
+    `--force` and passes `-F`/`-f`/`-I` through (ext4/btrfs/vfat/xfs;
+    label via `-L`/`-n`). `mount` refuses an already-mounted device or
+    mountpoint, delegates to util-linux `mount [-t] [-o]`. `fsck`
+    without `--repair` is a read-only check and is allowed on a mounted
+    fs; `--repair` refuses mounted (xfs always, since `xfs_repair`
+    refuses mounted devices itself); type via `--type` or `blkid`
+    detection; e2fsck `-n`/`-fy` (exit 1 counts as success after
+    repair), fsck.vfat `-n`/`-a`, `btrfs check [--repair]`,
+    `xfs_repair [-n]`. `resize`: ext4 offline via `resize2fs` (guard
+    applies); btrfs/xfs online grow, mountpoint resolved from
+    `/proc/mounts` (`btrfs filesystem resize max|size <mp>`,
+    `xfs_growfs [-D blocks] <mp>`). `--dev-root`/`--tool-dir` are test
+    overrides only — under a test dev-root, regular files stand in for
+    block devices and the BLKROGET check is skipped. Host tests: lib
+    12/12 + integration 18/18 (`tests/ops_tests.rs`, stub tools under
+    /tmp logging argv; guard negatives assert the stub is never called).
+    Two test bugs found by the run itself: fabricated mounts files
+    listed `/dev/vda` while the fake device lived under the test
+    dev-root (guard never matched — the fsck test then ran the host's
+    real e2fsck on an empty file), and parallel lib tests shared one
+    pid-based scratch dir (per-test atomic counter now). Whole
+    workspace release tests pass locally except the known pre-existing
+    local-only `chmod_octal_symbolic_reference` (root bypasses the
+    permission check; passes on the VPS as ubuntu). VPS sysroot build +
+    QEMU verification next (M3c image + `test-m3c-boot.py` wrappers
+    scenario).
 - **M4 — encryption (LUKS2):** build cryptsetup + deps (libdevmapper,
   libargon2, json-c, popt, libuuid already in util-linux) from source;
   `dracdisk luksFormat / luksOpen / luksClose / luksDump` (header parse

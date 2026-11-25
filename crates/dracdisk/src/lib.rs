@@ -14,6 +14,7 @@ pub mod crc32;
 pub mod gpt;
 pub mod mbr;
 pub mod mounts;
+pub mod ops;
 pub mod sysfs;
 
 use std::fs::File;

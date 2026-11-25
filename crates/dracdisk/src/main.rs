@@ -1,4 +1,4 @@
-//! dracdisk — dracOS disk tool (Phase 4, M2: inspection, read-only).
+//! dracdisk — dracOS disk tool (Phase 4, M2 inspection + M3 wrappers).
 //!
 //! Usage:
 //!   dracdisk list [--sys-root PATH]
@@ -6,13 +6,22 @@
 //!   dracdisk partitions <path> [--sector-size N]
 //!   dracdisk mounts [--proc-root PATH]
 //!   dracdisk filesystems [--proc-root PATH]
+//!   dracdisk mkfs <type> <dev> [--label L] [--force]
+//!   dracdisk mount <dev> <dir> [--type T] [--options O]
+//!   dracdisk umount <dev|dir>
+//!   dracdisk fsck <dev> [--type T] [--repair]
+//!   dracdisk resize <dev> [--type T] [--size N]
 //!
 //! Defaults: `--sys-root /sys --proc-root /proc --sector-size 512`.
 //! `partitions` accepts a block device (`/dev/vda`) or an image file.
-//! Everything here is read-only: no command in this milestone writes.
+//! The M3 wrappers are destructive and guarded: the target must be an
+//! unmounted block device under `/dev`, and `mkfs` needs `--force`.
+//! `--dev-root` / `--tool-dir` are test overrides (see ops.rs); the
+//! guest always runs with `/dev` and the tools on `PATH`.
 
 use dracdisk::gpt::guid_to_string;
 use dracdisk::mounts::{read_filesystems, read_mounts};
+use dracdisk::ops::OpsConfig;
 use dracdisk::sysfs::{find_block_device, list_block_devices};
 use dracdisk::{detect_table, human_size, PartitionTable, DEFAULT_SECTOR_SIZE};
 use std::path::{Path, PathBuf};
@@ -21,23 +30,55 @@ use std::process::ExitCode;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn usage() {
-    println!("dracdisk {VERSION} — dracOS disk tool (read-only inspection)");
+    println!("dracdisk {VERSION} — dracOS disk tool");
     println!("Usage:");
     println!("  dracdisk list [--sys-root PATH]");
     println!("  dracdisk info <dev> [--sys-root PATH] [--proc-root PATH]");
     println!("  dracdisk partitions <path> [--sector-size N]");
     println!("  dracdisk mounts [--proc-root PATH]");
     println!("  dracdisk filesystems [--proc-root PATH]");
+    println!("  dracdisk mkfs <type> <dev> [--label L] [--force]");
+    println!("  dracdisk mount <dev> <dir> [--type T] [--options O]");
+    println!("  dracdisk umount <dev|dir>");
+    println!("  dracdisk fsck <dev> [--type T] [--repair]");
+    println!("  dracdisk resize <dev> [--type T] [--size N]");
     println!("Defaults: --sys-root /sys --proc-root /proc --sector-size 512");
+    println!("mkfs/mount/fsck/resize are guarded: unmounted block device under /dev;");
+    println!("mkfs needs --force. fsck without --repair is a read-only check.");
 }
 
-/// Parse `--name value` / `--name=value` options out of `args`.
-/// Returns (positionals, sys_root, proc_root, sector_size).
-fn parse_args(args: &[String]) -> (Vec<String>, PathBuf, PathBuf, u64) {
+/// All parsed CLI options.
+struct Opts {
+    sys_root: PathBuf,
+    proc_root: PathBuf,
+    dev_root: PathBuf,
+    tool_dir: Option<PathBuf>,
+    sector_size: u64,
+    fstype: Option<String>,
+    label: Option<String>,
+    options: Option<String>,
+    size: Option<String>,
+    force: bool,
+    repair: bool,
+}
+
+/// Parse `--name value` / `--name=value` / `--flag` options out of `args`.
+/// Returns (positionals, opts).
+fn parse_args(args: &[String]) -> (Vec<String>, Opts) {
     let mut positionals = Vec::new();
-    let mut sys_root = PathBuf::from("/sys");
-    let mut proc_root = PathBuf::from("/proc");
-    let mut sector_size = DEFAULT_SECTOR_SIZE;
+    let mut opts = Opts {
+        sys_root: PathBuf::from("/sys"),
+        proc_root: PathBuf::from("/proc"),
+        dev_root: PathBuf::from("/dev"),
+        tool_dir: None,
+        sector_size: DEFAULT_SECTOR_SIZE,
+        fstype: None,
+        label: None,
+        options: None,
+        size: None,
+        force: false,
+        repair: false,
+    };
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
@@ -55,24 +96,56 @@ fn parse_args(args: &[String]) -> (Vec<String>, PathBuf, PathBuf, u64) {
         match name {
             "--sys-root" => {
                 if let Some(v) = take_value(&mut i) {
-                    sys_root = PathBuf::from(v);
+                    opts.sys_root = PathBuf::from(v);
                 }
             }
             "--proc-root" => {
                 if let Some(v) = take_value(&mut i) {
-                    proc_root = PathBuf::from(v);
+                    opts.proc_root = PathBuf::from(v);
+                }
+            }
+            "--dev-root" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.dev_root = PathBuf::from(v);
+                }
+            }
+            "--tool-dir" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.tool_dir = Some(PathBuf::from(v));
                 }
             }
             "--sector-size" => {
                 if let Some(v) = take_value(&mut i) {
-                    sector_size = v.parse().unwrap_or(DEFAULT_SECTOR_SIZE);
+                    opts.sector_size = v.parse().unwrap_or(DEFAULT_SECTOR_SIZE);
                 }
             }
+            "--type" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.fstype = Some(v);
+                }
+            }
+            "--label" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.label = Some(v);
+                }
+            }
+            "--options" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.options = Some(v);
+                }
+            }
+            "--size" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.size = Some(v);
+                }
+            }
+            "--force" => opts.force = true,
+            "--repair" => opts.repair = true,
             _ => positionals.push(arg.clone()),
         }
         i += 1;
     }
-    (positionals, sys_root, proc_root, sector_size)
+    (positionals, opts)
 }
 
 fn cmd_list(sys_root: &Path) -> Result<(), String> {
@@ -255,21 +328,84 @@ fn run() -> Result<(), String> {
         usage();
         return Ok(());
     }
-    let (positionals, sys_root, proc_root, sector_size) = parse_args(&args[1..]);
+    let (positionals, opts) = parse_args(&args[1..]);
+    let ops_cfg = OpsConfig::new(
+        opts.proc_root.clone(),
+        opts.dev_root.clone(),
+        opts.tool_dir.clone(),
+    );
     match args[0].as_str() {
-        "list" => cmd_list(&sys_root),
+        "list" => cmd_list(&opts.sys_root),
         "info" => {
             let dev = positionals.first().ok_or("usage: dracdisk info <dev>")?;
-            cmd_info(dev, &sys_root, &proc_root)
+            cmd_info(dev, &opts.sys_root, &opts.proc_root)
         }
         "partitions" => {
             let path = positionals
                 .first()
                 .ok_or("usage: dracdisk partitions <path>")?;
-            cmd_partitions(Path::new(path), sector_size)
+            cmd_partitions(Path::new(path), opts.sector_size)
         }
-        "mounts" => cmd_mounts(&proc_root),
-        "filesystems" => cmd_filesystems(&proc_root),
+        "mounts" => cmd_mounts(&opts.proc_root),
+        "filesystems" => cmd_filesystems(&opts.proc_root),
+        "mkfs" => {
+            let fstype = positionals
+                .first()
+                .ok_or("usage: dracdisk mkfs <type> <dev> [--label L] [--force]")?;
+            let dev = positionals
+                .get(1)
+                .ok_or("usage: dracdisk mkfs <type> <dev> [--label L] [--force]")?;
+            dracdisk::ops::cmd_mkfs(
+                fstype,
+                Path::new(dev),
+                opts.label.as_deref(),
+                opts.force,
+                &ops_cfg,
+            )
+        }
+        "mount" => {
+            let dev = positionals
+                .first()
+                .ok_or("usage: dracdisk mount <dev> <dir> [--type T] [--options O]")?;
+            let dir = positionals
+                .get(1)
+                .ok_or("usage: dracdisk mount <dev> <dir> [--type T] [--options O]")?;
+            dracdisk::ops::cmd_mount(
+                Path::new(dev),
+                Path::new(dir),
+                opts.fstype.as_deref(),
+                opts.options.as_deref(),
+                &ops_cfg,
+            )
+        }
+        "umount" => {
+            let target = positionals
+                .first()
+                .ok_or("usage: dracdisk umount <dev|dir>")?;
+            dracdisk::ops::cmd_umount(target, &ops_cfg)
+        }
+        "fsck" => {
+            let dev = positionals
+                .first()
+                .ok_or("usage: dracdisk fsck <dev> [--type T] [--repair]")?;
+            dracdisk::ops::cmd_fsck(
+                Path::new(dev),
+                opts.fstype.as_deref(),
+                opts.repair,
+                &ops_cfg,
+            )
+        }
+        "resize" => {
+            let dev = positionals
+                .first()
+                .ok_or("usage: dracdisk resize <dev> [--type T] [--size N]")?;
+            dracdisk::ops::cmd_resize(
+                Path::new(dev),
+                opts.fstype.as_deref(),
+                opts.size.as_deref(),
+                &ops_cfg,
+            )
+        }
         other => Err(format!("unknown subcommand {other} (see dracdisk --help)")),
     }
 }
