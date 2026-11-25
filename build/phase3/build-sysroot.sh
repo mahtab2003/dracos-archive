@@ -1,0 +1,162 @@
+#!/bin/bash
+# dracOS Phase 3 M4a — build dracsh + drac-coreutils (+ the rest of the
+# workspace) against the Phase 1 sysroot glibc 2.44 and verify the result.
+#
+# Why: the Phase 2 test rootfs used host glibc 2.35 libs. Phase 3 closes
+# that debt by linking the whole Rust workspace against the sysroot
+# glibc 2.44, so the Core rootfs (M4b) ships one consistent libc.
+#
+# Layout: sysroot-linked builds live in a SEPARATE cargo target dir
+# (~/dracos/target-sysroot) so the host-linked target/ cache is untouched.
+# draclogin needs libcrypt, which glibc >= 2.34 no longer ships — the
+# `libxcrypt` step builds libxcrypt 4.5.2 from source into the sysroot
+# (headers + libcrypt.so.1 in $SYSROOT/usr/{include,lib}).
+#
+# Usage (runs on the VPS in ~/dracos):
+#   build-sysroot.sh libxcrypt   fetch+verify+build+install libxcrypt 4.5.2
+#   build-sysroot.sh build       cargo build --release --workspace (sysroot)
+#   build-sysroot.sh verify      linkage + loader smoke tests
+#   build-sysroot.sh all         all three, in order
+set -uo pipefail
+cd ~/dracos/build/phase3
+SYSROOT=${DRACOS_SYSROOT:-$HOME/dracos/sysroot/x86_64}
+LOADER=$SYSROOT/lib64/ld-linux-x86-64.so.2
+LIBPATH=$SYSROOT/lib64:$SYSROOT/usr/lib64:$SYSROOT/usr/lib
+OUT=$HOME/dracos/target-sysroot/release
+LOG=$PWD/m4a-$1.log
+XCRYPT_VER=4.5.2
+export PATH="$HOME/.cargo/bin:$PATH"
+
+need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1"; exit 1; }; }
+
+step_libxcrypt() {
+  need curl; need sha256sum; need make; need gcc-12; need perl
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  mkdir -p sources src
+  cd sources
+  if [ ! -f "libxcrypt-${XCRYPT_VER}.tar.xz" ]; then
+    curl -fLO "https://github.com/besser82/libxcrypt/releases/download/v${XCRYPT_VER}/libxcrypt-${XCRYPT_VER}.tar.xz" || { echo "libxcrypt download failed"; exit 1; }
+  fi
+  curl -fsLO "https://github.com/besser82/libxcrypt/releases/download/v${XCRYPT_VER}/libxcrypt-${XCRYPT_VER}.tar.xz.sha256sum" || { echo "sha256sum file download failed"; exit 1; }
+  # The published .sha256sum also lists the .asc signature file, which we
+  # do not download — verify the tarball line only.
+  grep "libxcrypt-${XCRYPT_VER}.tar.xz$" "libxcrypt-${XCRYPT_VER}.tar.xz.sha256sum" | sha256sum -c - || { echo "LIBXCRYPT CHECKSUM MISMATCH"; exit 1; }
+  echo "LIBXCRYPT SHA256 OK: $(sha256sum "libxcrypt-${XCRYPT_VER}.tar.xz")"
+  cd ../src
+  rm -rf "libxcrypt-${XCRYPT_VER}"
+  tar xf "../sources/libxcrypt-${XCRYPT_VER}.tar.xz" || { echo "extract failed"; exit 1; }
+  cd "libxcrypt-${XCRYPT_VER}"
+  # Cross-configure (--host != --build) so configure never tries to RUN a
+  # test program linked against the sysroot glibc (the host loader 2.35
+  # cannot load it — see Phase 1 quirk note). --libdir=/usr/lib: that dir
+  # is in gcc-12 --sysroot's search list (verified 2026-11-25).
+  # The -L flags are load-bearing (see x86_64-dracos-gcc): without them
+  # -lc resolves to the host glibc 2.35, which lacks __isoc23_strtoul.
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --libdir=/usr/lib --disable-static --disable-werror \
+    CC="gcc-12 --sysroot=$SYSROOT -L$SYSROOT/usr/lib64 -L$SYSROOT/lib64" || { echo "libxcrypt configure failed"; exit 1; }
+  make -j2 || { echo "libxcrypt make failed"; exit 1; }
+  make install DESTDIR="$SYSROOT" || { echo "libxcrypt install failed"; exit 1; }
+  # Verify the install is sysroot-linked, not host-linked.
+  [ -f "$SYSROOT/usr/lib/libcrypt.so.1" ] || { echo "libcrypt.so.1 not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/include/crypt.h" ] || { echo "crypt.h not installed"; exit 1; }
+  echo "libcrypt NEEDED: $(readelf -d "$SYSROOT/usr/lib/libcrypt.so.1" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
+  "$LOADER" --library-path "$LIBPATH" --list "$SYSROOT/usr/lib/libcrypt.so.1" 2>&1 | head -5
+  cd "$PWD/.." # back to src/
+  rm -rf "libxcrypt-${XCRYPT_VER}"
+  echo "LIBXCRYPT DONE: libcrypt.so.1 + crypt.h installed in sysroot"
+}
+
+step_build() {
+  need cargo; need rustc
+  [ -x "$PWD/x86_64-dracos-gcc" ] || { echo "linker wrapper missing: $PWD/x86_64-dracos-gcc"; exit 1; }
+  [ -f "$SYSROOT/usr/lib/libcrypt.so.1" ] || { echo "libcrypt missing in sysroot — run 'libxcrypt' first"; exit 1; }
+  cd ~/dracos
+  echo "=== sysroot cargo build started $(date -u +%FT%TZ) ==="
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/build/phase3/x86_64-dracos-gcc" \
+    CARGO_TARGET_DIR="$HOME/dracos/target-sysroot" \
+    cargo build --release --workspace 2>&1 | tee "$LOG.build"
+  test "${PIPESTATUS[0]}" -eq 0 || { echo "CARGO BUILD FAILED"; exit 1; }
+  echo "=== cargo build exit 0 ==="
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild; do
+    [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
+    echo "$b: $(stat -c %s "$OUT/$b") bytes"
+  done
+  echo "SYSROOT BUILD DONE"
+}
+
+step_verify() {
+  need readelf
+  [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
+  [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
+  echo "=== linkage (readelf -d NEEDED) ==="
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog; do
+    echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
+  done
+  echo "=== max GLIBC version required (must be <= 2.44) ==="
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog; do
+    max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+    echo "$b: max $max"
+    case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
+  done
+  echo "=== link-time proof: some binary must require GLIBC > 2.35 ==="
+  # The host glibc is 2.35, so a requirement above 2.35 can only have come
+  # from linking against the sysroot glibc 2.44 — a binary whose max
+  # requirement is <= 2.35 is indistinguishable from a host-linked one.
+  found_newer=0
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog; do
+    max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+    case "$max" in
+      GLIBC_2.3[6-9]*|GLIBC_2.4*) found_newer=1; echo "$b requires $max (> host 2.35) — sysroot link proven";;
+    esac
+  done
+  [ "$found_newer" -eq 1 ] || { echo "FAIL: no binary requires GLIBC > 2.35 — link may have used the host libc"; exit 1; }
+  echo "=== negative control: host loader must NOT run drac-coreutils ==="
+  # drac-coreutils requires GLIBC_2.39 (see above); dracsh only requires
+  # 2.34, so it runs under the host loader too — it is the wrong control.
+  if "$OUT/drac-coreutils" uname >/tmp/m4a-neg.out 2>/tmp/m4a-neg.err; then
+    echo "FAIL: drac-coreutils ran under the host loader despite GLIBC_2.39"
+    exit 1
+  fi
+  echo "host loader refuses as expected: $(head -1 /tmp/m4a-neg.err)"
+  echo "=== positive: sysroot loader runs dracsh ==="
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracsh" -c 'echo SYSROOT-DRACSH-OK; x=$((6*7)); echo "arith=$x"' || { echo "dracsh under sysroot loader FAILED"; exit 1; }
+  echo "=== dracsh smoke corpus under sysroot loader ==="
+  cat > /tmp/m4a-smoke.sh <<'EOS'
+for i in 1 2 3; do echo "loop-$i"; done
+if [ 2 -gt 1 ]; then echo if-ok; fi
+greet() { echo "hello $1"; }
+greet world
+[[ "abc" == a* ]] && echo glob-ok
+cat <<EOF
+heredoc-line
+EOF
+x=$(echo sub-out); echo "cmdsubst=$x"
+ls / | head -1 >/dev/null && echo pipe-ok
+EOS
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracsh" /tmp/m4a-smoke.sh || { echo "dracsh smoke corpus FAILED"; exit 1; }
+  echo "=== drac-coreutils applets under sysroot loader ==="
+  C="$LOADER --library-path $LIBPATH $OUT/drac-coreutils"
+  # (no `echo` applet in drac-coreutils — that is a dracsh builtin)
+  $C printenv HOME || exit 1
+  $C ls / | head -3 || exit 1
+  printf 'b\na\n' | $C sort | head -2 || exit 1
+  printf 'hello\n' | $C sha256sum || exit 1
+  printf 'hello\n' | $C md5sum || exit 1
+  printf 'hello\n' | $C grep hello || exit 1
+  $C uname -s -r || exit 1
+  $C seq 1 3 || exit 1
+  $C wc -l /etc/hostname 2>/dev/null || $C wc -l /etc/passwd || exit 1
+  $C date +%Y || exit 1
+  echo "=== draclogin resolves libcrypt from the sysroot ==="
+  "$LOADER" --library-path "$LIBPATH" --list "$OUT/draclogin" | grep -E 'libcrypt|libc\.so' || { echo "draclogin libcrypt resolution FAILED"; exit 1; }
+  echo "=== SYSROOT VERIFY DONE ==="
+}
+
+case "${1:-all}" in
+  libxcrypt) step_libxcrypt 2>&1 | tee "$LOG.libxcrypt" ;;
+  build)     step_build     2>&1 | tee "$LOG.build2" ;;
+  verify)    step_verify    2>&1 | tee "$LOG.verify" ;;
+  all)       { step_libxcrypt; step_build; step_verify; } 2>&1 | tee "$LOG.all" ;;
+  *) echo "usage: $0 {libxcrypt|build|verify|all}"; exit 1 ;;
+esac

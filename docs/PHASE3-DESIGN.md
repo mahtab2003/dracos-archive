@@ -213,6 +213,25 @@ own Rust shell and core tools, linked against the Phase 1 sysroot glibc
   suite (shell script corpus + per-tool output diffs vs busybox/GNU)
   passes in QEMU; bash built from source (pinned) as `/bin/bash`
   (the plan's "bash package" — dracpkg itself is Phase 6); Phase 3 gate.
+  - **M4a — DONE 2026-11-25:** sysroot link. Wrapper
+    `build/phase3/x86_64-dracos-gcc` + script `build/phase3/build-sysroot.sh`
+    (`libxcrypt`/`build`/`verify`/`all`); sysroot builds in a separate
+    `target-sysroot/` dir. **Key finding: plain `gcc-12 --sysroot`
+    links the HOST glibc 2.35** (multilib dirs are not sysroot-prefixed;
+    `$SYSROOT/usr/lib64` is not searched) — the wrapper's `-L` flags are
+    load-bearing, and the Phase 1 M2c hello test had silently linked host
+    libc (runtime proof only). libxcrypt **4.5.2** (SHA256 `71513a31…aec071`)
+    built into the sysroot for `crypt(3)` (glibc ≥ 2.34 ships no libcrypt).
+    Verified: cargo exit 0 (2m 06s), 8 binaries; max GLIBC ≤ 2.44,
+    drac-coreutils requires GLIBC_2.39 (sysroot link proven); host loader
+    refuses it; dracsh smoke corpus 9/9 + coreutils applets all correct
+    under the sysroot loader; draclogin's libcrypt resolves to the sysroot.
+    Note: dracinit and dracgetty also link libcrypt — the M4b rootfs must
+    ship `libcrypt.so.1` in `/lib` for them too.
+  - **M4b next:** Core rootfs rebuild (dracsh as login shell,
+    drac-coreutils replacing busybox applets, sysroot glibc 2.44 +
+    libcrypt + libgcc_s libs) + QEMU integration + parity suite in QEMU.
+  - **M4c next:** bash built from source (pinned) as `/bin/bash`.
 
 ## dracsh grammar (M1 subset)
 

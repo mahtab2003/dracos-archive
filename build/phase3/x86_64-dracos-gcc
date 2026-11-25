@@ -1,0 +1,18 @@
+#!/bin/sh
+# dracOS Phase 3 M4a — linker wrapper: gcc-12 targeting the dracOS sysroot
+# glibc 2.44 (~/dracos/sysroot/x86_64). Used as rustc's linker for the
+# x86_64 target via CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER so the
+# Rust workspace links against the sysroot libc, not the host glibc 2.35.
+# Override the sysroot with DRACOS_SYSROOT if needed.
+#
+# The -L flags are load-bearing: plain `gcc-12 --sysroot=...` resolves
+# -lc to the HOST /usr/lib/x86_64-linux-gnu/libc.so first (gcc's
+# multilib dirs are not sysroot-prefixed and $SYSROOT/usr/lib64 is not
+# in its search list at all — verified 2026-11-25: a -Wl,-t link showed
+# host libc.so.6 + host libc_nonshared.a). With the sysroot lib64 dirs
+# first, -lc finds $SYSROOT/usr/lib64/libc.so, whose GROUP paths ld
+# resolves under the sysroot. Without this, libxcrypt 4.5.2 fails to
+# link: glibc 2.44 headers redirect strtoul to __isoc23_strtoul
+# (GLIBC_2.38), which host glibc 2.35 does not provide.
+SYSROOT="${DRACOS_SYSROOT:-$HOME/dracos/sysroot/x86_64}"
+exec gcc-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib64" -L"$SYSROOT/lib64" "$@"
