@@ -12,13 +12,18 @@
 //!
 //! DHCPv4 ([`dhcp`]) and DNS ([`dns`]) are pure packet layers: the
 //! UDP exchange (broadcast DISCOVER, port-53 queries, retries) is
-//! driven by M4's QEMU integration. Profiles, `dracwall` and
-//! `dractime` land later in M2.
+//! driven by M4's QEMU integration. Profiles ([`profile`]),
+//! `dracwall` ([`wall`]) and `dractime` ([`time`]) are implemented
+//! in this milestone; their live application (DHCP lease, `nft`
+//! apply, clock set) is exercised in M4.
 
 pub mod dhcp;
 pub mod dns;
 pub mod netlink;
+pub mod profile;
 pub mod sys;
+pub mod time;
+pub mod wall;
 
 use std::ffi::c_int;
 use std::io;
@@ -424,6 +429,30 @@ impl Netlink {
             self.next_seq(),
             &info.to_bytes(),
         );
+        sys::send_all(self.fd, &msg)?;
+        self.await_ack(self.seq)?;
+        Ok(())
+    }
+
+    /// Set an interface's MTU (`RTM_NEWLINK` with `IFLA_MTU`). Needs
+    /// `CAP_NET_ADMIN`. The kernel rejects values outside the
+    /// device's range (e.g. below 68 for Ethernet) with `EINVAL`.
+    pub fn link_set_mtu(&mut self, name: &str, mtu: u32) -> io::Result<()> {
+        let index = self.link_index(name)?;
+        let info = netlink::IfInfoMsg {
+            family: sys::AF_UNSPEC,
+            if_type: 0,
+            index,
+            flags: 0,
+            change: 0,
+        };
+        let mut msg = netlink::build_request(
+            sys::RTM_NEWLINK,
+            sys::NLM_F_ACK,
+            self.next_seq(),
+            &info.to_bytes(),
+        );
+        netlink::push_attr(&mut msg, sys::IFLA_MTU, &mtu.to_le_bytes());
         sys::send_all(self.fd, &msg)?;
         self.await_ack(self.seq)?;
         Ok(())

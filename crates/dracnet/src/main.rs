@@ -9,13 +9,23 @@
 //!   dracnet route
 //!   dracnet route add [default|<dst>/<prefix>] via <gw> [dev <if>] [metric N]
 //!   dracnet route del [default|<dst>/<prefix>] via <gw> [dev <if>]
+//!   dracnet profile list|show <name>|apply <name>
+//!   dracnet wall show|apply [--tcp 22,80] [--udp 53] [--no-log]
+//!   dracnet time query <server>|set <server>
 //!
-//! Read operations need no privileges; `set`/`add`/`del` need
-//! `CAP_NET_ADMIN` (root in the guest).
+//! Read operations need no privileges; `set`/`add`/`del`/`apply`
+//! need `CAP_NET_ADMIN` (root in the guest); `time set` needs
+//! `CAP_SYS_TIME`. Profiles live in `/etc/dracnet` or
+//! `$DRACNET_PROFILE_DIR`.
 
+use dracnet::profile::{self, PROFILE_DIR};
+use dracnet::time;
+use dracnet::wall::{self, WallConfig};
 use dracnet::{parse_cidr, Addr, Link, Netlink, Route};
 use std::net::IpAddr;
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 fn usage() -> ! {
     eprintln!("usage:");
@@ -27,6 +37,9 @@ fn usage() -> ! {
     eprintln!("  dracnet route");
     eprintln!("  dracnet route add [default|<dst>/<prefix>] via <gw> [dev <if>] [metric N]");
     eprintln!("  dracnet route del [default|<dst>/<prefix>] via <gw> [dev <if>]");
+    eprintln!("  dracnet profile list|show <name>|apply <name>");
+    eprintln!("  dracnet wall show|apply [--tcp 22,80] [--udp 53] [--no-log]");
+    eprintln!("  dracnet time query <server>|set <server>");
     std::process::exit(2);
 }
 
@@ -145,10 +158,192 @@ fn parse_route_args(
     (dst, gateway, dev, metric)
 }
 
+fn profile_dir() -> PathBuf {
+    std::env::var("DRACNET_PROFILE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(PROFILE_DIR))
+}
+
+/// Parse a comma-separated port list from a `--tcp`/`--udp` flag.
+fn parse_ports(text: &str) -> Vec<u16> {
+    let mut out = Vec::new();
+    for part in text.split(',') {
+        match part.trim().parse::<u16>() {
+            Ok(p) => out.push(p),
+            Err(_) => {
+                eprintln!("dracnet: invalid port '{part}'");
+                usage();
+            }
+        }
+    }
+    out
+}
+
+/// Parse `wall` flags after the subcommand: `[--tcp LIST] [--udp LIST] [--no-log]`.
+fn parse_wall_flags(args: &[String]) -> WallConfig {
+    let mut tcp: Option<Vec<u16>> = None;
+    let mut udp: Option<Vec<u16>> = None;
+    let mut log_drops = true;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--tcp" => {
+                i += 1;
+                if i >= args.len() {
+                    usage();
+                }
+                tcp = Some(parse_ports(&args[i]));
+            }
+            "--udp" => {
+                i += 1;
+                if i >= args.len() {
+                    usage();
+                }
+                udp = Some(parse_ports(&args[i]));
+            }
+            "--no-log" => log_drops = false,
+            other => {
+                eprintln!("dracnet: unexpected wall argument '{other}'");
+                usage();
+            }
+        }
+        i += 1;
+    }
+    let base = WallConfig::default();
+    WallConfig::new(
+        tcp.unwrap_or(base.allow_tcp),
+        udp.unwrap_or(base.allow_udp),
+        log_drops,
+    )
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
         usage();
+    }
+    match args[0].as_str() {
+        "profile" => {
+            let dir = profile_dir();
+            match args.get(1).map(|s| s.as_str()) {
+                Some("list") => {
+                    let mut bad = false;
+                    for (name, result) in profile::load_dir(&dir)? {
+                        match result {
+                            Ok(prof) => {
+                                let mode = match prof.mode {
+                                    profile::Mode::Dhcp => "dhcp",
+                                    profile::Mode::Static => "static",
+                                    profile::Mode::Off => "off",
+                                };
+                                let addr = prof
+                                    .address
+                                    .map(|(a, p)| format!(" {a}/{p}"))
+                                    .unwrap_or_default();
+                                println!("{:<12} {:<7}{} {}", name, mode, prof.interface, addr.trim());
+                            }
+                            Err(e) => {
+                                eprintln!("{name}: {e}");
+                                bad = true;
+                            }
+                        }
+                    }
+                    if bad {
+                        return Err("one or more profiles failed to parse".into());
+                    }
+                }
+                Some("show") => {
+                    let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let prof = profile::load_profile(&dir.join(format!("{name}.conf")))?;
+                    println!("interface: {}", prof.interface);
+                    println!(
+                        "mode: {}",
+                        match prof.mode {
+                            profile::Mode::Dhcp => "dhcp",
+                            profile::Mode::Static => "static",
+                            profile::Mode::Off => "off",
+                        }
+                    );
+                    if let Some((a, p)) = prof.address {
+                        println!("address: {a}/{p}");
+                    }
+                    if let Some(g) = prof.gateway {
+                        println!("gateway: {g}");
+                    }
+                    if !prof.dns.is_empty() {
+                        println!(
+                            "dns: {}",
+                            prof.dns
+                                .iter()
+                                .map(|d| d.to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        );
+                    }
+                    if let Some(s) = &prof.wifi_ssid {
+                        println!("wifi-ssid: {s}");
+                    }
+                    if prof.wifi_psk.is_some() {
+                        println!("wifi-psk: (set)");
+                    }
+                    if let Some(m) = prof.mtu {
+                        println!("mtu: {m}");
+                    }
+                }
+                Some("apply") => {
+                    let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let prof = profile::load_profile(&dir.join(format!("{name}.conf")))?;
+                    let mut nl = Netlink::open()?;
+                    let applied = profile::apply(&mut nl, &prof)?;
+                    for action in &applied.actions {
+                        println!("{action}");
+                    }
+                    if let Some(resolv) = &applied.resolv_conf {
+                        println!("-- /etc/resolv.conf --");
+                        print!("{resolv}");
+                    }
+                }
+                _ => usage(),
+            }
+            return Ok(());
+        }
+        "wall" => {
+            match args.get(1).map(|s| s.as_str()) {
+                Some("show") => {
+                    let cfg = parse_wall_flags(&args[2..]);
+                    print!("{}", wall::render(&cfg));
+                }
+                Some("apply") => {
+                    let cfg = parse_wall_flags(&args[2..]);
+                    let script = wall::render(&cfg);
+                    wall::apply(&script)?;
+                    println!("dracwall applied");
+                }
+                _ => usage(),
+            }
+            return Ok(());
+        }
+        "time" => {
+            match args.get(1).map(|s| s.as_str()) {
+                Some("query") => {
+                    let server = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let s = time::query(server, Duration::from_secs(5))?;
+                    println!("server: {server} (stratum {})", s.stratum);
+                    println!("offset: {:+.6} s", s.offset_secs);
+                    println!("delay:  {:.6} s", s.delay_secs);
+                }
+                Some("set") => {
+                    let server = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let s = time::query(server, Duration::from_secs(5))?;
+                    let target = time::now_unix() + s.offset_secs;
+                    time::set_system_time(target)?;
+                    println!("clock set: offset was {:+.6} s", s.offset_secs);
+                }
+                _ => usage(),
+            }
+            return Ok(());
+        }
+        _ => {}
     }
     let mut nl = Netlink::open()?;
     match args[0].as_str() {

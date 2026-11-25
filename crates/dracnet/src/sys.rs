@@ -115,6 +115,33 @@ extern "C" {
     fn send(sockfd: c_int, buf: *const c_void, len: usize, flags: c_int) -> isize;
     fn recv(sockfd: c_int, buf: *mut c_void, len: usize, flags: c_int) -> isize;
     fn close(fd: c_int) -> c_int;
+    fn settimeofday(tv: *const Timeval, tz: *const c_void) -> c_int;
+    fn geteuid() -> c_uint;
+}
+
+/// True when the effective user id is 0 (root in the guest).
+pub fn is_root() -> bool {
+    unsafe { geteuid() == 0 }
+}
+
+/// Linux `struct timeval` (x86_64: two 64-bit longs).
+#[repr(C)]
+pub struct Timeval {
+    pub tv_sec: i64,
+    pub tv_usec: i64,
+}
+
+/// Set the system clock (via `settimeofday`). Needs `CAP_SYS_TIME`.
+pub fn set_time(secs: i64) -> io::Result<()> {
+    let tv = Timeval {
+        tv_sec: secs,
+        tv_usec: 0,
+    };
+    let r = unsafe { settimeofday(&tv, std::ptr::null()) };
+    if r < 0 {
+        return Err(last_error());
+    }
+    Ok(())
 }
 
 /// Last errno as an `io::Error`.

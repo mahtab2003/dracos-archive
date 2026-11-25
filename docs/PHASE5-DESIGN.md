@@ -72,8 +72,19 @@ incremental rebuild adds only new objects.
   + `dns.rs` (query builder, `parse_response` with bounded
   compression-pointer decoding) + `tests/fuzz_parsers.rs` (6,000
   mutated inputs, 0 panics). VPS: dracnet 37/37 + fuzz 2/2, fmt
-  clean; workspace 336 passed / 0 failed. Still to do in M2:
-  profiles, `dracwall`, `dractime`.
+  clean; workspace 336 passed / 0 failed.
+  **Profiles / `dracwall` / `dractime` DONE 2026-11-25 (23:51 UTC):**
+  `profile.rs` (strict `/etc/dracnet/*.conf` parser + `apply()` via
+  netlink; `dracnet profile list/show/apply`), `wall.rs`
+  (default-deny inet ruleset, SSH 5/min rate-limit, structural
+  validation, `nft -c` before `nft -f`; `dracnet wall show/apply`),
+  `time.rs` (SNTP request/parse, `settimeofday` FFI;
+  `dracnet time query/set`). VPS: dracnet 71/71 + fuzz 2/2, fmt
+  clean; workspace 370 passed / 0 failed / 3 ignored. Live smoke:
+  `time query pool.ntp.org` offset +0.000829 s, delay 0.147 s;
+  generated ruleset passes root `nft -c` (unprivileged `nft -c`
+  exits 1 with no diagnostic on the VPS host — `apply` now says
+  so). Sysroot dracnet 731,128 B. M2 DONE.
 - **M3 — external tools build chain (from source, pinned + hashed):**
   iproute2 (`ip`), nftables (+ libmnl, libnftnl), wpa_supplicant
   (+ libnl), wireguard-tools (`wg`, + libmnl), SSH server/client
