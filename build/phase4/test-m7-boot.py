@@ -5,8 +5,10 @@ Boots the M6 Core image (the final Phase 4 image) in QEMU and runs the
 gate scenarios the per-milestone drivers did not cover:
 
   resize-online  two boots, two virtio-blk drives (vda=btrfs, vdb=xfs):
-                 boot1 mkfs+mount+sentinel on 128 MiB drives; the host
-                 grows both images to 256 MiB; boot2 mounts both and
+                 boot1 mkfs+mount+sentinel on 128 MiB (btrfs) and
+                 320 MiB (xfs — mkfs.xfs refuses anything under
+                 300 MiB) drives; the host grows both images to
+                 256 MiB / 512 MiB; boot2 mounts both and
                  `dracdisk resize` grows each filesystem ONLINE (the
                  fs stays mounted — btrfs `filesystem resize max`,
                  xfs `xfs_growfs`); size + sentinel verified, fsck
@@ -277,7 +279,7 @@ def scenario_resize_boot1(guest, chk):
     run_rc(guest, chk, "echo BTRFS-SENTINEL-77 > /mnt/b/sentinel.txt",
            "boot1: btrfs sentinel written")
     run_rc(guest, chk, "mkfs.xfs -f /dev/vdb",
-           "boot1: mkfs.xfs on vdb (128 MiB)", timeout=120)
+           "boot1: mkfs.xfs on vdb (320 MiB)", timeout=120)
     run_rc(guest, chk, "mkdir -p /mnt/x && mount -t xfs /dev/vdb /mnt/x",
            "boot1: mount xfs on /mnt/x")
     run_rc(guest, chk, "echo XFS-SENTINEL-88 > /mnt/x/sentinel.txt",
@@ -309,8 +311,8 @@ def scenario_resize_boot2(guest, chk):
     chk.record("boot2: xfs resize reports success",
                expect_fresh(guest, r"resized xfs on /dev/vdb", mark))
     total = df_total_kib(guest, "/mnt/x")
-    chk.record(f"boot2: xfs size grew past 200 MiB (df total {total} KiB)",
-               total is not None and total > 200 * 1024)
+    chk.record(f"boot2: xfs size grew past 400 MiB (df total {total} KiB)",
+               total is not None and total > 400 * 1024)
     mark = send_marked(guest, "cat /mnt/b/sentinel.txt /mnt/x/sentinel.txt\n")
     chk.record("boot2: btrfs sentinel intact after online grow",
                expect_fresh(guest, r"BTRFS-SENTINEL-77", mark))
@@ -587,10 +589,19 @@ SCENARIOS = {
 
 def run_one(initrd, logdir, stamp, tag, scenario_fn, guest_cls,
             drives, drive_mb=None):
-    """Boot one guest, run scenario_fn, return (Check, log_path)."""
+    """Boot one guest, run scenario_fn, return (Check, log_path).
+
+    `drive_mb` is one size for every drive, or a list parallel to
+    `drives` (the resize-online scenario needs different sizes:
+    XFS refuses a device under 300 MiB, btrfs is happy at 128 MiB).
+    """
     if drive_mb is not None:
-        for d in drives:
-            make_drive(d, drive_mb)
+        if isinstance(drive_mb, (list, tuple)):
+            for d, mb in zip(drives, drive_mb):
+                make_drive(d, mb)
+        else:
+            for d in drives:
+                make_drive(d, drive_mb)
     log_path = os.path.join(logdir, f"m7-{tag}-{stamp}.serial.log")
     print(f"=== {tag} started {stamp} UTC ===", flush=True)
     print(f"initrd: {initrd}", flush=True)
@@ -627,14 +638,14 @@ def main():
     if args.scenario == "resize-online":
         chk1 = run_one(args.initrd, args.logdir, stamp, "resize-boot1",
                        scenario_resize_boot1, DualGuest,
-                       [DRIVE_A, DRIVE_B], drive_mb=128)
+                       [DRIVE_A, DRIVE_B], drive_mb=[128, 320])
         if not chk1.all_ok():
             print("resize-online boot1 FAILED — not running boot2", flush=True)
             chk1.summary()
             return 1
         chk = run_one(args.initrd, args.logdir, stamp, "resize-boot2",
                       scenario_resize_boot2, DualGuest,
-                      [DRIVE_A, DRIVE_B], drive_mb=256)
+                      [DRIVE_A, DRIVE_B], drive_mb=[256, 512])
     elif args.scenario == "breakit":
         chk = run_one(args.initrd, args.logdir, stamp, "breakit",
                       scenario_breakit, SingleGuest,
