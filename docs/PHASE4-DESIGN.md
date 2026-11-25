@@ -57,16 +57,20 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
   bzImage staging + modules_install as in Phase 1). Next runs check the
   build, then boot-test the new kernel against the M4c image (regression:
   main 21/21) before any M2 code lands on it.
-- **M2 — `dracdisk` inspection (read-only):** new crate `crates/dracdisk`
+- **M2 — `dracdisk` inspection (read-only): CODE DONE 2026-11-25 (host-verified; VPS build pending the kernel rebuild — see STATUS.md).** New crate `crates/dracdisk`
   (lib + `dracdisk` binary, no external crates; FFI in `src/sys.rs` as
-  established). MBR + GPT parsing (protective MBR, header + entries,
-  CRC32 — own implementation, verified against `sgdisk -p`/`fdisk -l`
-  output), block-device listing from `/sys/block` (size, rotational,
+  established — not needed for M2, which is pure file parsing).
+  MBR + GPT parsing (protective MBR, header + entries,
+  CRC32 — own implementation, verified against an independently
+  Python-built image; `sgdisk -p`/`fdisk -l` cross-check still pending —
+  neither tool is installed locally, run on the VPS next), block-device
+  listing from `/sys/block` (size, rotational,
   partitions), `/proc/mounts` + `/proc/filesystems` parsing,
-  `dracdisk list` / `dracdisk info <dev>` / `dracdisk partitions <dev>`.
-  Host unit tests on crafted image files (loop devices only in tests
-  that need a block device; never a host disk — read-only ops, and the
-  test harness asserts the target path is a file under `/tmp`).
+  `dracdisk list` / `dracdisk info <dev>` / `dracdisk partitions <dev>`
+  (plus `mounts` / `filesystems`). Host tests on crafted image files
+  under `/tmp` (10/10 pass; the harness asserts every test path is under
+  `/tmp`); loop devices only in tests that need a block device; never a
+  host disk — read-only ops.
 - **M3 — format / mount / fsck / resize:** build e2fsprogs, util-linux
   (mount helpers), btrfs-progs, dosfstools, xfsprogs from source into the
   sysroot (pins + SHA256, same pattern as bash/ncurses in M4c); `dracdisk`
