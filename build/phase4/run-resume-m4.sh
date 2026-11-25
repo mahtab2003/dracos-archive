@@ -16,7 +16,7 @@ TAG="$1"; shift
     ./build-cryptsetup.sh "$s" || { echo "M4-$TAG-FAIL at $s"; FAIL=1; }
   done
   echo "=== staged tools present ==="
-  for t in usr/sbin/cryptsetup usr/sbin/veritysetup usr/sbin/integritysetup usr/sbin/cryptsetup-reencrypt; do
+  for t in usr/sbin/cryptsetup usr/sbin/veritysetup usr/sbin/integritysetup; do
     [ -x "staging/crypt/$t" ] && echo "  OK $t" || echo "  MISSING $t"
   done
   echo "=== sysroot libraries present ==="

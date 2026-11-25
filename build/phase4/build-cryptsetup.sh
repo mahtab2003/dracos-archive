@@ -655,10 +655,17 @@ step_cryptsetup() {
   make -j2 || { echo "cryptsetup make failed"; exit 1; }
   mkdir -p "$STAGING"
   make install DESTDIR="$STAGING" || { echo "cryptsetup install failed"; exit 1; }
+  # NOTE (2026-11-25, RESUME3 failure): cryptsetup 2.8.9 ships NO
+  # standalone cryptsetup-reencrypt binary — the reencryption code
+  # (src/utils_reencrypt.c) is compiled INTO the main cryptsetup binary
+  # and `cryptsetup reencrypt` is a subcommand (src/Makemodule.am:
+  # sbin_PROGRAMS are cryptsetup, veritysetup, integritysetup only;
+  # the cryptsetup-reencrypt.8 man page documents the subcommand).
+  # The earlier assert for a separate binary was based on older
+  # cryptsetup; the reencrypt subcommand is verified in step_verify.
   [ -x "$STAGING/usr/sbin/cryptsetup" ] || { echo "cryptsetup not installed in staging"; exit 1; }
   [ -x "$STAGING/usr/sbin/veritysetup" ] || { echo "veritysetup not installed in staging"; exit 1; }
   [ -x "$STAGING/usr/sbin/integritysetup" ] || { echo "integritysetup not installed in staging"; exit 1; }
-  [ -x "$STAGING/usr/sbin/cryptsetup-reencrypt" ] || { echo "cryptsetup-reencrypt not installed in staging"; exit 1; }
   [ -f "$STAGING/usr/lib64/libcryptsetup.so.12" ] || { echo "libcryptsetup.so.12 not installed in staging"; exit 1; }
   # libcryptsetup (+ header + .pc) is a sysroot dev library for later
   # phases; the tools stay in staging only.
@@ -672,7 +679,7 @@ step_cryptsetup() {
   [ -f "$SYSROOT/usr/lib64/pkgconfig/libcryptsetup.pc" ] || { echo "libcryptsetup.pc not in sysroot"; exit 1; }
   cd ../..
   rm -rf "src/cryptsetup-${CRYPTSETUP_VER}"
-  echo "CRYPTSETUP DONE: cryptsetup/veritysetup/integritysetup/cryptsetup-reencrypt staged; libcryptsetup.so.12 in sysroot"
+  echo "CRYPTSETUP DONE: cryptsetup/veritysetup/integritysetup staged (reencrypt is a cryptsetup subcommand in 2.8.9); libcryptsetup.so.12 in sysroot"
 }
 
 step_verify() {
@@ -680,8 +687,7 @@ step_verify() {
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== staged tools present ==="
   for b in \
-    usr/sbin/cryptsetup usr/sbin/veritysetup usr/sbin/integritysetup \
-    usr/sbin/cryptsetup-reencrypt; do
+    usr/sbin/cryptsetup usr/sbin/veritysetup usr/sbin/integritysetup; do
     if [ -x "$STAGING/$b" ]; then echo "  OK $b"; else echo "  MISSING $b"; exit 1; fi
   done
   echo "=== sysroot libraries present ==="
@@ -710,7 +716,9 @@ step_verify() {
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/cryptsetup" --version 2>&1 | head -2
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/veritysetup" --version 2>&1 | head -2
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/integritysetup" --version 2>&1 | head -2
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/cryptsetup-reencrypt" --version 2>&1 | head -2
+  echo "=== reencrypt subcommand (no standalone binary in 2.8.9) ==="
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/cryptsetup" reencrypt --help 2>&1 | head -3 \
+    || { echo "cryptsetup reencrypt subcommand failed"; exit 1; }
   echo "=== isLuks negative (garbage file must NOT be LUKS) ==="
   head -c 4096 /dev/urandom > /tmp/m4-notluks
   if "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/cryptsetup" isLuks /tmp/m4-notluks 2>/tmp/m4-notluks.err; then
