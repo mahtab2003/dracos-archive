@@ -111,10 +111,26 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
     util-linux option corrections from the same diagnosis are in
     `build-storage-tools.sh` (`--enable-fdisks`, no toggle for
     findmnt/mkswap/blockdev under `--disable-all-programs`) and STATUS.md.
-  - **M3b (next): QEMU integration** — second virtio-blk drive tests
-    (mkfs.ext4 + mount + write + fsck, mkfs.btrfs + mount,
-    mkfs.vfat + mount, resize2fs grow), then the `dracdisk` mkfs/mount/
-    fsck/resize wrapper subcommands.
+  - **M3b — QEMU integration: DONE 2026-11-25 (this run).** `build-rootfs-m3b.sh`
+    (M4c image + 49 curated storage tools + sysroot-linked dracdisk,
+    16 binaries chroot-verified, `initramfs-m3b` 47 MB / 636 entries) +
+    `test-m3b-boot.py` (virtio-blk drive; `storage` + `resize` scenarios).
+    **storage 30/30 PASS** (ext4/btrfs/vfat mkfs+mount+write+read+umount,
+    e2fsck/fsck.fat clean, dracdisk list/info, blkid, clean poweroff);
+    **resize 29/29 PASS** (two boots: mkfs.ext4 on 128 MiB, grow image
+    to 256 MiB, e2fsck -fy, resize2fs to 262144 blocks, sentinel intact).
+    Findings (all fixed this run, see STATUS.md): the guest's only
+    virtio-blk disk is **vda**, not vdb; `cp -a` follows destination
+    symlinks and destroyed busybox (now `--remove-destination` + a
+    busybox-size guard); dracsh drops input sent between an expect()
+    match and the next prompt (driver waits for the prompt first — the
+    underlying dracsh cooked↔raw transition race is Phase 3 debt, needs
+    a real dracsh fix later); resize2fs demands `e2fsck -f` first (fs
+    Mount count 2) and plain `-f` refuses without a terminal (test uses
+    `-fy`); mkfs.ext4 chose 1 KiB blocks for the 128 MiB fs, so the
+    grown fs is 262144 blocks, not 65536. **Next: the `dracdisk`
+    mkfs/mount/fsck/resize wrapper subcommands** (safety guard: refuse
+    a mounted fs or a target outside `/dev`).
     **M3 DONE 2026-11-25 (RESUME13, exit 0):** e2fsprogs 1.47.4,
     util-linux 2.42.4, btrfs-progs 7.3, dosfstools, xfsprogs 7.3.0 +
     liblzo/liburcu/libinih/libtinfo in the sysroot; verify 60 OK, 0

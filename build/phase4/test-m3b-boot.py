@@ -96,9 +96,47 @@ def grow_drive(mb):
     print(f"test drive grown to {mb} MiB", flush=True)
 
 
+def wait_prompt(guest, timeout=10):
+    """Wait until the shell is quiescent at a fresh prompt before sending.
+
+    RACE (found 2026-11-25, first M3b storage run): the driver sent
+    `blkid /dev/vda` immediately after an expect() matched, and only
+    `blkid /` reached dracsh's line editor — the `dev/vda\\n` bytes were
+    lost, so the later `kill -TERM 1` completed the same line
+    (`blkid /kill -TERM 1`) and the poweroff never happened. The expect
+    returns as soon as the matched output appears, which is BEFORE
+    dracsh has printed the next prompt and re-entered read_line; input
+    arriving in that window can be dropped (same class as the M4b
+    pasted-lines bug, whose KeyParser fix did not close this window).
+    Waiting for the prompt in the buffer tail closes it: by the time the
+    prompt is visible, the shell is blocked in read() waiting for input.
+    """
+    end = time.time() + timeout
+    while time.time() < end:
+        guest._drain()
+        tail = guest.buf[-40:].decode(errors="replace")
+        if tail.endswith("dracos# ") or tail.endswith("dracos$ "):
+            return True
+        time.sleep(0.2)
+        guest._pump(0.2)
+    return False
+
+
+def send_cmd(guest, text):
+    """Send one command line, waiting for the prompt first (see above)."""
+    wait_prompt(guest)
+    guest.send(text)
+
+
+def poweroff(guest, chk):
+    """poweroff_via_sigterm, waiting for the prompt first (same race)."""
+    wait_prompt(guest)
+    poweroff_via_sigterm(guest, chk)
+
+
 def run_rc(guest, chk, cmd, name, timeout=60):
     """Send `cmd; echo RC=$?` and check for RC=0 on its own line."""
-    guest.send(f"{cmd}; echo RC=$?\n")
+    send_cmd(guest, f"{cmd}; echo RC=$?\n")
     ok = guest.expect(r"RC=0\r\n", timeout=timeout)
     chk.record(name, ok)
     return ok
@@ -115,31 +153,31 @@ def boot_and_login_root(guest, chk):
                     shell_marker="ROOT_OK"):
         return False
     # Storage tools live in /sbin + /usr/sbin, outside the login PATH.
-    guest.send("export PATH=$PATH:/sbin:/usr/sbin\n")
+    send_cmd(guest, "export PATH=$PATH:/sbin:/usr/sbin\n")
     return True
 
 
 def scenario_storage(guest, chk):
     if not boot_and_login_root(guest, chk):
         return
-    guest.send("ls -l /dev/vda\n")
+    send_cmd(guest, "ls -l /dev/vda\n")
     # Require the block-device listing line (brw-rw----): the bare name
     # also appears in the echoed command line and would false-match.
     chk.record("/dev/vda node exists (dracdev coldplug)",
                guest.expect(r"brw-rw----.* /dev/vda", timeout=30))
-    guest.send("dracdisk list\n")
+    send_cmd(guest, "dracdisk list\n")
     chk.record("dracdisk list sees vda",
                guest.expect(r"vda", timeout=30))
-    guest.send("dracdisk info vda\n")
+    send_cmd(guest, "dracdisk info vda\n")
     chk.record("dracdisk info vda: 524288 sectors (256 MiB)",
                guest.expect(r"524288", timeout=30))
     # --- ext4 ---
     run_rc(guest, chk, "mkfs.ext4 -F /dev/vda", "mkfs.ext4 on vda")
     run_rc(guest, chk, "mount /dev/vda /mnt", "mount ext4 on /mnt")
-    guest.send("echo hello-ext4 > /mnt/test.txt; cat /mnt/test.txt\n")
+    send_cmd(guest, "echo hello-ext4 > /mnt/test.txt; cat /mnt/test.txt\n")
     chk.record("ext4 write + read back",
                guest.expect(r"hello-ext4", timeout=30))
-    guest.send("df /mnt\n")
+    send_cmd(guest, "df /mnt\n")
     chk.record("df shows /dev/vda mounted",
                guest.expect(r"/dev/vda", timeout=30))
     run_rc(guest, chk, "umount /mnt", "umount ext4")
@@ -148,10 +186,10 @@ def scenario_storage(guest, chk):
     run_rc(guest, chk, "wipefs -a /dev/vda", "wipefs clears ext4 signature")
     run_rc(guest, chk, "mkfs.btrfs -f /dev/vda", "mkfs.btrfs on vda")
     run_rc(guest, chk, "mount /dev/vda /mnt", "mount btrfs on /mnt")
-    guest.send("echo hello-btrfs > /mnt/test.txt; cat /mnt/test.txt\n")
+    send_cmd(guest, "echo hello-btrfs > /mnt/test.txt; cat /mnt/test.txt\n")
     chk.record("btrfs write + read back",
                guest.expect(r"hello-btrfs", timeout=30))
-    guest.send("btrfs filesystem show /dev/vda\n")
+    send_cmd(guest, "btrfs filesystem show /dev/vda\n")
     chk.record("btrfs filesystem show lists the device",
                guest.expect(r"devid", timeout=30))
     run_rc(guest, chk, "umount /mnt", "umount btrfs")
@@ -159,15 +197,15 @@ def scenario_storage(guest, chk):
     run_rc(guest, chk, "wipefs -a /dev/vda", "wipefs clears btrfs signature")
     run_rc(guest, chk, "mkfs.vfat /dev/vda", "mkfs.vfat on vda")
     run_rc(guest, chk, "mount /dev/vda /mnt", "mount vfat on /mnt")
-    guest.send("echo hello-vfat > /mnt/test.txt; cat /mnt/test.txt\n")
+    send_cmd(guest, "echo hello-vfat > /mnt/test.txt; cat /mnt/test.txt\n")
     chk.record("vfat write + read back",
                guest.expect(r"hello-vfat", timeout=30))
     run_rc(guest, chk, "umount /mnt", "umount vfat")
     run_rc(guest, chk, "fsck.fat -n /dev/vda", "fsck.fat clean after vfat use")
-    guest.send("blkid /dev/vda\n")
+    send_cmd(guest, "blkid /dev/vda\n")
     chk.record("blkid reports vfat after final format",
                guest.expect(r'TYPE="vfat"', timeout=30))
-    poweroff_via_sigterm(guest, chk)
+    poweroff(guest, chk)
 
 
 def scenario_resize_boot1(guest, chk):
@@ -175,31 +213,44 @@ def scenario_resize_boot1(guest, chk):
         return
     run_rc(guest, chk, "mkfs.ext4 -F /dev/vda", "resize boot1: mkfs.ext4")
     run_rc(guest, chk, "mount /dev/vda /mnt", "resize boot1: mount")
-    guest.send("echo resize-sentinel-42 > /mnt/sentinel.txt; cat /mnt/sentinel.txt\n")
+    send_cmd(guest, "echo resize-sentinel-42 > /mnt/sentinel.txt; cat /mnt/sentinel.txt\n")
     chk.record("resize boot1: sentinel written",
                guest.expect(r"resize-sentinel-42", timeout=30))
     run_rc(guest, chk, "umount /mnt", "resize boot1: umount")
     run_rc(guest, chk, "e2fsck -fn /dev/vda", "resize boot1: e2fsck clean")
-    poweroff_via_sigterm(guest, chk)
+    poweroff(guest, chk)
 
 
 def scenario_resize_boot2(guest, chk):
     if not boot_and_login_root(guest, chk):
         return
-    guest.send("blockdev --getsize64 /dev/vda\n")
+    send_cmd(guest, "blockdev --getsize64 /dev/vda\n")
     chk.record("resize boot2: blockdev sees 256 MiB (268435456 bytes)",
                guest.expect(r"268435456", timeout=30))
+    # resize2fs refuses ("Please run 'e2fsck -f /dev/vda' first") until a
+    # forced fsck has run: the fs was mounted twice since its last check
+    # (Mount count 2; e2fsck -f resets it to 0). This is upstream
+    # behaviour, verified on the host with the same sysroot tools
+    # (e2fsck -fy exit 0 -> resize2fs grows to 262144 blocks). -fy, not
+    # -f: a plain -f refuses outright when stdin is not a terminal
+    # ("need terminal for interactive repairs"), and -fy answers any
+    # repair prompt instead of hanging the driver.
+    run_rc(guest, chk, "e2fsck -fy /dev/vda",
+           "resize boot2: e2fsck -f before resize")
     run_rc(guest, chk, "resize2fs /dev/vda", "resize boot2: resize2fs grows fs")
-    guest.send("dumpe2fs -h /dev/vda 2>/dev/null | grep 'Block count'\n")
-    chk.record("resize boot2: block count is 65536 (256 MiB / 4 KiB)",
-               guest.expect(r"Block count: +65536", timeout=30))
+    send_cmd(guest, "dumpe2fs -h /dev/vda 2>/dev/null | grep 'Block count'\n")
+    # mkfs.ext4 chose 1 KiB blocks for the 128 MiB fs (Block size 1024,
+    # verified on the host), so 256 MiB = 262144 blocks — NOT 65536,
+    # which wrongly assumed 4 KiB blocks (fixed 2026-11-25).
+    chk.record("resize boot2: block count is 262144 (256 MiB / 1 KiB)",
+               guest.expect(r"Block count: +262144", timeout=30))
     run_rc(guest, chk, "mount /dev/vda /mnt", "resize boot2: mount grown fs")
-    guest.send("cat /mnt/sentinel.txt\n")
+    send_cmd(guest, "cat /mnt/sentinel.txt\n")
     chk.record("resize boot2: sentinel file intact after grow",
                guest.expect(r"resize-sentinel-42", timeout=30))
     run_rc(guest, chk, "umount /mnt", "resize boot2: umount")
     run_rc(guest, chk, "e2fsck -fn /dev/vda", "resize boot2: e2fsck clean")
-    poweroff_via_sigterm(guest, chk)
+    poweroff(guest, chk)
 
 
 SCENARIOS = {

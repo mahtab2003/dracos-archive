@@ -62,11 +62,15 @@ build() {
   echo "staging copied from M4c rootfs: $(find "$DST" | wc -l) entries" | tee -a "$LOG"
 
   mkdir -p "$DST/mnt" "$DST/usr/sbin" "$DST/usr/etc" "$DST/usr/share/xfsprogs/mkfs"
-  # /mnt must be 0755: the staging parent dirs are setgid 2775 (inherited
-  # from the M4c rootfs) and the VPS umask is 0002, so a plain mkdir
-  # creates /mnt 2775 — util-linux mount flags that as "insecure
-  # permissions" (found 2026-11-25 in the first M3b run).
+  # /mnt must be 0755 without setgid: the staging parent dirs are setgid
+  # 2775 (inherited from the M4c rootfs) and the VPS umask is 0002, so a
+  # plain mkdir creates /mnt 2775 — util-linux mount flags that as
+  # "insecure permissions" (found 2026-11-25 in the first M3b run). NOTE:
+  # GNU coreutils 8.32 `chmod 755` on a DIRECTORY preserves the setgid
+  # bit (verified 2026-11-25: 2775 -> 2755, not 0755) — only an explicit
+  # g-s clears it, so both are needed.
   chmod 755 "$DST/mnt"
+  chmod g-s "$DST/mnt"
   # Guard for the cp-dereference bug (found 2026-11-25): plain `cp -a`
   # FOLLOWS a destination symlink and overwrites the target file, so
   # copying staging bin/mount over the /bin/mount -> busybox symlink
