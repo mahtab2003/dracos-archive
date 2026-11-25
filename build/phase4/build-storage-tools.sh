@@ -440,9 +440,15 @@ step_btrfsprogs() {
   # --disable-documentation: no asciidoc/python-sphinx on the host.
   # --disable-udev/--disable-libudev: no libudev in the sysroot.
   # --disable-backtrace: no libdw. zstd stays enabled (built above).
+  # --disable-python (FIX 2026-11-25, RESUME6): the Python bindings
+  # build half-leaks host headers — python3-config adds -I/usr/include/
+  # python3.10, but under --sysroot the multiarch pyconfig.h include
+  # resolves under the sysroot, where it does not exist, so the build
+  # dies in libbtrfsutil_python AFTER the C tools linked fine. The
+  # bindings are not needed (no Python in the guest image).
   ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
     --prefix=/usr --libdir=/usr/lib64 \
-    --disable-nls --disable-documentation \
+    --disable-nls --disable-documentation --disable-python \
     --disable-udev --disable-libudev --disable-backtrace \
     CC="$WRAP" || { echo "btrfs-progs configure failed"; exit 1; }
   make -j2 || { echo "btrfs-progs make failed"; exit 1; }
