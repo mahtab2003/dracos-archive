@@ -220,6 +220,67 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
     --with-usrlibdir); cryptsetup 2.8.9 has NO standalone
     cryptsetup-reencrypt binary (reencrypt is a subcommand) and its
     public header is libcryptsetup.h; cmake 3.22.1 is a host build dep.
+  - **M4 subcommands — CODE + HOST TESTS DONE 2026-11-25 (this run,
+    commit 2ff5248):** new `crates/dracdisk/src/luks.rs` (+ `json.rs`,
+    `sha256.rs`) and CLI wiring. `luksDump` parses the LUKS2 primary
+    header in Rust per the On-Disk Format Specification v1.1.1 §2.1–2.2
+    (magic `LUKS\xba\xbe`, version 2, hdr_size, seqid, label, csum_alg,
+    salt, uuid, subsystem, hdr_offset, csum over binary header with
+    the csum field zeroed + JSON area, JSON at offset 4096) and prints
+    version/UUID/label/subsystem/seqid/hdr_size/checksum status,
+    segments (encryption, offset, size, sector size, flags), keyslots
+    (key size, priority, KDF incl. argon2 time/memory/cpus, area
+    offset/size) and digests (type, keyslots, segments). Checksum is
+    verified for `sha256` (the default) and reported unverified for
+    other algorithms; a mismatch is an error, never a warning.
+    `luksFormat`/`luksOpen`/`luksClose` delegate to `cryptsetup`
+    (`--type luks2`, `--batch-mode` on format, `isLuks` self-check
+    after format). Safety: the `ops.rs` guard (unmounted, under
+    `/dev`, not read-only) + `--force` on format; the passphrase
+    never appears in an argv — `--key-file` (refused unless mode
+    0600) or cryptsetup's stdin prompt; mapper names validated (no
+    `/`, no leading `-`, no `.`/`..`); open refuses an existing
+    `/dev/mapper/<name>`; close refuses a mounted mapper.
+    Argon2id's default memory cost is 1 GiB — `luksFormat` exposes
+    `--pbkdf-memory`/`--pbkdf-parallel`/`--iter-time` (defaults:
+    cipher `aes-xts-plain64`, key size 512, hash `sha256`, pbkdf
+    `argon2id`). Host tests: lib 26/26 (sha256 FIPS vectors, JSON,
+    header parse incl. checksum-mismatch/truncated/secondary-magic)
+    + integration 14/14 (stub cryptsetup argv, guard negatives
+    assert the stub never runs, passphrase never in argv) — plus an
+    independent cross-check: a Python-built header (hashlib SHA-256,
+    hand-written layout) parses + verifies, and one flipped JSON
+    byte is rejected with a checksum mismatch. VPS sysroot build
+    exit 0 (dracdisk 765,528 B), VPS tests lib 26/26 + disk 10/10 +
+    luks 14/14 + ops 18/18, fmt clean.
+  - **M4 QEMU — in progress (this run):** `build-rootfs-m4.sh`
+    (M4c base + M3 tools + cryptsetup tools + sysroot dracdisk;
+    image `initramfs-m4` 40 MB / 645 entries; chroot smoke:
+    cryptsetup 2.8.9 runs, all 19 binaries resolve) +
+    `test-m4-boot.py` (`luks` + `luks-persist` scenarios). Findings
+    so far: (1) the rootfs lib scan must run to a FIXED POINT —
+    cryptsetup needs only libcryptsetup+libpopt directly, but
+    libcryptsetup needs libdevmapper/libgcrypt/libgpg-error/
+    libjson-c; the first m4 image failed its chroot check on
+    libdevmapper.so.1.02. (2) cryptsetup 2.8.9 uses Argon2 from
+    **libgcrypt** (`GCRY_KDF_ARGON2` — configure: "Argon2 in gcrypt
+    lib is used"), so libargon2.so.1 is correctly ABSENT from the
+    image even though M4b built it. (3) `/dev/mapper` already exists
+    at boot (dracdev creates it as the parent of the control node)
+    and `/dev/mapper/control` is `crw-rw----` (dracdev 0660), while
+    libdevmapper creates mapper nodes 0600 (`brw-------`). (4) First
+    `luks` run: **42/45 PASS** — format/dump/open/close, wrong
+    passphrase, fs-inside, reopen all pass; the 3 failures were all
+    test-pattern bugs (the two node modes above + a `Version: 2`
+    expect that timed out while later expects passed on the same
+    output block — the dump line was processed late by dracsh, so
+    the dump now runs through run_rc, whose RC=0 expect guarantees
+    the output is buffered first). Re-run in progress. **Update:
+    run 3 — 46/46 PASS (log `m4-luks-run3.log`):** all guards,
+    format, both dumps (UUID matches cryptsetup's own dump
+    exactly), open/close, wrong passphrase, fs-inside, reopen +
+    sentinel intact, clean poweroff, QEMU exit 0. `luks-persist`
+    two-boot scenario in progress.
 - **M5 — snapshots / rollback:** btrfs subvolume snapshots via
   `dracdisk snapshot create/list/delete/rollback <subvol>` (ioctl
   `BTRFS_IOC_SNAP_CREATE_V2` via own FFI — no shelling out to `btrfs`
@@ -273,6 +334,18 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
 - Phase 3 debt stands (bash patches, no fork-bomb guard, EPIPE panics,
   `/dev/pts` not mounted, getty-tty1 coldplug race, dracsh `pipefail`
   etc. — see `docs/PHASE3-REPORT.md` §12).
+- **SHA-256 is implemented twice:** `crates/drac-coreutils/src/hash.rs`
+  (applets) and `crates/dracdisk/src/sha256.rs` (LUKS2 header checksum).
+  The duplication is deliberate — dracdisk stays a zero-dependency
+  crate usable in the initramfs without coreutils — but if a shared
+  hash crate is ever extracted (installer work, Phase 9), the dracdisk
+  copy should be replaced by it.
+- **dracsh input-window race (Phase 3 debt, new evidence 2026-11-25):**
+  the M4 `luks` run showed a line sent by the driver being processed
+  late (a content expect timed out after 30 s while later expects
+  passed on the same output block). The QEMU drivers work around it
+  with `wait_prompt` + `run_rc`; the underlying dracsh cooked↔raw
+  transition race still needs a real fix.
 - Kernel modules remain unsigned; `KEXEC=y` remains (Phase 18
   hardening). New attack surface this phase (LUKS passphrase handling,
   partition-table parsers, btrfs ioctls) gets fuzz targets in the M7
