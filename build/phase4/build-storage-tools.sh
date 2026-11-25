@@ -209,8 +209,11 @@ step_libtinfo() {
   # the same silent-host-linkage class as Phase 3's bash leak (see
   # build/phase3/build-bash.sh header). RESUME9 verify caught it:
   # "fdisk resolves libtinfo.so.6 => /lib/x86_64-linux-gnu/".
-  # This step rebuilds ncurses 6.6 with Phase 3's exact flags PLUS
-  # --with-termlib, and installs ONLY the termlib files into the
+  # This step rebuilds ncurses 6.6 with Phase 3's flags PLUS
+  # --with-termlib and MINUS --enable-widec (a separate NARROW
+  # configure: the wide build names the termlib libtinfow with SONAME
+  # libtinfow.so.6, which -ltinfo cannot use — a file rename does not
+  # change the SONAME), and installs ONLY the termlib files into the
   # sysroot — NOT a full `make install`, which would replace
   # libncursesw (bash's library, gated in Phase 3) with the
   # termlib-split variant. No shipped binary links both libraries,
@@ -236,10 +239,19 @@ step_libtinfo() {
   tar xf "../sources/ncurses-${NCURSES_VER}.tar.gz" || { echo "extract failed"; exit 1; }
   cd "ncurses-${NCURSES_VER}"
   # Flags identical to Phase 3 (build/phase3/build-bash.sh step_ncurses)
-  # plus --with-termlib. BUILD_CC: ncurses builds host tools it runs.
+  # PLUS --with-termlib, MINUS --enable-widec. The wide build names
+  # the termlib libtinfow (SONAME libtinfow.so.6) — a file rename cannot
+  # fix that, since -ltinfo records the SONAME, so the termlib is built
+  # from a separate NARROW configure (--disable-widec), whose SONAME is
+  # libtinfo.so.6 — the name util-linux links. (RESUME10 caught this:
+  # the wide build produced libtinfow.so.6.6 only, and the step's
+  # libtinfo.so.6 assert failed.) BUILD_CC: ncurses builds host tools
+  # it runs. No versioned symbols: same as Phase 3's libncursesw —
+  # the util-linux rebuild below links against this same library, so
+  # its references are unversioned and resolve.
   ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
     --prefix=/usr --libdir=/usr/lib64 \
-    --with-shared --without-debug --enable-widec \
+    --with-shared --without-debug --disable-widec \
     --without-ada --without-cxx-binding --without-tests \
     --without-manpages --without-progs --with-termlib \
     CC="$WRAP" BUILD_CC="gcc-12" || { echo "ncurses configure failed"; exit 1; }
