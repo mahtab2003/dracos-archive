@@ -9,8 +9,17 @@
 //! * `Q_GETQUOTA`/`Q_SETQUOTA` copy a `struct if_dqblk` (8×u64 + u32
 //!   `valid`, 72 bytes) — the same layout as glibc's `struct dqblk`.
 //!   Block limits are in 1 KiB units (`QIF_DQBLKSIZE_BITS 10`).
-//! * `Q_GETQUOTA` on a filesystem with quotas off returns `ESRCH` —
-//!   that is the probe `quota on`/`report` use for on/off state.
+//! * The on/off probe is `Q_GETINFO`, **not** `Q_GETQUOTA`: `Q_GETQUOTA`
+//!   reads the stored record from the quota file and succeeds even
+//!   after `Q_QUOTAOFF` (verified in the first M6 QEMU run —
+//!   `quota off` returned success, the write past the limit then
+//!   succeeded, yet `Q_GETQUOTA` still returned the record). `Q_GETINFO`
+//!   returns `ESRCH` when accounting is off (`quota_getinfo` checks
+//!   `QCI_ACCT_ENABLED`). Note the `QCI_LIMITS_ENFORCED` bit is *not*
+//!   exposed in `struct if_dqinfo` (only `DQF_SYS_FILE` /
+//!   `DQF_ROOT_SQUASH` are copied out), so the probe pairs `Q_GETINFO`
+//!   success with the `usrquota`/`grpquota` mount option — the option
+//!   is what gates limits at enable time.
 //! * For ext4 with the `QUOTA` feature (`mkfs.ext4 -O quota`, hidden
 //!   quota inodes 3/4), quotas are enabled at mount time when the
 //!   `usrquota`/`grpquota` mount option is given (`ext4_enable_quotas`);
@@ -230,11 +239,13 @@ fn mount_has_option(mount: &Mount, opt: &str) -> bool {
     mount.options.split(',').any(|o| o == opt)
 }
 
-/// Quotas are enforced for `qtype` when `Q_GETQUOTA` succeeds *and*
-/// the mount option is present (usage tracking alone is not
-/// enforcement — see the module docs).
+/// Quotas are enforced for `qtype` when accounting is active
+/// (`Q_GETINFO` succeeds — it returns `ESRCH` when accounting is off)
+/// *and* the mount option is present (usage tracking alone is not
+/// enforcement — see the module docs). `Q_GETQUOTA` is NOT a probe:
+/// it reads the stored record and succeeds even after `Q_QUOTAOFF`.
 fn quota_is_on(dev: &Path, qtype: QuotaType, mount: &Mount) -> bool {
-    mount_has_option(mount, qtype.mount_option()) && get_quota(dev, qtype, 0).is_ok()
+    mount_has_option(mount, qtype.mount_option()) && get_info(dev, qtype).is_ok()
 }
 
 /// Resolve a user/group name or numeric id against the passwd/group
@@ -653,9 +664,11 @@ pub fn cmd_quota_report(
     Ok(())
 }
 
-/// `Q_GETINFO` — grace times and flags for a type (used by the
-/// security review / debugging; not wired to a CLI subcommand yet).
-#[allow(dead_code)]
+/// `Q_GETINFO` — grace times and flags for a type. The probe
+/// (`quota_is_on`) uses this: it returns `ESRCH` when accounting is
+/// off for the type. Note `dqi_flags` carries only `DQF_SYS_FILE` /
+/// `DQF_ROOT_SQUASH` — the kernel does not expose `QCI_LIMITS_ENFORCED`
+/// through this struct.
 pub fn get_info(dev: &Path, qtype: QuotaType) -> Result<DqInfo, i32> {
     let mut info = DqInfo::default();
     quotactl_raw(
@@ -813,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn quota_is_on_needs_option_and_quotactl() {
+    fn quota_is_on_needs_option_and_getinfo() {
         // On this host /dev/vda is not mounted with usrquota (and
         // likely does not exist), so the probe must be false — never
         // true on a fabricated mount.

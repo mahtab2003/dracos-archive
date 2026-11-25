@@ -115,7 +115,27 @@ def wait_prompt(guest, timeout=10):
 
 
 def send_cmd(guest, text):
-    """Send one command line, waiting for the prompt first (see above)."""
+    """Send one command line, waiting for the prompt first (see above).
+
+    Then verify the line actually reached the shell: dracsh echoes
+    input, so the tail of the command must appear in the buffer. If
+    it does not within 3 s, the line was lost to the dracsh
+    input-window race (Phase 3 debt — the first M6 run lost the
+    external-scenario mount line this way, cascading the whole
+    scenario) — wait for a fresh prompt and resend once.
+    """
+    wait_prompt(guest)
+    mark = len(guest.buf)
+    guest.send(text)
+    tail = text.rstrip("\n")[-25:]
+    end = time.time() + 3
+    while time.time() < end:
+        guest._drain()
+        if tail.encode() in guest.buf[mark:]:
+            return
+        time.sleep(0.2)
+        guest._pump(0.2)
+    print("send_cmd: echo missing, resending once", flush=True)
     wait_prompt(guest)
     guest.send(text)
 
@@ -218,7 +238,7 @@ def quota_file_size(guest, chk, path, lo, hi, name):
 
 def scenario_quota_hidden(guest, chk):
     """Quotas via the hidden inodes (mkfs.ext4 -O quota)."""
-    run_rc(guest, chk, "mkfs.ext4 -O quota /dev/vda",
+    run_rc(guest, chk, "mkfs.ext4 -F -O quota /dev/vda",
            "mkfs.ext4 -O quota on vda", timeout=120)
     run_rc(guest, chk, "dumpe2fs -h /dev/vda | grep -i quota",
            "dumpe2fs shows the quota feature")
@@ -290,7 +310,7 @@ def scenario_quota_hidden(guest, chk):
 
 def scenario_quota_external(guest, chk):
     """Quotas via the external-file Q_QUOTAON path (no -O quota)."""
-    run_rc(guest, chk, "mkfs.ext4 /dev/vda",
+    run_rc(guest, chk, "mkfs.ext4 -F /dev/vda",
            "external-file: mkfs.ext4 without -O quota", timeout=120)
     run_rc(guest, chk,
            "mkdir -p /mnt/q && mount -o usrquota,grpquota /dev/vda /mnt/q",
@@ -337,7 +357,7 @@ def scenario_quota(guest, chk):
 def scenario_quota_persist_boot1(guest, chk):
     if not boot_and_login_root(guest, chk):
         return
-    run_rc(guest, chk, "mkfs.ext4 -O quota /dev/vda",
+    run_rc(guest, chk, "mkfs.ext4 -F -O quota /dev/vda",
            "persist boot1: mkfs.ext4 -O quota", timeout=120)
     run_rc(guest, chk,
            "mkdir -p /mnt/q && mount -o usrquota,grpquota /dev/vda /mnt/q",
