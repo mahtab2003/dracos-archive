@@ -116,6 +116,26 @@ fn coldplug_creates_real_nodes() {
     // Nested parent directory was created for snd/controlC0.
     assert!(dev.join("snd").is_dir());
 
+    // Standard /dev symlinks are created by coldplug too (M4c: bash
+    // process substitution needs /dev/fd).
+    for (name, target) in [
+        ("fd", "/proc/self/fd"),
+        ("stdin", "/proc/self/fd/0"),
+        ("stdout", "/proc/self/fd/1"),
+        ("stderr", "/proc/self/fd/2"),
+    ] {
+        let p = dev.join(name);
+        assert!(
+            fs::symlink_metadata(&p).unwrap().file_type().is_symlink(),
+            "/dev/{name} is not a symlink"
+        );
+        assert_eq!(
+            fs::read_link(&p).unwrap().to_str().unwrap(),
+            target,
+            "/dev/{name} wrong target"
+        );
+    }
+
     // Second run is idempotent: nodes already present, exit 0.
     let out2 = Command::new(bin())
         .args([

@@ -306,6 +306,22 @@ own Rust shell and core tools, linked against the Phase 1 sysroot glibc
     follows GNU for tty names (`pts/0`) where busybox prints the raw
     `major,minor` (`136,0`) — the parity case normalises the column.
   - **M4c next:** bash built from source (pinned) as `/bin/bash`.
+  - **M4c — DONE 2026-11-25:** bash **5.3** + ncurses **6.6** (both
+    SHA256-verified from two mirrors), sysroot-linked, `/bin/bash` in
+    the Core rootfs with terminfo db; QEMU main 21/21, bash corpus
+    33/33 (19/19 cases identical host/sysroot/guest), break-it 18/18;
+    M4b regressions 21/21 + 62/62 on the M4c image. **Two real bugs
+    found and fixed:** (1) the first bash build silently linked the
+    HOST libtinfo 6.3 (ncurses 6.6 has no separate libtinfo; gcc's
+    multilib dir is not sysroot-prefixed) — rebuilt with
+    `bash_cv_termcap_lib=libncursesw`, and the verify step now asserts
+    every resolved lib path is under the sysroot; (2) the guest had no
+    `/dev/fd`, so bash process substitution failed — dracdev now
+    creates the standard `/dev` symlinks after coldplug
+    (`fd`/`stdin`/`stdout`/`stderr` → `/proc/self/fd*`). Harness fix:
+    the M4c driver filters dracinit log lines from the corpus
+    comparison (a getty-tty1 restart line landed mid-corpus).
+    **Phase 3 DONE — see `docs/PHASE3-REPORT.md`.**
 
 ## dracsh grammar (M1 subset)
 

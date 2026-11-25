@@ -4,6 +4,9 @@
 //! each device's `uevent` file for `DEVNAME`, and `mknod` any missing node
 //! under `/dev`. Hotplug: listen on `NETLINK_KOBJECT_UEVENT` for
 //! `add`/`remove`/`change` events and create/remove nodes accordingly.
+//! After coldplug, the standard `/dev` symlinks (`fd`, `stdin`, `stdout`,
+//! `stderr` → `/proc/self/fd…`) are created — they are not devices, so
+//! no uevent ever creates them, but shells and tools expect them.
 //!
 //! No external crates: netlink + `mknod` go through the FFI in [`sys`].
 //! All roots are configurable ([`Config`]) so host tests can run against a
@@ -193,6 +196,119 @@ pub fn create_node(dev_root: &Path, device: &Device) -> io::Result<NodeOutcome> 
     // persisted (found 2026-11-25 by the live mode test).
     fs::set_permissions(&path, fs::Permissions::from_mode(want_perm))?;
     Ok(NodeOutcome::Created)
+}
+
+/// Standard `/dev` symlinks every Linux system provides, created by
+/// dracdev after coldplug (they are not devices, so no uevent ever
+/// creates them — but programs expect them):
+///   /dev/fd     -> /proc/self/fd      (process substitution `<(...)`,
+///                                     `>(...)` and anything opening
+///                                     `/dev/fd/N` needs this)
+///   /dev/stdin  -> /proc/self/fd/0
+///   /dev/stdout -> /proc/self/fd/1
+///   /dev/stderr -> /proc/self/fd/2
+/// The targets are per-process (`self` = whoever opens the link), which
+/// is the standard semantics. A static symlink in the rootfs image would
+/// be hidden by the devtmpfs mount over `/dev`, so dracdev must create
+/// them at boot. Found 2026-11-25: bash 5.3 process substitution failed
+/// in the M4c guest (`/dev/fd/63: No such file or directory`) because
+/// `/dev/fd` did not exist.
+pub const STANDARD_LINKS: [(&str, &str); 4] = [
+    ("fd", "/proc/self/fd"),
+    ("stdin", "/proc/self/fd/0"),
+    ("stdout", "/proc/self/fd/1"),
+    ("stderr", "/proc/self/fd/2"),
+];
+
+/// What `create_standard_links` did for one link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkOutcome {
+    /// A new symlink was created.
+    Created,
+    /// A symlink with the right target already existed.
+    AlreadyPresent,
+    /// A stale entry (wrong target, regular file, wrong-type node) was
+    /// replaced by the correct symlink.
+    Replaced,
+}
+
+/// Create one standard link under `dev_root`. An existing symlink with
+/// the right target is left alone; any other existing entry is removed
+/// first (never followed) and replaced. A directory at the path is an
+/// error — directories are never removed.
+pub fn create_standard_link(dev_root: &Path, name: &str, target: &str) -> io::Result<LinkOutcome> {
+    let path = dev_root.join(name);
+    match fs::symlink_metadata(&path) {
+        Ok(md) => {
+            if md.file_type().is_symlink() {
+                if let Ok(existing) = fs::read_link(&path) {
+                    if existing.as_os_str() == target {
+                        return Ok(LinkOutcome::AlreadyPresent);
+                    }
+                }
+            }
+            // Stale entry: remove the entry itself (never follow a
+            // symlink) and recreate it below. Directories fail here
+            // (remove_file errors on them) — that is the safe outcome.
+            fs::remove_file(&path)?;
+            std::os::unix::fs::symlink(target, &path)?;
+            Ok(LinkOutcome::Replaced)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            std::os::unix::fs::symlink(target, &path)?;
+            Ok(LinkOutcome::Created)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Result counts for [`create_standard_links`].
+#[derive(Debug, Default)]
+pub struct StandardLinksStats {
+    pub created: usize,
+    pub present: usize,
+    pub replaced: usize,
+    pub errors: usize,
+}
+
+/// Create all [`STANDARD_LINKS`] under `dev_root`. Per-link failures are
+/// logged and counted, so one bad entry never aborts the rest.
+pub fn create_standard_links(dev_root: &Path, log: &Logger) -> StandardLinksStats {
+    let mut stats = StandardLinksStats::default();
+    if !Path::new("/proc/self/fd").exists() {
+        log.warn(
+            "dracdev",
+            "create_standard_links: /proc/self/fd is not reachable (is /proc mounted?) — links will dangle until it is",
+        );
+    }
+    for (name, target) in STANDARD_LINKS {
+        match create_standard_link(dev_root, name, target) {
+            Ok(LinkOutcome::Created) => stats.created += 1,
+            Ok(LinkOutcome::AlreadyPresent) => stats.present += 1,
+            Ok(LinkOutcome::Replaced) => {
+                log.warn(
+                    "dracdev",
+                    &format!("standard link: replaced stale entry /dev/{name}"),
+                );
+                stats.replaced += 1;
+            }
+            Err(e) => {
+                log.error(
+                    "dracdev",
+                    &format!("standard link: cannot create /dev/{name}: {e}"),
+                );
+                stats.errors += 1;
+            }
+        }
+    }
+    log.info(
+        "dracdev",
+        &format!(
+            "standard links done: {} created, {} already present, {} replaced, {} errors",
+            stats.created, stats.present, stats.replaced, stats.errors
+        ),
+    );
+    stats
 }
 
 /// Remove `/dev/<devname>` if it exists. Returns `true` when a node was
@@ -391,6 +507,11 @@ pub struct ColdplugStats {
     pub mode_fixed: usize,
     pub skipped: usize,
     pub errors: usize,
+    /// Standard `/dev` symlinks (`fd`, `stdin`, `stdout`, `stderr`).
+    pub links_created: usize,
+    pub links_present: usize,
+    pub links_replaced: usize,
+    pub links_errors: usize,
 }
 
 /// Coldplug scan: for each of `/sys/dev/char` and `/sys/dev/block`, every
@@ -535,6 +656,15 @@ pub fn coldplug(cfg: &Config, log: &Logger) -> ColdplugStats {
             stats.created, stats.present, stats.replaced, stats.mode_fixed, stats.skipped, stats.errors
         ),
     );
+    // Standard /dev symlinks (fd/stdin/stdout/stderr) are not devices —
+    // no uevent creates them — so coldplug creates them explicitly.
+    // They must exist before any login shell starts: bash process
+    // substitution `<(...)` opens /dev/fd/N (M4c).
+    let links = create_standard_links(&cfg.dev_root, log);
+    stats.links_created = links.created;
+    stats.links_present = links.present;
+    stats.links_replaced = links.replaced;
+    stats.links_errors = links.errors;
     stats
 }
 
@@ -696,7 +826,16 @@ mod tests {
         assert_eq!(stats.skipped, 3);
         assert_eq!(stats.created, 0);
         assert_eq!(stats.errors, 0);
-        assert!(fs::read_dir(&dev).unwrap().next().is_none());
+        // No device node was created — but the standard /dev symlinks
+        // (fd/stdin/stdout/stderr) are created by every coldplug, even
+        // one that finds no devices (M4c).
+        let mut entries: Vec<String> = fs::read_dir(&dev)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        entries.sort();
+        assert_eq!(entries, ["fd", "stderr", "stdin", "stdout"]);
+        assert_eq!(stats.links_created, 4);
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -710,6 +849,70 @@ mod tests {
         let stats = coldplug(&cfg, &log);
         assert_eq!(stats.errors, 2); // char + block listings both fail
         assert_eq!(stats.created, 0);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn standard_links_created_and_idempotent() {
+        let base = std::env::temp_dir().join("dracdev-stdlinks-test");
+        let _ = fs::remove_dir_all(&base);
+        let dev = base.join("dev");
+        fs::create_dir_all(&dev).unwrap();
+        let log = Logger::console_only(draclog::Level::Error);
+        let stats = create_standard_links(&dev, &log);
+        assert_eq!(stats.errors, 0);
+        assert_eq!(stats.created, 4);
+        assert_eq!(stats.present, 0);
+        for (name, target) in STANDARD_LINKS {
+            let p = dev.join(name);
+            assert!(
+                fs::symlink_metadata(&p).unwrap().file_type().is_symlink(),
+                "/dev/{name} is not a symlink"
+            );
+            assert_eq!(
+                fs::read_link(&p).unwrap().to_str().unwrap(),
+                target,
+                "/dev/{name} wrong target"
+            );
+        }
+        // Second run: all already present, nothing recreated.
+        let stats2 = create_standard_links(&dev, &log);
+        assert_eq!(stats2.errors, 0);
+        assert_eq!(stats2.created, 0);
+        assert_eq!(stats2.present, 4);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn standard_links_replace_stale_entries() {
+        let base = std::env::temp_dir().join("dracdev-stdlinks-stale-test");
+        let _ = fs::remove_dir_all(&base);
+        let dev = base.join("dev");
+        fs::create_dir_all(&dev).unwrap();
+        // A regular file where the fd link belongs.
+        fs::write(dev.join("fd"), "not a link").unwrap();
+        // A symlink with the wrong target where stdin belongs.
+        std::os::unix::fs::symlink("/etc/passwd", dev.join("stdin")).unwrap();
+        // A directory where stdout belongs: must NOT be removed.
+        fs::create_dir_all(dev.join("stdout")).unwrap();
+        let log = Logger::console_only(draclog::Level::Error);
+        let stats = create_standard_links(&dev, &log);
+        assert_eq!(stats.created, 1); // stderr only
+        assert_eq!(stats.replaced, 2); // fd + stdin
+        assert_eq!(stats.errors, 1); // stdout is a directory
+        assert_eq!(
+            fs::read_link(dev.join("fd")).unwrap().to_str().unwrap(),
+            "/proc/self/fd"
+        );
+        assert_eq!(
+            fs::read_link(dev.join("stdin")).unwrap().to_str().unwrap(),
+            "/proc/self/fd/0"
+        );
+        assert!(dev.join("stdout").is_dir(), "directory was removed?!");
+        assert_eq!(
+            fs::read_link(dev.join("stderr")).unwrap().to_str().unwrap(),
+            "/proc/self/fd/2"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
