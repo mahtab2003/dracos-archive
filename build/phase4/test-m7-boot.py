@@ -18,17 +18,24 @@ gate scenarios the per-milestone drivers did not cover:
   breakit        single boot: corrupt GPT header (bad CRC, bad magic,
                  bad MBR signature), truncated LUKS header (zeroed
                  JSON area, zeroed binary header), mkfs on a too-small
-                 loop device, write to a full filesystem, bad fstab
-                 entry, snapshot guards (delete of a mounted
-                 subvolume, create into a read-only subvolume),
-                 corrupted external quota files. Every case must fail
-                 CLEANLY (non-zero exit, error message, no panic, no
-                 hang) and the system must recover to a working state.
-  powercut       two boots: boot1 starts a slow mkfs.ext4 (2 GiB
-                 drive, lazy init off) in the background and the
-                 driver hard-kills QEMU mid-format (SIGKILL = power
-                 cut); boot2 must find no valid ext4 signature, then
-                 re-format + mount + sentinel + fsck clean.
+                 loop device (64 KiB — mke2fs refuses it), write to a
+                 full filesystem, bad fstab entry, snapshot guards
+                 (delete of a mounted subvolume, create into a
+                 read-only subvolume), corrupted external quota files
+                 (corrupted while quotas are OFF — the kernel refuses
+                 writes to a loaded quota file with EPERM, so the
+                 corruption step must run after `quota off`). Every
+                 case must fail CLEANLY (non-zero exit, error message,
+                 no panic, no hang) and the system must recover to a
+                 working state.
+  powercut       two boots: boot1 starts a slow mkfs.ext4 (8 GiB
+                 drive, lazy init off) in the background on a
+                 freshly zeroed drive and the driver hard-kills QEMU
+                 mid-format (SIGKILL = power cut) — the kill lands
+                 only after a probe proves mkfs is still running
+                 with no ext4 signature yet; boot2 must find no
+                 valid ext4 signature, then re-format + mount +
+                 sentinel + fsck clean.
 
 Usage:
   test-m7-boot.py [--initrd PATH] [--scenario NAME] [--logdir DIR]
@@ -139,13 +146,20 @@ class SingleGuest(Guest):
         return False
 
 
-def make_drive(path, mb):
+def make_drive(path, mb, zero=False):
     """Create or grow a sparse test-drive image to `mb` MiB.
 
     `truncate` growing an existing file preserves its contents, so
     boot2 sees boot1's filesystem on a bigger disk (same pattern as
-    the M3b resize test).
+    the M3b resize test). With `zero=True` the file is truncated to
+    0 first, so no stale filesystem signature survives — the
+    powercut scenario needs a blank drive, or boot2 would find the
+    previous scenario's ext4 superblock and the "no signature after
+    the cut" check would be meaningless (that is what failed the
+    first M7 gate run: the drive still held breakit's ext4 fs).
     """
+    if zero:
+        subprocess.run(["truncate", "-s", "0", path], check=True)
     subprocess.run(["truncate", "-s", f"{mb}M", path], check=True)
     print(f"test drive: {path} ({mb} MiB)", flush=True)
 
@@ -377,7 +391,9 @@ def scenario_breakit(guest, chk):
     _, mark = run_rc(guest, chk, "dracdisk luksDump /dev/vda",
                      "breakit: luksDump on the fresh volume")
     chk.record("breakit: luksDump reports version 2",
-               expect_fresh(guest, r"Version: 2", mark))
+               # dracdisk prints cryptsetup-style aligned output:
+               # "Version:        2" (luks.rs), not "Version: 2".
+               expect_fresh(guest, r"Version:\s+2", mark))
     # Zero the JSON area (starts at byte 4096): checksum must fail.
     run_rc(guest, chk,
            "dd if=/dev/zero of=/dev/vda bs=4096 count=1 seek=1 conv=notrunc",
@@ -398,18 +414,22 @@ def scenario_breakit(guest, chk):
     no_panic(guest, chk, mark, "breakit: LUKS magic failure")
 
     # --- 3. mkfs on a too-small device (loop) ---
-    run_rc(guest, chk, "dd if=/dev/zero of=/tmp/tiny.img bs=1024 count=512",
-           "breakit: 512 KiB backing file for the loop device")
+    # 512 KiB is NOT too small: mke2fs creates a journal-less ext4
+    # there ("Filesystem too small for a journal" is a warning, and
+    # the tool exits 0 — verified on the host). 64 KiB is genuinely
+    # too small: "Not enough space to build proposed filesystem".
+    run_rc(guest, chk, "dd if=/dev/zero of=/tmp/tiny.img bs=1024 count=64",
+           "breakit: 64 KiB backing file for the loop device")
     mark = send_marked(guest,
                        "losetup -f --show /tmp/tiny.img || "
                        "(mknod /dev/loop0 b 7 0; losetup /dev/loop0 /tmp/tiny.img; echo /dev/loop0)\n")
     chk.record("breakit: loop device attached (losetup or mknod fallback)",
                expect_fresh(guest, r"/dev/loop0", mark, timeout=60))
     _, mark = run_rc_fail(guest, chk, "dracdisk mkfs ext4 --force /dev/loop0",
-                          "breakit: mkfs.ext4 on a 512 KiB device fails cleanly",
+                          "breakit: mkfs.ext4 on a 64 KiB device fails cleanly",
                           timeout=60)
     chk.record("breakit: tiny-mkfs failure is a size error, not a crash",
-               expect_fresh(guest, r"too small|smaller|minimum|too little", mark))
+               expect_fresh(guest, r"Not enough space|too small|smaller|minimum|too little", mark))
     no_panic(guest, chk, mark, "breakit: tiny-mkfs failure")
     run_rc(guest, chk, "losetup -d /dev/loop0",
            "breakit: loop device detached")
@@ -493,6 +513,13 @@ def scenario_breakit(guest, chk):
            "breakit: umount btrfs")
 
     # --- 7. corrupted external quota files ---
+    # The corruption itself must happen while quotas are OFF: the
+    # kernel refuses writes to a loaded quota file (open for write
+    # returns EPERM — the first M7 gate run proved it: dd failed
+    # with "Operation not permitted" while quotas were on). The
+    # adversarial case is therefore: corrupt the file while off,
+    # then `quota on` must fail CLEANLY (not crash, not silently
+    # succeed) and `quota report` must still run.
     run_rc(guest, chk, "mkfs.ext4 -F /dev/vda",
            "breakit: mkfs.ext4 for the quota-corruption test", timeout=120)
     run_rc(guest, chk,
@@ -502,21 +529,29 @@ def scenario_breakit(guest, chk):
            "breakit: quota on (external files)")
     run_rc(guest, chk, "dracdisk quota set /dev/vda user drac 1024 2048",
            "breakit: quota set drac 1024/2048")
+    run_rc(guest, chk, "dracdisk quota off /dev/vda",
+           "breakit: quota off before corrupting the store")
     run_rc(guest, chk,
            "dd if=/dev/urandom of=/mnt/q/aquota.user bs=512 count=4 conv=notrunc",
            "breakit: corrupt aquota.user with random bytes")
+    _, mark = run_rc_fail(guest, chk, "dracdisk quota on /dev/vda",
+                          "breakit: quota on with a corrupt store fails cleanly")
+    no_panic(guest, chk, mark, "breakit: corrupt-store quota on")
     _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda",
                      "breakit: quota report on a corrupted store runs without crashing")
     no_panic(guest, chk, mark, "breakit: quota report on corrupt store")
-    # Quota on again must fail cleanly (the kernel rejects the corrupt
-    # file) — or succeed if the kernel tolerates it; either way no crash.
-    mark = send_marked(guest, "dracdisk quota off /dev/vda; echo RC=$?\n")
-    expect_fresh(guest, r"RC=\d+\r\n", mark, timeout=60)
+    _, mark = run_rc(guest, chk, "dracdisk quota off /dev/vda",
+                     "breakit: quota off after corruption")
     no_panic(guest, chk, mark, "breakit: quota off after corruption")
     run_rc(guest, chk, "umount /mnt/q",
            "breakit: umount after quota corruption")
+    # rm -f: the driver resends a command whose echo it missed
+    # (dracsh input-window race, Phase 3 debt), so a plain `rm`
+    # would fail on the second execution with ENOENT after the
+    # first one removed the files — that is what failed this check
+    # in the first M7 gate run.
     run_rc(guest, chk,
-           "mount -o usrquota,grpquota /dev/vda /mnt/q && rm /mnt/q/aquota.user /mnt/q/aquota.group",
+           "mount -o usrquota,grpquota /dev/vda /mnt/q && rm -f /mnt/q/aquota.user /mnt/q/aquota.group",
            "breakit: remount and remove the corrupt quota files")
     run_rc(guest, chk, "dracdisk quota on /dev/vda",
            "breakit: quota on again after removing corrupt files")
@@ -539,8 +574,10 @@ def scenario_powercut_boot1(guest, chk):
     mark = send_marked(guest, "ls -l /dev/vda\n")
     chk.record("/dev/vda node exists",
                expect_fresh(guest, r"brw-rw----.* /dev/vda", mark))
-    # Slow format: 2 GiB drive, lazy inode/journal init OFF, so mkfs
+    # Slow format: 8 GiB drive, lazy inode/journal init OFF, so mkfs
     # spends seconds writing inode tables — the kill below lands mid-format.
+    # The drive was zeroed on the host before this boot, so there is no
+    # stale superblock for boot2 to mistake for a completed format.
     mark = send_marked(guest,
                        "mkfs.ext4 -F -E lazy_itable_init=0,lazy_journal_init=0 "
                        "/dev/vda > /tmp/mkfs.log 2>&1 &\n")
@@ -548,7 +585,30 @@ def scenario_powercut_boot1(guest, chk):
     # that proves dracsh backgrounded the job instead of blocking.
     chk.record("powercut: mkfs started in the background (prompt returned)",
                wait_prompt(guest, timeout=10))
-    time.sleep(2)
+    # Kill only once a probe proves the cut is really mid-format:
+    # mkfs still running AND no ext4 signature yet (mke2fs writes the
+    # superblock last, so a signature now would mean the format
+    # finished before the kill — the first M7 run slept a fixed 2 s
+    # and cut after the format had already completed on a stale
+    # drive). The 8 GiB drive keeps the format open for seconds at
+    # the ~19 MB/s this guest writes; poll until the probe confirms.
+    probe = ("blkid /dev/vda 2>/dev/null | grep -q ext4 && echo SIG-YES || echo SIG-NO; "
+             "ps | grep -q \"[m]kfs.ext4\" && echo RUN-YES || echo RUN-NO\n")
+    mid_format = False
+    end = time.time() + 60
+    while time.time() < end:
+        mark = send_marked(guest, probe)
+        if not expect_fresh(guest, r"SIG-(YES|NO)\r\nRUN-(YES|NO)", mark, timeout=10):
+            continue  # probe output lost/garbled; retry
+        m = None
+        for m in re.finditer(rb"SIG-(YES|NO)\r\nRUN-(YES|NO)", guest.buf[mark:]):
+            pass
+        if m is None:
+            continue
+        mid_format = (m.group(1) == b"NO" and m.group(2) == b"YES")
+        break
+    chk.record("powercut: mkfs still running with no ext4 signature (mid-format)",
+               mid_format)
     # Hard kill = power cut. No clean shutdown, no sync.
     print("powercut: killing QEMU mid-format (SIGKILL)", flush=True)
     guest.proc.kill()
@@ -588,20 +648,22 @@ SCENARIOS = {
 
 
 def run_one(initrd, logdir, stamp, tag, scenario_fn, guest_cls,
-            drives, drive_mb=None):
+            drives, drive_mb=None, zero_drives=False):
     """Boot one guest, run scenario_fn, return (Check, log_path).
 
     `drive_mb` is one size for every drive, or a list parallel to
     `drives` (the resize-online scenario needs different sizes:
     XFS refuses a device under 300 MiB, btrfs is happy at 128 MiB).
+    `zero_drives` truncates each image to 0 first, so no stale
+    filesystem signature survives (powercut boot1).
     """
     if drive_mb is not None:
         if isinstance(drive_mb, (list, tuple)):
             for d, mb in zip(drives, drive_mb):
-                make_drive(d, mb)
+                make_drive(d, mb, zero=zero_drives)
         else:
             for d in drives:
-                make_drive(d, drive_mb)
+                make_drive(d, drive_mb, zero=zero_drives)
     log_path = os.path.join(logdir, f"m7-{tag}-{stamp}.serial.log")
     print(f"=== {tag} started {stamp} UTC ===", flush=True)
     print(f"initrd: {initrd}", flush=True)
@@ -653,7 +715,7 @@ def main():
     else:  # powercut
         chk1 = run_one(args.initrd, args.logdir, stamp, "powercut-boot1",
                        scenario_powercut_boot1, SingleGuest,
-                       [DRIVE_A], drive_mb=2048)
+                       [DRIVE_A], drive_mb=8192, zero_drives=True)
         # boot1 "fails" by design (the guest is killed); only the
         # kill check matters — boot2 is the verdict. Print boot1's
         # summary for the record anyway.
