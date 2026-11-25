@@ -263,8 +263,7 @@ step_libtinfo() {
   echo "libtinfo NEEDED: $(readelf -d "$SYSROOT/usr/lib64/libtinfo.so.6" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   # Functional check: the exact symbols fdisk/sfdisk use (cur_term via
   # setupterm, del_curterm) — compile + link + RUN under the sysroot
-  # loader against the host terminfo db (TERMINFO points at the host
-  # files; the binary itself runs under the sysroot loader).
+  # loader against the host terminfo db.
   cat > /tmp/m3-libtinfo-test.c <<'EOF'
 #include <stdio.h>
 #include <curses.h> /* OK is defined here, not in term.h (RESUME11: the
@@ -281,7 +280,25 @@ int main(void) {
 EOF
   "$WRAP" -O2 /tmp/m3-libtinfo-test.c -ltinfo -o /tmp/m3-libtinfo-test \
     || { echo "libtinfo link test failed"; exit 1; }
-  TERMINFO=/usr/share/terminfo TERM=xterm \
+  # RESUME12 (2026-11-25): the run test failed even though the binary
+  # links the sysroot libtinfo and the host HAS an xterm entry — because
+  # (a) TERMINFO was forced to /usr/share/terminfo, where the plain
+  # `xterm` entry does NOT exist (only xterm+* variants; the entry lives
+  # in /lib/terminfo/x/xterm), and (b) the cross-built libtinfo's
+  # compiled-in default search path is ONLY /usr/share/terminfo (+
+  # $HOME/.terminfo — verified via strings on libtinfo.so.6.6), so with
+  # TERMINFO unset setupterm("xterm") fails too. Consequence for the
+  # guest image: dracOS must ship its terminfo db under
+  # /usr/share/terminfo (or set TERMINFO/TERMINFO_DIRS) — recorded as
+  # design note, not a defect. The test now discovers the host dir that
+  # actually holds an xterm entry instead of assuming one.
+  local tinfo_dir=""
+  for d in /lib/terminfo /usr/share/terminfo /etc/terminfo; do
+    if [ -f "$d/x/xterm" ]; then tinfo_dir="$d"; break; fi
+  done
+  [ -n "$tinfo_dir" ] || { echo "no host terminfo db holds an xterm entry"; exit 1; }
+  echo "libtinfo test: using host terminfo dir $tinfo_dir"
+  TERMINFO="$tinfo_dir" TERM=xterm \
     "$LOADER" --library-path "$LIBPATH" /tmp/m3-libtinfo-test \
     || { echo "libtinfo run test failed"; exit 1; }
   rm -f /tmp/m3-libtinfo-test.c /tmp/m3-libtinfo-test
