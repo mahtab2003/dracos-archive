@@ -267,7 +267,13 @@ step_utillinux() {
 # lives in the main staging dir from step_utillinux). mkswap is required
 # by M6 (zram); findmnt's role is already covered by `dracdisk mounts`.
 build_utillinux_extra() {
-  local ver="$UTILLINUX_VER" dir="util-linux-${ver}-extra"
+  # BUGFIX (2026-11-25, m3d failure): `local ver=... dir="...${ver}..."`
+  # on ONE line expands ${ver} BEFORE the local takes effect, so under
+  # `set -u` it dies with "ver: unbound variable" the first time this
+  # function runs (m3d, 08:00 UTC — util-linux itself had installed
+  # cleanly). Split the declarations so `ver` is bound first.
+  local ver="$UTILLINUX_VER"
+  local dir="util-linux-${ver}-extra"
   mkdir -p src
   cd src
   rm -rf "$dir"
