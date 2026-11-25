@@ -429,7 +429,7 @@ pub fn snapshot_delete(path: &Path, force: bool) -> Result<(), String> {
             path.display()
         ));
     }
-    if is_mountpoint(path)? {
+    if is_mounted_subvol_in(Path::new("/proc"), path, info.treeid)? {
         return Err(format!(
             "{}: refusing to delete a mounted subvolume (id {})",
             path.display(),
@@ -454,10 +454,30 @@ pub fn snapshot_delete(path: &Path, force: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// True when `path` is a mountpoint in `/proc/mounts`.
-fn is_mountpoint(path: &Path) -> Result<bool, String> {
-    let mounts = read_mounts(Path::new("/proc")).map_err(|e| format!("read /proc/mounts: {e}"))?;
-    Ok(mounts.iter().any(|m| Path::new(&m.mountpoint) == path))
+/// True when the subvolume with `treeid` is mounted anywhere in the
+/// guest. Two signals: the path itself is a mountpoint, or a btrfs
+/// mount's options carry `subvolid=N` for this id (the kernel's btrfs
+/// `show_options` prints both `subvolid=` and `subvol=` for every
+/// btrfs mount — including a plain mount of the filesystem, whose id
+/// is the top-level 5, so a mounted default subvolume is caught too).
+fn is_mounted_subvol_in(proc_root: &Path, path: &Path, treeid: u64) -> Result<bool, String> {
+    let mounts = read_mounts(proc_root)
+        .map_err(|e| format!("read {}: {e}", proc_root.join("mounts").display()))?;
+    for m in &mounts {
+        if Path::new(&m.mountpoint) == path {
+            return Ok(true);
+        }
+        if m.fstype == "btrfs" {
+            for opt in m.options.split(',') {
+                if let Some(id) = opt.strip_prefix("subvolid=") {
+                    if id.parse::<u64>().ok() == Some(treeid) {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// List the subvolumes directly under `dir`. A child directory is a
@@ -737,6 +757,45 @@ mod tests {
     fn statfs_layout() {
         assert_eq!(size_of::<StatFs>(), 120);
         assert_eq!(offset_of!(StatFs, f_type), 0);
+    }
+
+    #[test]
+    fn mounted_subvol_guard_reads_subvolid() {
+        use std::fs;
+        let base = std::env::temp_dir().join(format!(
+            "dracdisk-snap-guard-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        assert!(base.starts_with("/tmp"));
+        fs::create_dir_all(&base).unwrap();
+        fs::write(
+            base.join("mounts"),
+            "/dev/vda /mnt/data btrfs rw,relatime,subvolid=5,subvol=/ 0 0\n\
+             /dev/vda /mnt/root2 btrfs rw,relatime,subvolid=257,subvol=/root 0 0\n\
+             /dev/vda /mnt/other ext4 rw,relatime 0 0\n",
+        )
+        .unwrap();
+        let root = Path::new("/mnt/data/root");
+        // Mounted at /mnt/root2 via subvolid=257.
+        assert!(is_mounted_subvol_in(&base, root, 257).unwrap());
+        // A different id on the same filesystem is not mounted.
+        assert!(!is_mounted_subvol_in(&base, root, 258).unwrap());
+        // The top-level (id 5) IS mounted at /mnt/data — a query for
+        // id 5 answers "mounted" (delete refuses id 5 before this
+        // check anyway, so the pairing never arises in practice).
+        assert!(is_mounted_subvol_in(&base, Path::new("/mnt/data"), 5).unwrap());
+        // The contract is "is the subvolume with this id mounted
+        // anywhere?" — the path only adds the mountpoint-equality
+        // case, so id 257 answers true even from an unrelated path,
+        // while an id mounted nowhere answers false from a path that
+        // is itself not a mountpoint.
+        assert!(is_mounted_subvol_in(&base, Path::new("/mnt/other"), 257).unwrap());
+        assert!(!is_mounted_subvol_in(&base, Path::new("/mnt/nowhere"), 999).unwrap());
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
