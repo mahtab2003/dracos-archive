@@ -204,6 +204,22 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
     14c42b41, one line in `src/popt.c`) — upstream 1.19 is vulnerable,
     no 1.20 release yet. Build order: libgpg-error → libgcrypt →
     popt → json-c → argon2 → LVM2 (device-mapper only) → cryptsetup.
+  - **M4b — DONE 2026-11-25:** build chain, verify EXIT=0
+    (`build/phase4/build-cryptsetup.sh` + `patches/popt-cve-2026-18739.patch`
+    + `run-resume-m4.sh`, log `m4-all.log`). All 7 packages built from
+    source into the sysroot (libgpg-error 1.61, libgcrypt 1.12.4, popt
+    1.19 + CVE patch, json-c 0.19, argon2 20190702, LVM2 libdevmapper
+    2.03.44, cryptsetup 2.8.9); 3 tools staged (cryptsetup /
+    veritysetup / integritysetup 2.8.9), max GLIBC 2.38, sysroot-only
+    linkage. Verified facts for later steps: libgpg-error 1.61 does
+    NOT install gpg-error-config (gpgrt-config is the replacement);
+    json-c 0.19 is CMake-only; argon2 needs OPTTARGET=x86-64 (never
+    native — guest CPU is qemu64) and LIBRARY_REL=lib64; LVM2 2.03.44
+    has no device-mapper-only option (full configure + `make -C
+    libdm`, `--libdir=/usr/lib64` required alongside
+    --with-usrlibdir); cryptsetup 2.8.9 has NO standalone
+    cryptsetup-reencrypt binary (reencrypt is a subcommand) and its
+    public header is libcryptsetup.h; cmake 3.22.1 is a host build dep.
 - **M5 — snapshots / rollback:** btrfs subvolume snapshots via
   `dracdisk snapshot create/list/delete/rollback <subvol>` (ioctl
   `BTRFS_IOC_SNAP_CREATE_V2` via own FFI — no shelling out to `btrfs`
