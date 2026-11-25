@@ -9,27 +9,39 @@
 //! * `Q_GETQUOTA`/`Q_SETQUOTA` copy a `struct if_dqblk` (8×u64 + u32
 //!   `valid`, 72 bytes) — the same layout as glibc's `struct dqblk`.
 //!   Block limits are in 1 KiB units (`QIF_DQBLKSIZE_BITS 10`).
-//! * The on/off probe is `Q_GETINFO` **plus** the `usrquota`/`grpquota`
-//!   mount option — but `Q_GETINFO` alone cannot show "off" for the
-//!   hidden-inode store, and the previous milestone's fix (commit
-//!   729cb6d) was wrong on this point. The M6 QEMU run proved it: after
-//!   `Q_QUOTAOFF` (limits demonstrably off — a 3 MiB write past the
-//!   2 MiB hard limit succeeded) the report still printed "user quotas:
-//!   on". The reason is in the kernel source: `dquot_get_state`
-//!   (`fs/quota/dquot.c`) sets `QCI_ACCT_ENABLED` for every type whose
-//!   quota file is *loaded*, and `sb_has_quota_active`
-//!   (`include/linux/quotaops.h:160`) is `loaded && !suspended` — it
-//!   does not test the enabled flags. `Q_QUOTAOFF` (`ext4_quota_off` →
-//!   `dquot_quota_off` → `dquot_disable(USAGE|LIMITS)`) clears the
-//!   enabled flags but the hidden inode stays loaded, so `Q_GETINFO`
-//!   keeps succeeding. `Q_GETQUOTA` is no better (it reads the stored
-//!   record) and `QCI_LIMITS_ENFORCED` is not exposed in `struct
-//!   if_dqinfo`. So the observable off state is the mount option:
-//!   `quota off` removes the type's option (plain remount) after
-//!   `Q_QUOTAOFF`, and the probe is option-present *and* `Q_GETINFO`
-//!   succeeds. For the external-file store the file is unloaded by
-//!   `Q_QUOTAOFF`, so `Q_GETINFO` fails there anyway — the option
-//!   removal keeps both paths uniform.
+//! * The on/off probe is `Q_XGETQSTAT` **plus** the `usrquota` /
+//!   `grpquota` mount option. `Q_GETINFO` alone cannot show "off":
+//!   it returns `ESRCH` only when the quota file is not *loaded*
+//!   (`quota_getinfo` checks `QCI_ACCT_ENABLED`, which
+//!   `dquot_get_state` sets for every type whose file is loaded and
+//!   not suspended), and `Q_QUOTAOFF` (`dquot_quota_off` =
+//!   `dquot_disable(USAGE|LIMITS)`) clears the enabled flags but
+//!   leaves the hidden inode loaded — so `Q_GETINFO` keeps
+//!   succeeding after `Q_QUOTAOFF` for the hidden-inode store. The
+//!   enforcement state *is* exposed, just not by `Q_GETINFO`:
+//!   `Q_XGETQSTAT` (`XQM_CMD(5)`, `fs/quota/quota.c`
+//!   `quota_getstate`) fills `struct fs_quota_stat`, whose
+//!   `qs_flags` carry `FS_QUOTA_UDQ_ENFD` / `FS_QUOTA_GDQ_ENFD`
+//!   exactly when `dquot_get_state` sees `QCI_LIMITS_ENFORCED`
+//!   (`sb_has_quota_limits_enabled`). The probe is therefore:
+//!   option present **and** the type's `ENFD` bit set. It returns
+//!   `-ENOSYS` when no quota type is active at all, which the probe
+//!   reads as off. `Q_GETQUOTA` is NOT a probe: it reads the stored
+//!   record and succeeds even after `Q_QUOTAOFF`.
+//! * `quota off` is `Q_QUOTAOFF` alone — no remount. The option bits
+//!   cannot be removed while a quota file is loaded:
+//!   `ext4_check_quota_consistency` (`fs/ext4/super.c`) returns
+//!   `-EINVAL` ("Cannot change quota options when quota turned on")
+//!   whenever any quota file is loaded and a remount's option mask
+//!   touches a quota flag without keeping all of them set — and the
+//!   hidden inode stays loaded after `Q_QUOTAOFF`, so the
+//!   `noquota`-remount strategy this code tried before is
+//!   impossible for the hidden store (the M6 QEMU run proved it:
+//!   the remount failed with exactly that kernel message). The
+//!   mount option is therefore left as a mount-time flag; the
+//!   `ENFD` probe is the observable off state, for both stores.
+//!   (For the external-file store the file *is* unloaded by
+//!   `Q_QUOTAOFF`, so `Q_GETINFO` would fail there anyway.)
 //! * For ext4 with the `QUOTA` feature (`mkfs.ext4 -O quota`, hidden
 //!   quota inodes 3/4), quotas are enabled at mount time when the
 //!   `usrquota`/`grpquota` mount option is given (`ext4_enable_quotas`);
@@ -45,15 +57,25 @@
 //!   writes them" claim this doc carried before was wrong for V1
 //!   (quotacheck writes version 1 for V1 files). A fresh file is the
 //!   quotacheck shape: header (version 1) + zero dqinfo with
-//!   `dqi_blocks = QT_TREEOFF` (1) + zero padding to one 1024-byte
-//!   quota block. An 8-byte file fails twice over: first the version
-//!   check (`-EINVAL`, no kernel message), then the dqinfo read
-//!   (`-EIO`, "Can't read info structure"). Magics are
+//!   `dqi_blocks = QT_TREEOFF + 1` (2) + zero padding to 2048
+//!   bytes — **two** blocks, not one: `dq_insert_tree`
+//!   (`fs/quota/quota_tree.c`) refuses to insert the first dquot
+//!   when `dqi_blocks <= QT_TREEOFF` ("Quota tree root isn't
+//!   allocated!"), so a 1024-byte file with `dqi_blocks = 1` loads
+//!   fine but fails the first write with `-EIO` (the M6 QEMU run
+//!   proved it: creating the second quota file failed because
+//!   acquiring root's dquot in the first file hit the unallocated
+//!   root). Magics are
 //!   `V2_INITQMAGICS` in `fs/quota/quotaio_v2.h`: user `0xd9c01f11`,
 //!   group `0xd9c01927`; the version cap is `V2_INITQVERSIONS` (≤ 1).
-//!   The M6 QEMU run proved both failure modes: the empty file failed
-//!   `v2_read_header` (`expected=8 got=0`), and the 8-byte version-0
-//!   file failed `Q_QUOTAON` with bare `-EINVAL`.
+//!   An 8-byte file fails twice over: first the version check
+//!   (`-EINVAL`, no kernel message), then the dqinfo read
+//!   (`-EIO`, "Can't read info structure"). The M6 QEMU runs proved
+//!   each failure mode in turn: the empty file failed
+//!   `v2_read_header` (`expected=8 got=0`), the 8-byte version-0
+//!   file failed `Q_QUOTAON` with bare `-EINVAL`, and the
+//!   1024-byte version-1 file failed the first dquot insert with
+//!   `-EIO`.
 //! * After `Q_QUOTAOFF`, the hidden-inode store can only be re-enabled
 //!   by a remount: `ext4_remount` calls `ext4_enable_quotas` only on a
 //!   read-only → read-write transition (`enable_quota = 1` at
@@ -74,16 +96,13 @@
 //!   `quota`, which sets `EXT4_MOUNT_QUOTA | EXT4_MOUNT_USRQUOTA`,
 //!   so it re-adds the very option a `quota off` is removing. All
 //!   remounts here therefore pass **only the option(s) being
-//!   changed**. The only way to clear quota option bits is
-//!   `noquota`, which clears QUOTA|USRQUOTA|GRPQUOTA|PRJQUOTA all at
-//!   once (ext4 has no `nousrquota`/`nogrpquota`); `quota off`
-//!   remounts `noquota` and then re-adds the options for types that
-//!   stay enforced.
+//!   changed**. (And `quota off` needs no remount at all — see
+//!   above: the option bits are frozen while a quota file is
+//!   loaded.)
 //! * Enforcement is per type: `usrquota` gates user limits,
 //!   `grpquota` gates group limits. The probe therefore checks both
-//!   `Q_GETINFO` success *and* the mount option — and `quota off`
-//!   removes the option, because `Q_GETINFO` alone cannot show "off"
-//!   for the hidden-inode store (see above).
+//!   the type's `ENFD` bit (via `Q_XGETQSTAT`) *and* the mount
+//!   option — either one alone is not enforcement.
 //!
 //! Commands: `quota on|off|set|report <dev> ...`. Only ext4 is
 //! supported in this milestone (XFS quotas use the `Q_XQUOTAON`
@@ -128,6 +147,20 @@ const Q_SETINFO: u32 = 0x800005;
 const Q_GETINFO: u32 = 0x800006;
 const Q_GETQUOTA: u32 = 0x800007;
 const Q_SETQUOTA: u32 = 0x800008;
+
+/// `Q_XGETQSTAT` — `XQM_CMD(5)` (`include/uapi/linux/dqblk_xfs.h`):
+/// `('X' << 8) + 5 = 0x5805`. Called as `QCMD(0x5805, type)`;
+/// returns `struct fs_quota_stat`.
+const Q_XGETQSTAT: u32 = 0x5805;
+
+/// `FS_QUOTA_*_ENFD` bits of `fs_quota_stat.qs_flags`
+/// (`include/uapi/linux/dqblk_xfs.h`): set exactly when the type's
+/// limits are enforced (`QCI_LIMITS_ENFORCED` in `dquot_get_state`).
+/// The `ACCT` bits are the accounting half of the same flags.
+const FS_QUOTA_UDQ_ACCT: u16 = 1 << 0;
+const FS_QUOTA_UDQ_ENFD: u16 = 1 << 1;
+const FS_QUOTA_GDQ_ACCT: u16 = 1 << 2;
+const FS_QUOTA_GDQ_ENFD: u16 = 1 << 3;
 
 /// `QFMT_VFS_V1` — the on-disk format ext4 uses (`linux/quota.h`).
 const QFMT_VFS_V1: u32 = 4;
@@ -184,6 +217,37 @@ pub struct DqInfo {
     pub dqi_valid: u32,
 }
 
+/// `struct fs_qfilestat` (`include/uapi/linux/dqblk_xfs.h`):
+/// u64 ino + u64 nblks + u32 nextents = 20 bytes, 8-byte aligned
+/// (24 with tail padding).
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FsQFileStat {
+    pub qfs_ino: u64,
+    pub qfs_nblks: u64,
+    pub qfs_nextents: u32,
+}
+
+/// `struct fs_quota_stat` (`include/uapi/linux/dqblk_xfs.h`), as
+/// returned by `Q_XGETQSTAT`: i8 version, u16 flags, i8 pad, two
+/// `fs_qfilestat`s, u32 incoredqs, three i32 time limits, two u16
+/// warn limits = 80 bytes, 8-byte aligned.
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FsQuotaStat {
+    pub qs_version: i8,
+    pub qs_flags: u16,
+    pub qs_pad: i8,
+    pub qs_uquota: FsQFileStat,
+    pub qs_gquota: FsQFileStat,
+    pub qs_incoredqs: u32,
+    pub qs_btimelimit: i32,
+    pub qs_itimelimit: i32,
+    pub qs_rtbtimelimit: i32,
+    pub qs_bwarnlimit: u16,
+    pub qs_iwarnlimit: u16,
+}
+
 /// Which quota type a command addresses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuotaType {
@@ -196,6 +260,15 @@ impl QuotaType {
         match self {
             QuotaType::User => USRQUOTA,
             QuotaType::Group => GRPQUOTA,
+        }
+    }
+
+    /// The `FS_QUOTA_*DQ_ENFD` bit for this type in
+    /// `fs_quota_stat.qs_flags`.
+    fn enfd_flag(self) -> u16 {
+        match self {
+            QuotaType::User => FS_QUOTA_UDQ_ENFD,
+            QuotaType::Group => FS_QUOTA_GDQ_ENFD,
         }
     }
 
@@ -283,13 +356,33 @@ fn mount_has_option(mount: &Mount, opt: &str) -> bool {
     mount.options.split(',').any(|o| o == opt)
 }
 
-/// Quotas are enforced for `qtype` when accounting is active
-/// (`Q_GETINFO` succeeds — it returns `ESRCH` when accounting is off)
-/// *and* the mount option is present (usage tracking alone is not
-/// enforcement — see the module docs). `Q_GETQUOTA` is NOT a probe:
-/// it reads the stored record and succeeds even after `Q_QUOTAOFF`.
+/// Are this type's limits enforced? `Q_XGETQSTAT` fills
+/// `struct fs_quota_stat`; the type's `ENFD` bit is set exactly
+/// when `dquot_get_state` sees `QCI_LIMITS_ENFORCED` for it
+/// (`fs/quota/dquot.c`). It returns `-ENOSYS` when no quota type
+/// is active at all — that is "off". Any other error is also
+/// read as "not enforced" (the safe direction for the guards that
+/// use this probe: `quota set` refuses, `quota on` re-enables).
+fn quota_enforced(dev: &Path, qtype: QuotaType) -> bool {
+    let mut stat = FsQuotaStat::default();
+    let Ok(()) = quotactl_raw(
+        qcmd(Q_XGETQSTAT, qtype.code()),
+        dev,
+        0,
+        &mut stat as *mut FsQuotaStat as *mut c_void,
+    ) else {
+        return false;
+    };
+    stat.qs_flags & qtype.enfd_flag() != 0
+}
+
+/// Quotas are enforced for `qtype` when the type's limits are
+/// enforced (`Q_XGETQSTAT` `ENFD` bit — see the module docs) *and*
+/// the mount option is present (the option gates both the enable
+/// paths and the probe). `Q_GETINFO` / `Q_GETQUOTA` are NOT probes:
+/// they succeed even after `Q_QUOTAOFF` for the hidden-inode store.
 fn quota_is_on(dev: &Path, qtype: QuotaType, mount: &Mount) -> bool {
-    mount_has_option(mount, qtype.mount_option()) && get_info(dev, qtype).is_ok()
+    mount_has_option(mount, qtype.mount_option()) && quota_enforced(dev, qtype)
 }
 
 /// Resolve a user/group name or numeric id against the passwd/group
@@ -451,16 +544,19 @@ pub fn cmd_quota_on(dev: &Path, qtypes: &[QuotaType], cfg: &OpsConfig) -> Result
 ///
 /// The file must be a valid VFS-v1 quota file (see the module docs):
 /// the 8-byte header (LE magic + LE version **1**) plus the 24-byte
-/// `struct v2_disk_dqinfo` at offset 8, padded to one 1024-byte
-/// quota block with `dqi_blocks = 1`. A missing file, or a file
-/// shorter than header+dqinfo (32 bytes — it cannot hold any quota
-/// records, and it may be the 8-byte version-0 file the old code
-/// wrote), is (re)written with the initial file; a longer file is
-/// left alone (it may already hold quota records — never clobber it).
+/// `struct v2_disk_dqinfo` at offset 8, padded to 2048 bytes with
+/// `dqi_blocks = 2` (header+info block + the zeroed tree-root
+/// block — `dq_insert_tree` refuses the first dquot when
+/// `dqi_blocks <= QT_TREEOFF`). A missing file, or a file shorter
+/// than 2048 bytes (it cannot hold any quota records: the kernel's
+/// own sanity check requires `dqi_blocks << 10 <= file size`, and
+/// records need `dqi_blocks >= 2`), is (re)written with the
+/// initial file; a longer file is left alone (it may already hold
+/// quota records — never clobber it).
 fn quotaon_file(dev: &Path, qtype: QuotaType, mount: &Mount) -> Result<(), String> {
     let path = Path::new(&mount.mountpoint).join(qtype.quota_file_name());
     let need_init = match fs::metadata(&path) {
-        Ok(m) => m.len() < 32,
+        Ok(m) => m.len() < 2048,
         Err(_) => true,
     };
     if need_init {
@@ -498,7 +594,7 @@ fn quotaon_file(dev: &Path, qtype: QuotaType, mount: &Mount) -> Result<(), Strin
 
 /// A fresh VFS-v1 quota file (`fs/quota/quotaio_v2.h`,
 /// `fs/quota/quota_v2.c` `v2_read_file_info`), the shape `quotacheck
-/// -c` writes — 1024 bytes, one quota block (`V2_DQBLKSIZE_BITS`
+/// -c` writes — 2048 bytes, two quota blocks (`V2_DQBLKSIZE_BITS`
 /// 10):
 ///
 /// * bytes 0–3: LE magic (`V2_INITQMAGICS`: user `0xd9c01f11`,
@@ -508,68 +604,41 @@ fn quotaon_file(dev: &Path, qtype: QuotaType, mount: &Mount) -> Result<(), Strin
 ///   for both, which is not the same as the required value);
 /// * bytes 8–31: `struct v2_disk_dqinfo` at `V2_DQINFOOFF` (8):
 ///   `dqi_bgrace`/`dqi_igrace`/`dqi_flags` 0, `dqi_blocks =
-///   QT_TREEOFF` (1), `dqi_free_blk`/`dqi_free_entry` 0. The
+///   QT_TREEOFF + 1` (2), `dqi_free_blk`/`dqi_free_entry` 0. The
 ///   kernel's sanity check requires `dqi_blocks << 10 <= file
-///   size`, so the file is padded with zeros to 1024 bytes.
-fn v2_initial_file_bytes(qtype: QuotaType) -> [u8; 1024] {
+///   size`, and `dq_insert_tree` requires `dqi_blocks >
+///   QT_TREEOFF` before the first dquot can be written — so the
+///   file holds the header+info block plus a zeroed tree-root
+///   block, 2048 bytes in all.
+fn v2_initial_file_bytes(qtype: QuotaType) -> [u8; 2048] {
     let magic: u32 = match qtype {
         QuotaType::User => 0xd9c0_1f11,
         QuotaType::Group => 0xd9c0_1927,
     };
-    let mut out = [0u8; 1024];
+    let mut out = [0u8; 2048];
     out[0..4].copy_from_slice(&magic.to_le_bytes());
     out[4..8].copy_from_slice(&1u32.to_le_bytes());
     // dqi_blocks is the 4th u32 of struct v2_disk_dqinfo, which
     // starts at file offset 8: offset 8 + 12 = 20.
-    out[20..24].copy_from_slice(&1u32.to_le_bytes());
+    out[20..24].copy_from_slice(&2u32.to_le_bytes());
     out
-}
-
-/// Remount data strings for `quota off`, in order. The option bits
-/// can only be cleared all at once: ext4 has no `nousrquota` /
-/// `nogrpquota` — `noquota` clears QUOTA|USRQUOTA|GRPQUOTA|PRJQUOTA
-/// — so after `noquota` the options for types that stay enforced
-/// are re-added in one further remount. `still_on` is the set of
-/// types that were enforced before this call and are not being
-/// turned off.
-fn off_remount_data(still_on: &[QuotaType]) -> Vec<String> {
-    let mut data = vec!["noquota".to_string()];
-    if !still_on.is_empty() {
-        data.push(
-            still_on
-                .iter()
-                .map(|qt| qt.mount_option())
-                .collect::<Vec<_>>()
-                .join(","),
-        );
-    }
-    data
 }
 
 /// `dracdisk quota off <dev> [--type user|group]`
 ///
-/// `Q_QUOTAOFF` stops enforcement; the mount options are then
-/// fixed up so the probe goes false — for the hidden-inode store
-/// `Q_GETINFO` keeps succeeding after `Q_QUOTAOFF` (the quota file
-/// stays loaded; see the module docs), so the option is the
-/// observable off state. The fix-up is a `noquota` remount (the
-/// only way to clear quota option bits — see `off_remount_data`)
-/// plus re-adding the options of types that stay enforced.
+/// `Q_QUOTAOFF` stops enforcement — that alone is the off. No
+/// remount: the quota option bits cannot be removed while a quota
+/// file is loaded (`ext4_check_quota_consistency` refuses it with
+/// `-EINVAL`), and the `ENFD` probe (see `quota_is_on`) observes
+/// the off without any option change, for both stores.
 pub fn cmd_quota_off(dev: &Path, qtypes: &[QuotaType], cfg: &OpsConfig) -> Result<(), String> {
-    let mut mount = mount_for(dev, cfg)?;
+    let mount = mount_for(dev, cfg)?;
     if mount.fstype != "ext4" {
         return Err(format!(
             "quota off: unsupported filesystem {} (ext4 only in this milestone)",
             mount.fstype
         ));
     }
-    // Types enforced now that this call must NOT disturb — computed
-    // before any Q_QUOTAOFF, while the probe can still see them.
-    let still_on: Vec<QuotaType> = [QuotaType::User, QuotaType::Group]
-        .into_iter()
-        .filter(|qt| !qtypes.contains(qt) && quota_is_on(dev, *qt, &mount))
-        .collect();
-    let mut turned_off = false;
     for &qt in qtypes {
         if quota_is_on(dev, qt, &mount) {
             quotactl_raw(qcmd(Q_QUOTAOFF, qt.code()), dev, 0, std::ptr::null_mut()).map_err(
@@ -581,18 +650,10 @@ pub fn cmd_quota_off(dev: &Path, qtypes: &[QuotaType], cfg: &OpsConfig) -> Resul
                     )
                 },
             )?;
-            turned_off = true;
         } else {
             println!("{} quotas on {}: already off", qt.label(), dev.display());
+            continue;
         }
-    }
-    if turned_off {
-        for data in off_remount_data(&still_on) {
-            remount(dev, &mount.mountpoint, MS_REMOUNT, Some(&data))?;
-        }
-        mount = mount_for(dev, cfg)?;
-    }
-    for &qt in qtypes {
         if quota_is_on(dev, qt, &mount) {
             return Err(format!(
                 "{} quotas on {}: still on after Q_QUOTAOFF",
@@ -601,15 +662,6 @@ pub fn cmd_quota_off(dev: &Path, qtypes: &[QuotaType], cfg: &OpsConfig) -> Resul
             ));
         }
         println!("{} quotas on {}: off", qt.label(), dev.display());
-    }
-    for &qt in &still_on {
-        if !quota_is_on(dev, qt, &mount) {
-            return Err(format!(
-                "{} quotas on {}: turned off by mistake (option lost in the noquota remount)",
-                qt.label(),
-                dev.display()
-            ));
-        }
     }
     Ok(())
 }
@@ -975,40 +1027,56 @@ mod tests {
         // Magics from V2_INITQMAGICS (fs/quota/quotaio_v2.h), LE;
         // version 1 — QFMT_VFS_V1 requires version == 1
         // (fs/quota/quota_v2.c v2_read_file_info); dqinfo at offset
-        // 8 with dqi_blocks = QT_TREEOFF (1) at offset 20; the file
-        // is one 1024-byte quota block, the rest zeros.
+        // 8 with dqi_blocks = QT_TREEOFF + 1 (2) at offset 20 —
+        // the tree root block must exist or dq_insert_tree refuses
+        // the first dquot; the file is two 1024-byte quota blocks,
+        // the rest zeros.
         for (qt, magic) in [
             (QuotaType::User, [0x11, 0x1f, 0xc0, 0xd9]),
             (QuotaType::Group, [0x27, 0x19, 0xc0, 0xd9]),
         ] {
             let f = v2_initial_file_bytes(qt);
-            assert_eq!(f.len(), 1024);
+            assert_eq!(f.len(), 2048);
             assert_eq!(&f[0..4], &magic);
             assert_eq!(&f[4..8], &[1, 0, 0, 0]);
             assert_eq!(&f[8..20], &[0; 12]);
-            assert_eq!(&f[20..24], &[1, 0, 0, 0]);
-            assert_eq!(&f[24..], &[0; 1000]);
+            assert_eq!(&f[20..24], &[2, 0, 0, 0]);
+            assert_eq!(&f[24..], &[0; 2024]);
         }
     }
 
     #[test]
-    fn off_remount_data_clears_all_then_readds() {
-        // Both types off: just noquota.
-        assert_eq!(off_remount_data(&[]), vec!["noquota".to_string()]);
-        // User off, group stays: noquota, then re-add grpquota.
-        assert_eq!(
-            off_remount_data(&[QuotaType::Group]),
-            vec!["noquota".to_string(), "grpquota".to_string()]
-        );
-        // Group off, user stays: noquota, then re-add usrquota.
-        assert_eq!(
-            off_remount_data(&[QuotaType::User]),
-            vec!["noquota".to_string(), "usrquota".to_string()]
-        );
+    fn fs_quota_stat_layout_matches_uapi() {
+        // struct fs_quota_stat (include/uapi/linux/dqblk_xfs.h):
+        // i8 + u16 + i8 + 2 x fs_qfilestat (24 each) + u32 + 3 x i32
+        // + 2 x u16 = 80 bytes, 8-byte aligned. qs_flags at offset
+        // 2, qs_uquota at 8, qs_gquota at 32.
+        assert_eq!(std::mem::size_of::<FsQFileStat>(), 24);
+        assert_eq!(std::mem::size_of::<FsQuotaStat>(), 80);
+        assert_eq!(std::mem::align_of::<FsQuotaStat>(), 8);
+        let s = FsQuotaStat {
+            qs_version: 1,
+            qs_flags: FS_QUOTA_UDQ_ENFD | FS_QUOTA_GDQ_ACCT,
+            ..Default::default()
+        };
+        let raw = unsafe { std::slice::from_raw_parts(&s as *const FsQuotaStat as *const u8, 8) };
+        assert_eq!(raw[0], 1);
+        assert_eq!(u16::from_le_bytes([raw[2], raw[3]]), (1 << 1) | (1 << 2));
     }
 
     #[test]
-    fn quota_is_on_needs_option_and_getinfo() {
+    fn xgetqstat_encoding_matches_kernel() {
+        // Q_XGETQSTAT = XQM_CMD(5) = ('X' << 8) + 5 = 0x5805;
+        // QCMD(cmd, type) = (cmd << 8) | type.
+        assert_eq!(Q_XGETQSTAT, 0x5805);
+        assert_eq!(qcmd(Q_XGETQSTAT, USRQUOTA), 0x580500);
+        assert_eq!(qcmd(Q_XGETQSTAT, GRPQUOTA), 0x580501);
+        assert_eq!(QuotaType::User.enfd_flag(), FS_QUOTA_UDQ_ENFD);
+        assert_eq!(QuotaType::Group.enfd_flag(), FS_QUOTA_GDQ_ENFD);
+    }
+
+    #[test]
+    fn quota_is_on_needs_option_and_enfd() {
         // On this host /dev/vda is not mounted with usrquota (and
         // likely does not exist), so the probe must be false — never
         // true on a fabricated mount.
