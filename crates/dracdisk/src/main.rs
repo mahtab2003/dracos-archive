@@ -18,6 +18,10 @@
 //!   dracdisk luksOpen <dev> <name> [--key-file F]
 //!   dracdisk luksClose <name>
 //!   dracdisk luksDump <dev|image>
+//!   dracdisk snapshot create <src> <dest> [--readonly]
+//!   dracdisk snapshot list <dir>
+//!   dracdisk snapshot delete <path> --force
+//!   dracdisk snapshot rollback <path> --force [--state-file F]
 //!
 //! Defaults: `--sys-root /sys --proc-root /proc --sector-size 512`.
 //! `partitions` accepts a block device (`/dev/vda`) or an image file.
@@ -60,11 +64,16 @@ fn usage() {
     println!("  dracdisk luksOpen <dev> <name> [--key-file F]");
     println!("  dracdisk luksClose <name>");
     println!("  dracdisk luksDump <dev|image>");
+    println!("  dracdisk snapshot create <src> <dest> [--readonly]");
+    println!("  dracdisk snapshot list <dir>");
+    println!("  dracdisk snapshot delete <path> --force");
+    println!("  dracdisk snapshot rollback <path> --force [--state-file F]");
     println!("Defaults: --sys-root /sys --proc-root /proc --sector-size 512");
     println!("mkfs/mount/fsck/resize are guarded: unmounted block device under /dev;");
     println!("mkfs needs --force. fsck without --repair is a read-only check.");
     println!("luksFormat needs --force; passphrase from --key-file (0600) or stdin.");
     println!("Argon2id default memory is 1 GiB — use --pbkdf-memory on small guests.");
+    println!("snapshot delete/rollback need --force; rollback takes effect on next mount.");
 }
 
 /// All parsed CLI options.
@@ -80,6 +89,8 @@ struct Opts {
     size: Option<String>,
     force: bool,
     repair: bool,
+    readonly: bool,
+    state_file: Option<PathBuf>,
     key_file: Option<PathBuf>,
     cipher: Option<String>,
     key_size: Option<u32>,
@@ -106,6 +117,8 @@ fn parse_args(args: &[String]) -> (Vec<String>, Opts) {
         size: None,
         force: false,
         repair: false,
+        readonly: false,
+        state_file: None,
         key_file: None,
         cipher: None,
         key_size: None,
@@ -177,6 +190,12 @@ fn parse_args(args: &[String]) -> (Vec<String>, Opts) {
             }
             "--force" => opts.force = true,
             "--repair" => opts.repair = true,
+            "--readonly" => opts.readonly = true,
+            "--state-file" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.state_file = Some(PathBuf::from(v));
+                }
+            }
             "--key-file" => {
                 if let Some(v) = take_value(&mut i) {
                     opts.key_file = Some(PathBuf::from(v));
@@ -523,6 +542,52 @@ fn run() -> Result<(), String> {
                 .first()
                 .ok_or("usage: dracdisk luksDump <dev|image>")?;
             dracdisk::luks::cmd_luks_dump(Path::new(path))
+        }
+        "snapshot" => {
+            let sub = positionals
+                .first()
+                .ok_or("usage: dracdisk snapshot create|list|delete|rollback ...")?;
+            match sub.as_str() {
+                "create" => {
+                    let src = positionals
+                        .get(1)
+                        .ok_or("usage: dracdisk snapshot create <src> <dest> [--readonly]")?;
+                    let dest = positionals
+                        .get(2)
+                        .ok_or("usage: dracdisk snapshot create <src> <dest> [--readonly]")?;
+                    dracdisk::snapshot::cmd_snapshot_create(
+                        Path::new(src),
+                        Path::new(dest),
+                        opts.readonly,
+                    )
+                }
+                "list" => {
+                    let dir = positionals
+                        .get(1)
+                        .ok_or("usage: dracdisk snapshot list <dir>")?;
+                    dracdisk::snapshot::cmd_snapshot_list(Path::new(dir))
+                }
+                "delete" => {
+                    let path = positionals
+                        .get(1)
+                        .ok_or("usage: dracdisk snapshot delete <path> --force")?;
+                    dracdisk::snapshot::cmd_snapshot_delete(Path::new(path), opts.force)
+                }
+                "rollback" => {
+                    let path = positionals
+                        .get(1)
+                        .ok_or("usage: dracdisk snapshot rollback <path> --force")?;
+                    let state_file = opts
+                        .state_file
+                        .unwrap_or_else(|| PathBuf::from(dracdisk::snapshot::DEFAULT_STATE_FILE));
+                    dracdisk::snapshot::cmd_snapshot_rollback(
+                        Path::new(path),
+                        &state_file,
+                        opts.force,
+                    )
+                }
+                other => Err(format!("unknown snapshot subcommand {other}")),
+            }
         }
         other => Err(format!("unknown subcommand {other} (see dracdisk --help)")),
     }

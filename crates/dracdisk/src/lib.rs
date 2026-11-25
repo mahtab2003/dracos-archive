@@ -18,6 +18,7 @@ pub mod mbr;
 pub mod mounts;
 pub mod ops;
 pub mod sha256;
+pub mod snapshot;
 pub mod sysfs;
 
 use std::fs::File;
