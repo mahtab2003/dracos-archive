@@ -275,12 +275,15 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
     expect that timed out while later expects passed on the same
     output block — the dump line was processed late by dracsh, so
     the dump now runs through run_rc, whose RC=0 expect guarantees
-    the output is buffered first). Re-run in progress. **Update:
-    run 3 — 46/46 PASS (log `m4-luks-run3.log`):** all guards,
-    format, both dumps (UUID matches cryptsetup's own dump
-    exactly), open/close, wrong passphrase, fs-inside, reopen +
-    sentinel intact, clean poweroff, QEMU exit 0. `luks-persist`
-    two-boot scenario in progress.
+    the output is buffered first). **Run 3 — 46/46 PASS (log
+    `m4-luks-run3.log`):** all guards, format, both dumps (UUID
+    matches cryptsetup's own dump exactly), open/close, wrong
+    passphrase, fs-inside, reopen + sentinel intact, clean
+    poweroff, QEMU exit 0. **`luks-persist` — 16/16 boot1 + 15/15
+    boot2, 0 FAIL (log `m4-lpersist-run.log`):** format + open +
+    mkfs + sentinel + close in boot1; reopen + mount + sentinel
+    intact + fsck clean + close in boot2 — data survives a reboot.
+    **M4 DONE 2026-11-25.**
 - **M5 — snapshots / rollback:** btrfs subvolume snapshots via
   `dracdisk snapshot create/list/delete/rollback <subvol>` (ioctl
   `BTRFS_IOC_SNAP_CREATE_V2` via own FFI — no shelling out to `btrfs`
