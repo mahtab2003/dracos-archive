@@ -229,13 +229,24 @@ def scenario_zram(guest, chk):
     """zram.service ran at boot (50% of RAM = MemTotal/2, not 256 MiB:
     the guest's MemTotal is ~462 MiB under QEMU -m 512, so the service
     correctly sets ~231 MiB — the old hardcoded 256 MiB expectation
-    was wrong)."""
+    was wrong). The disksize is compared with a 1 MiB tolerance, not
+    byte-exact: the service samples MemTotal at boot and the driver
+    samples it later, and totalram can shift by a page between the
+    two reads (run 3: the service set 242642944, the driver read
+    473908 KiB and expected 242640896 — 2048 bytes apart). A 1 MiB
+    window still catches a wrong percentage or unit."""
     mem_kib = guest_memtotal_kib(guest)
     chk.record("MemTotal readable from the guest", mem_kib is not None)
     expected = (mem_kib * 1024 // 2) if mem_kib else 268435456
     _, mark = run_rc(guest, chk, "dracdisk zram status", "zram status runs")
-    chk.record(f"zram: disksize {expected} bytes from the boot service",
-               expect_fresh(guest, rf"disksize +{expected} bytes", mark))
+    tail = guest.buf[mark:].decode(errors="replace")
+    m = re.search(r"disksize\s+(\d+) bytes", tail)
+    actual = int(m.group(1)) if m else None
+    chk.record(
+        f"zram: disksize {actual} bytes from the boot service "
+        f"(expected ~{expected}, within 1 MiB)",
+        actual is not None and abs(actual - expected) <= 1024 * 1024,
+    )
     chk.record("zram: default algorithm is lzo-rle (kernel default)",
                expect_fresh(guest, r"\[lzo-rle\]", mark))
     chk.record("zram: swap active at boot",
