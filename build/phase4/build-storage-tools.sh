@@ -267,6 +267,8 @@ step_libtinfo() {
   # files; the binary itself runs under the sysroot loader).
   cat > /tmp/m3-libtinfo-test.c <<'EOF'
 #include <stdio.h>
+#include <curses.h> /* OK is defined here, not in term.h (RESUME11: the
+                       test failed to compile with 'OK' undeclared) */
 #include <term.h>
 int main(void) {
   int err = 0;
