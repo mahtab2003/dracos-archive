@@ -220,9 +220,18 @@ step_libgcrypt() {
   # NOTE: libgcrypt 1.12.4 has NO --disable-nls option (verified against
   # ./configure --help, 2026-11-25) — it ships no NLS at all, so no
   # msgfmt is needed. --disable-doc skips the texinfo manual build.
-  # --with-libgpg-error-prefix makes AM_PATH_LIBGCRYPT use the sysroot
-  # gpg-error-config (prefix=/usr, so its -I/-L paths resolve under the
-  # wrapper's --sysroot).
+  # --with-libgpg-error-prefix is passed to AM_PATH_GPG_ERROR (the
+  # macro libgcrypt uses to find libgpg-error).
+  # FIX (2026-11-25, RESUME2 failure): AM_PATH_GPG_ERROR looks for
+  # gpgrt-config in [$prefix/bin:$PATH] where $prefix is libgcrypt's
+  # OWN --prefix (/usr) — NOT the --with-libgpg-error-prefix — so it
+  # reports "checking for gpgrt-config... no" and falls back to
+  # $SYSROOT/usr/bin/gpg-error-config, which 1.61 no longer installs
+  # ("No such file or directory" -> "libgpg-error is needed"). Pass
+  # GPGRT_CONFIG explicitly (AC_PATH_PROG honors a pre-set variable);
+  # do NOT put the sysroot bin dir on PATH (it holds glibc tools that
+  # configure must not pick up as host tools).
+  GPGRT_CONFIG="$SYSROOT/usr/bin/gpgrt-config" \
   ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
     --prefix=/usr --libdir=/usr/lib64 \
     --disable-doc --with-libgpg-error-prefix="$SYSROOT/usr" \
@@ -459,6 +468,14 @@ step_argon2() {
   # would override the Makefile's own -Iinclude -Isrc -std=c89 flags.
   make -j2 libs CC="$WRAP" OPTTARGET=x86-64 LIBRARY_REL=lib64 \
     || { echo "argon2 make libs failed"; exit 1; }
+  # FIX (2026-11-25, RESUME2 failure): the Makefile's install does a
+  # bare `ln -s libargon2.so.1 libargon2.so` (no -f), so a re-run fails
+  # with "File exists" — the M4B run had already installed the files
+  # before failing on the test program. Remove this step's own installed
+  # files first (dracOS artefacts, installed by this step itself).
+  rm -f "$SYSROOT/usr/lib64/libargon2.so" "$SYSROOT/usr/lib64/libargon2.so.1" \
+        "$SYSROOT/usr/lib64/libargon2.a" "$SYSROOT/usr/lib64/pkgconfig/libargon2.pc" \
+        "$SYSROOT/usr/include/argon2.h" "$SYSROOT/usr/bin/argon2"
   make install CC="$WRAP" OPTTARGET=x86-64 LIBRARY_REL=lib64 PREFIX=/usr DESTDIR="$SYSROOT" \
     || { echo "argon2 install failed"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/libargon2.so.1" ] || { echo "libargon2.so.1 not installed"; exit 1; }
