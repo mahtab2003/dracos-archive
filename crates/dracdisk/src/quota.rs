@@ -76,6 +76,24 @@
 //!   file failed `Q_QUOTAON` with bare `-EINVAL`, and the
 //!   1024-byte version-1 file failed the first dquot insert with
 //!   `-EIO`.
+//! * Grace: `check_bdq` (`fs/quota/dquot.c`) enforces the soft limit
+//!   through `dqb_btime`: the first write past the soft limit sets
+//!   `btime = now + dqi_bgrace` and is allowed; every later write
+//!   with `now >= btime` returns `-EDQUOT`. The kernel has NO default
+//!   grace — `v2_read_file_info` copies `dqi_bgrace`/`dqi_igrace`
+//!   straight from the file's dqinfo (`fs/quota/quota_v2.c:143-144`)
+//!   — so a fresh file with grace 0 sets `btime = now` on the first
+//!   over-soft write and the very next write fails: the soft limit
+//!   behaves exactly like a hard limit. The M6 QEMU run proved it:
+//!   the external-file scenario's 3 MiB write stopped at 1048576
+//!   bytes — exactly the 1024 (1K) soft limit — while the
+//!   hidden-inode scenario (whose dqinfo e2fsprogs initialises with
+//!   the standard grace) ran on to the 2048 hard limit (2096128
+//!   bytes). Fresh files therefore carry the standard 7-day grace
+//!   (`DEFAULT_GRACE_SECS`, 604800 s — the value `quotacheck` and
+//!   e2fsprogs write), and `quota on` normalises a loaded store
+//!   whose grace is 0 via `Q_SETINFO` (repairs files the old code
+//!   created, without touching any stored quota records).
 //! * After `Q_QUOTAOFF`, the hidden-inode store can only be re-enabled
 //!   by a remount: `ext4_remount` calls `ext4_enable_quotas` only on a
 //!   read-only → read-write transition (`enable_quota = 1` at
@@ -157,8 +175,10 @@ const Q_XGETQSTAT: u32 = 0x5805;
 /// (`include/uapi/linux/dqblk_xfs.h`): set exactly when the type's
 /// limits are enforced (`QCI_LIMITS_ENFORCED` in `dquot_get_state`).
 /// The `ACCT` bits are the accounting half of the same flags.
+#[allow(dead_code)] // UAPI set; only the ENFD bits are read by the probe.
 const FS_QUOTA_UDQ_ACCT: u16 = 1 << 0;
 const FS_QUOTA_UDQ_ENFD: u16 = 1 << 1;
+#[allow(dead_code)] // UAPI set; see above.
 const FS_QUOTA_GDQ_ACCT: u16 = 1 << 2;
 const FS_QUOTA_GDQ_ENFD: u16 = 1 << 3;
 
@@ -180,6 +200,17 @@ const QIF_INODES: u32 = 1 << 3;
 const QIF_BTIME: u32 = 1 << 4;
 #[allow(dead_code)] // UAPI set; see QIF_SPACE.
 const QIF_ITIME: u32 = 1 << 5;
+
+/// `IIF_*` valid bits for `struct if_dqinfo` (`Q_SETINFO`,
+/// `include/uapi/linux/quota.h`).
+const IIF_BGRACE: u32 = 1;
+const IIF_IGRACE: u32 = 2;
+
+/// The grace period a fresh quota store carries: 7 days, the
+/// standard default (`edquota`/`quotacheck` and e2fsprogs write the
+/// same value into the quota files they create — the kernel itself
+/// has no default, the file supplies it; see the module docs).
+const DEFAULT_GRACE_SECS: u64 = 7 * 24 * 60 * 60;
 
 /// `MS_RDONLY` / `MS_REMOUNT` (`linux/fs.h`).
 const MS_RDONLY: c_ulong = 1;
@@ -540,6 +571,31 @@ pub fn cmd_quota_on(dev: &Path, qtypes: &[QuotaType], cfg: &OpsConfig) -> Result
     }
 }
 
+/// Which grace fields a loaded store needs set, if any: a grace of
+/// 0 makes the soft limit behave as a hard limit (see the module
+/// docs), so a store whose `dqi_bgrace`/`dqi_igrace` reads back as 0
+/// gets the standard 7-day grace. Returns `None` when both are
+/// already nonzero. Pure, so host tests can cover it — `quotactl`
+/// needs a real quota filesystem and cannot run on the build host.
+fn grace_to_set(bgrace: u64, igrace: u64) -> Option<(u64, u64, u32)> {
+    let mut valid = 0u32;
+    let mut bg = bgrace;
+    let mut ig = igrace;
+    if bg == 0 {
+        bg = DEFAULT_GRACE_SECS;
+        valid |= IIF_BGRACE;
+    }
+    if ig == 0 {
+        ig = DEFAULT_GRACE_SECS;
+        valid |= IIF_IGRACE;
+    }
+    if valid == 0 {
+        None
+    } else {
+        Some((bg, ig, valid))
+    }
+}
+
 /// `Q_QUOTAON` with an explicit quota-file path (step 4 of `on`).
 ///
 /// The file must be a valid VFS-v1 quota file (see the module docs):
@@ -553,6 +609,13 @@ pub fn cmd_quota_on(dev: &Path, qtypes: &[QuotaType], cfg: &OpsConfig) -> Result
 /// records need `dqi_blocks >= 2`), is (re)written with the
 /// initial file; a longer file is left alone (it may already hold
 /// quota records — never clobber it).
+///
+/// After a successful `Q_QUOTAON`, a store whose grace reads back
+/// as 0 is normalised to the standard 7-day grace via `Q_SETINFO`
+/// (a grace-0 store makes the soft limit behave as a hard limit;
+/// this repairs files the pre-fix code created). A failed
+/// normalisation is a warning, not a failure — quotas are on, and
+/// the limits still enforce; only the soft-limit grace is wrong.
 fn quotaon_file(dev: &Path, qtype: QuotaType, mount: &Mount) -> Result<(), String> {
     let path = Path::new(&mount.mountpoint).join(qtype.quota_file_name());
     let need_init = match fs::metadata(&path) {
@@ -581,15 +644,33 @@ fn quotaon_file(dev: &Path, qtype: QuotaType, mount: &Mount) -> Result<(), Strin
             cpath.as_ptr() as *mut c_void,
         )
     };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(format!(
+    if rc != 0 {
+        return Err(format!(
             "quotactl Q_QUOTAON on {}: {}",
             dev.display(),
             std::io::Error::last_os_error()
-        ))
+        ));
     }
+    if let Ok(info) = get_info(dev, qtype) {
+        if let Some((bg, ig, valid)) = grace_to_set(info.dqi_bgrace, info.dqi_igrace) {
+            let set = DqInfo {
+                dqi_bgrace: bg,
+                dqi_igrace: ig,
+                dqi_flags: 0,
+                dqi_valid: valid,
+            };
+            if let Err(e) = set_info(dev, qtype, &set) {
+                eprintln!(
+                    "warning: could not set {} grace on {} ({}); \
+                     soft limits will behave as hard limits",
+                    qtype.label(),
+                    dev.display(),
+                    std::io::Error::from_raw_os_error(e)
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A fresh VFS-v1 quota file (`fs/quota/quotaio_v2.h`,
@@ -603,8 +684,11 @@ fn quotaon_file(dev: &Path, qtype: QuotaType, mount: &Mount) -> Result<(), Strin
 ///   `== 1`; V0 requires `== 0` — the cap `V2_INITQVERSIONS` is 1
 ///   for both, which is not the same as the required value);
 /// * bytes 8–31: `struct v2_disk_dqinfo` at `V2_DQINFOOFF` (8):
-///   `dqi_bgrace`/`dqi_igrace`/`dqi_flags` 0, `dqi_blocks =
-///   QT_TREEOFF + 1` (2), `dqi_free_blk`/`dqi_free_entry` 0. The
+///   `dqi_bgrace`/`dqi_igrace` are the standard 7-day grace
+///   (`DEFAULT_GRACE_SECS`, u32 LE at offsets 8 and 12 — a grace
+///   of 0 would make the soft limit behave as a hard limit, see
+///   the module docs), `dqi_flags` 0, `dqi_blocks = QT_TREEOFF +
+///   1` (2) at offset 20, `dqi_free_blk`/`dqi_free_entry` 0. The
 ///   kernel's sanity check requires `dqi_blocks << 10 <= file
 ///   size`, and `dq_insert_tree` requires `dqi_blocks >
 ///   QT_TREEOFF` before the first dquot can be written — so the
@@ -618,6 +702,10 @@ fn v2_initial_file_bytes(qtype: QuotaType) -> [u8; 2048] {
     let mut out = [0u8; 2048];
     out[0..4].copy_from_slice(&magic.to_le_bytes());
     out[4..8].copy_from_slice(&1u32.to_le_bytes());
+    // struct v2_disk_dqinfo at offset 8: dqi_bgrace (u32) at 8,
+    // dqi_igrace (u32) at 12, dqi_flags at 16, dqi_blocks at 20.
+    out[8..12].copy_from_slice(&(DEFAULT_GRACE_SECS as u32).to_le_bytes());
+    out[12..16].copy_from_slice(&(DEFAULT_GRACE_SECS as u32).to_le_bytes());
     // dqi_blocks is the 4th u32 of struct v2_disk_dqinfo, which
     // starts at file offset 8: offset 8 + 12 = 20.
     out[20..24].copy_from_slice(&2u32.to_le_bytes());
@@ -877,9 +965,9 @@ pub fn get_info(dev: &Path, qtype: QuotaType) -> Result<DqInfo, i32> {
     Ok(info)
 }
 
-/// `Q_SETINFO` — set grace times for a type (not wired to a CLI
-/// subcommand yet).
-#[allow(dead_code)]
+/// `Q_SETINFO` — set grace times for a type. `dqi_valid` carries
+/// the `IIF_BGRACE`/`IIF_IGRACE` bits for the fields being set; the
+/// kernel applies only those (`fs/quota/quota.c` `quota_setinfo`).
 pub fn set_info(dev: &Path, qtype: QuotaType, info: &DqInfo) -> Result<(), i32> {
     let mut info = *info;
     quotactl_raw(
@@ -1027,10 +1115,13 @@ mod tests {
         // Magics from V2_INITQMAGICS (fs/quota/quotaio_v2.h), LE;
         // version 1 — QFMT_VFS_V1 requires version == 1
         // (fs/quota/quota_v2.c v2_read_file_info); dqinfo at offset
-        // 8 with dqi_blocks = QT_TREEOFF + 1 (2) at offset 20 —
-        // the tree root block must exist or dq_insert_tree refuses
-        // the first dquot; the file is two 1024-byte quota blocks,
-        // the rest zeros.
+        // 8 with the standard 7-day grace in dqi_bgrace (offset 8)
+        // and dqi_igrace (offset 12) — a grace of 0 would make the
+        // soft limit behave as a hard limit (check_bdq sets btime =
+        // now + bgrace, so 0 means "already expired"); dqi_blocks =
+        // QT_TREEOFF + 1 (2) at offset 20 — the tree root block
+        // must exist or dq_insert_tree refuses the first dquot; the
+        // file is two 1024-byte quota blocks, the rest zeros.
         for (qt, magic) in [
             (QuotaType::User, [0x11, 0x1f, 0xc0, 0xd9]),
             (QuotaType::Group, [0x27, 0x19, 0xc0, 0xd9]),
@@ -1039,10 +1130,34 @@ mod tests {
             assert_eq!(f.len(), 2048);
             assert_eq!(&f[0..4], &magic);
             assert_eq!(&f[4..8], &[1, 0, 0, 0]);
-            assert_eq!(&f[8..20], &[0; 12]);
+            assert_eq!(
+                u32::from_le_bytes(f[8..12].try_into().unwrap()),
+                DEFAULT_GRACE_SECS as u32
+            );
+            assert_eq!(
+                u32::from_le_bytes(f[12..16].try_into().unwrap()),
+                DEFAULT_GRACE_SECS as u32
+            );
+            assert_eq!(&f[16..20], &[0; 4]);
             assert_eq!(&f[20..24], &[2, 0, 0, 0]);
             assert_eq!(&f[24..], &[0; 2024]);
         }
+        assert_eq!(DEFAULT_GRACE_SECS, 604800);
+    }
+
+    #[test]
+    fn grace_to_set_repairs_zero_grace_only() {
+        // Both set: nothing to do.
+        assert_eq!(grace_to_set(604800, 604800), None);
+        // Both zero: both set, both valid bits.
+        assert_eq!(
+            grace_to_set(0, 0),
+            Some((604800, 604800, IIF_BGRACE | IIF_IGRACE))
+        );
+        // Only one zero: only that one set, only its valid bit,
+        // the other value passed through untouched.
+        assert_eq!(grace_to_set(0, 3600), Some((604800, 3600, IIF_BGRACE)));
+        assert_eq!(grace_to_set(3600, 0), Some((3600, 604800, IIF_IGRACE)));
     }
 
     #[test]
