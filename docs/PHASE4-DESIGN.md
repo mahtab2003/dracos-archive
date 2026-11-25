@@ -103,6 +103,14 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
     building: autoconf/automake/libtool/msgfmt/texinfo are MISSING on
     the VPS host — release tarballs ship pre-generated `configure`, so
     no regeneration is needed; all builds pass `--disable-nls`.
+    **Correction 2026-11-25:** `--disable-nls` does NOT remove the
+    msgfmt requirement for xfsprogs 7.3.0 — its configure fatals
+    ("xfsprogs cannot be built without a working gettext installation")
+    even with `--disable-nls`. gettext is now a required host build dep
+    and was installed via apt (`msgfmt 0.21`) before the m3d resume.
+    util-linux option corrections from the same diagnosis are in
+    `build-storage-tools.sh` (`--enable-fdisks`, no toggle for
+    findmnt/mkswap/blockdev under `--disable-all-programs`) and STATUS.md.
   - **M3b (next): QEMU integration** — second virtio-blk drive tests
     (mkfs.ext4 + mount + write + fsck, mkfs.btrfs + mount,
     mkfs.vfat + mount, resize2fs grow), then the `dracdisk` mkfs/mount/
