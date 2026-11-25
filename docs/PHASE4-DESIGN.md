@@ -284,15 +284,21 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
     mkfs + sentinel + close in boot1; reopen + mount + sentinel
     intact + fsck clean + close in boot2 — data survives a reboot.
     **M4 DONE 2026-11-25.**
-- **M5 — snapshots / rollback:** btrfs subvolume snapshots via
-  `dracdisk snapshot create/list/delete/rollback <subvol>` (ioctl
-  `BTRFS_IOC_SNAP_CREATE_V2` via own FFI — no shelling out to `btrfs`
-  for the create path); rollback = set-default-subvolume to the snapshot
-  + reboot (dracinit reads `rootflags=subvol=` from the kernel cmdline;
-  the snapshot name is recorded in `/etc/dracos/snapshot-state`).
-  QEMU test: snapshot → modify root → rollback → verify the old
-  content is back. Boot-counted automatic rollback is Phase 6
-  (sysupgrade), not here — M5 proves the mechanism only.
+- **M5 — snapshots / rollback — DONE 2026-11-25 (QEMU `snapshot`
+  47/47 + `snapshot-persist` 15/15 boot1 + 17/17 boot2):** btrfs
+  subvolume snapshots via `dracdisk snapshot create/list/delete/rollback
+  <subvol>` (ioctl `BTRFS_IOC_SNAP_CREATE_V2` via own FFI — no shelling
+  out to `btrfs` for the create path); rollback = set-default-subvolume
+  to the snapshot + reboot (dracinit reads `rootflags=subvol=` from the
+  kernel cmdline; the snapshot name is recorded in
+  `/etc/dracos/snapshot-state`). QEMU test: snapshot → modify root →
+  rollback → verify the old content is back (plus the two-boot persist
+  variant: rollback survives a reboot). Boot-counted automatic rollback
+  is Phase 6 (sysupgrade), not here — M5 proves the mechanism only.
+  Two kernel-API findings from the runs: `GET_SUBVOL_INFO` returns 1
+  on success for non-top-level subvolumes (check `rc < 0`), and its
+  readonly bit is `BTRFS_ROOT_SUBVOL_RDONLY` (bit 0), not
+  `BTRFS_SUBVOL_RDONLY` (bit 1) — see `snapshot.rs`.
 - **M6 — quotas + zram:** ext4 quotas via `quotactl(2)` FFI
   (`Q_QUOTAON/Q_GETQUOTA/Q_SETQUOTA`, `usrquota`/`grpquota` mount
   options); `dracdisk quota on/off/set/report <fs>`; zram via
