@@ -34,6 +34,13 @@
 #                       dist tarball vs git tree diffed 2026-11-25: zero
 #                       content differences, only the expected
 #                       dist-vs-git file split.)
+#   ncurses    6.6     (same source + flags as Phase 3's sysroot
+#                       libncursesw, PLUS --with-termlib — util-linux
+#                       fdisk/sfdisk/lsblk link -ltinfo and Phase 3
+#                       installed no separate libtinfo, so the link
+#                       silently resolved to the HOST libtinfo.so.6
+#                       (RESUME9 verify caught it). Only the termlib
+#                       files are installed; libncursesw is untouched.)
 #
 # Build model follows Phase 3 M4c (build-bash.sh): cross-configure
 # (--host != --build) so configure never tries to RUN a sysroot-linked
@@ -61,7 +68,7 @@
 #
 # Usage (runs on the VPS in ~/dracos/build/phase4):
 #   build-storage-tools.sh fetch      fetch+verify all tarballs only
-#   build-storage-tools.sh zlib|zstd|utillinux|e2fsprogs|liblzo|btrfsprogs|dosfstools|libinih|liburcu|xfsprogs
+#   build-storage-tools.sh zlib|zstd|libtinfo|utillinux|e2fsprogs|liblzo|btrfsprogs|dosfstools|libinih|liburcu|xfsprogs
 #   build-storage-tools.sh verify     linkage + version checks on staging
 #   build-storage-tools.sh all        fetch + all builds + verify
 set -uo pipefail
@@ -89,6 +96,7 @@ LZO_VER=2.10
 LZO_SHA256=c0f892943208266f9b6543b3ae308fab6284c5c90e627931446fb49b4221a072
 URCU_VER=0.15.7
 URCU_SHA256=2556b83adc0f9b3ac8024e613e17d014d04c4c49110604ce55fcb14eae32edd3
+NCURSES_VER=6.6
 export PATH="$HOME/.cargo/bin:$PATH"
 export PKG_CONFIG_PATH="$SYSROOT/usr/lib64/pkgconfig:$SYSROOT/usr/lib/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
@@ -192,9 +200,90 @@ step_zstd() {
   echo "ZSTD DONE: libzstd.so.1 + zstd.h + libzstd.pc installed in sysroot"
 }
 
+step_libtinfo() {
+  # libtinfo 6.6 (ncurses terminfo library, separate build) — util-linux
+  # fdisk/sfdisk/lsblk link -ltinfo (their interactive prompt uses
+  # setupterm/cur_term/del_curterm), and Phase 3's ncurses build
+  # installed NO separate libtinfo (no --with-termlib), so util-linux's
+  # configure silently resolved -ltinfo to the HOST libtinfo.so.6 —
+  # the same silent-host-linkage class as Phase 3's bash leak (see
+  # build/phase3/build-bash.sh header). RESUME9 verify caught it:
+  # "fdisk resolves libtinfo.so.6 => /lib/x86_64-linux-gnu/".
+  # This step rebuilds ncurses 6.6 with Phase 3's exact flags PLUS
+  # --with-termlib, and installs ONLY the termlib files into the
+  # sysroot — NOT a full `make install`, which would replace
+  # libncursesw (bash's library, gated in Phase 3) with the
+  # termlib-split variant. No shipped binary links both libraries,
+  # so the old libncursesw (tinfo symbols built in) and the new
+  # standalone libtinfo coexist without conflict.
+  need curl; need sha256sum; need make; need gcc-12
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  fetch_two_mirrors "ncurses-$NCURSES_VER" "ncurses-${NCURSES_VER}.tar.gz" \
+    "https://ftp.gnu.org/gnu/ncurses/ncurses-${NCURSES_VER}.tar.gz" \
+    "https://ftpmirror.gnu.org/ncurses/ncurses-${NCURSES_VER}.tar.gz"
+  # Third check: Phase 3's copy (build/phase3/sources) must be
+  # byte-identical — same source that produced the sysroot libncursesw.
+  if [ -f "$HOME/dracos/build/phase3/sources/ncurses-${NCURSES_VER}.tar.gz" ]; then
+    local ph3; ph3=$(sha256sum "$HOME/dracos/build/phase3/sources/ncurses-${NCURSES_VER}.tar.gz" | awk '{print $1}')
+    local now; now=$(sha256sum "sources/ncurses-${NCURSES_VER}.tar.gz" | awk '{print $1}')
+    [ "$ph3" = "$now" ] || { echo "ncurses SHA256 MISMATCH vs Phase 3 copy: $now vs $ph3"; exit 1; }
+    echo "ncurses SHA256 OK vs Phase 3 copy: $now"
+  fi
+  mkdir -p src
+  cd src
+  rm -rf "ncurses-${NCURSES_VER}"
+  tar xf "../sources/ncurses-${NCURSES_VER}.tar.gz" || { echo "extract failed"; exit 1; }
+  cd "ncurses-${NCURSES_VER}"
+  # Flags identical to Phase 3 (build/phase3/build-bash.sh step_ncurses)
+  # plus --with-termlib. BUILD_CC: ncurses builds host tools it runs.
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --libdir=/usr/lib64 \
+    --with-shared --without-debug --enable-widec \
+    --without-ada --without-cxx-binding --without-tests \
+    --without-manpages --without-progs --with-termlib \
+    CC="$WRAP" BUILD_CC="gcc-12" || { echo "ncurses configure failed"; exit 1; }
+  make -j2 || { echo "ncurses make failed"; exit 1; }
+  [ -e "lib/libtinfo.so.6" ] || { echo "libtinfo.so.6 not built; lib/ holds:"; ls lib/; exit 1; }
+  cp -a lib/libtinfo.so* lib/libtinfo.a "$SYSROOT/usr/lib64/" \
+    || { echo "libtinfo install to sysroot failed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libtinfo.so.6" ] || { echo "libtinfo.so.6 not installed"; exit 1; }
+  echo "libtinfo NEEDED: $(readelf -d "$SYSROOT/usr/lib64/libtinfo.so.6" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
+  # Functional check: the exact symbols fdisk/sfdisk use (cur_term via
+  # setupterm, del_curterm) — compile + link + RUN under the sysroot
+  # loader against the host terminfo db (TERMINFO points at the host
+  # files; the binary itself runs under the sysroot loader).
+  cat > /tmp/m3-libtinfo-test.c <<'EOF'
+#include <stdio.h>
+#include <term.h>
+int main(void) {
+  int err = 0;
+  if (setupterm("xterm", 1, &err) != OK || err != 1) return 2;
+  if (cur_term == 0) return 3;
+  del_curterm(cur_term);
+  printf("libtinfo test: OK\n");
+  return 0;
+}
+EOF
+  "$WRAP" -O2 /tmp/m3-libtinfo-test.c -ltinfo -o /tmp/m3-libtinfo-test \
+    || { echo "libtinfo link test failed"; exit 1; }
+  TERMINFO=/usr/share/terminfo TERM=xterm \
+    "$LOADER" --library-path "$LIBPATH" /tmp/m3-libtinfo-test \
+    || { echo "libtinfo run test failed"; exit 1; }
+  rm -f /tmp/m3-libtinfo-test.c /tmp/m3-libtinfo-test
+  cd ../..
+  rm -rf "src/ncurses-${NCURSES_VER}"
+  echo "LIBTINFO DONE: libtinfo.so.6 (+ .so/.a) in sysroot; libncursesw untouched"
+}
+
 step_utillinux() {
   need curl; need sha256sum; need make; need gcc-12; need pkg-config
   [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  # FIX 2026-11-25 (RESUME9): fdisk/sfdisk/lsblk link -ltinfo; without
+  # libtinfo in the sysroot, configure silently resolves it to the HOST
+  # lib (gcc-12's multilib dir is not sysroot-prefixed — same class as
+  # the Phase 3 bash leak). Fail early with the real cause instead.
+  [ -f "$SYSROOT/usr/lib64/libtinfo.so.6" ] || { echo "libtinfo.so.6 missing in sysroot — run 'libtinfo' first"; exit 1; }
   [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
   fetch_two_mirrors "util-linux-$UTILLINUX_VER" "util-linux-${UTILLINUX_VER}.tar.xz" \
     "https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-${UTILLINUX_VER}.tar.xz" \
@@ -826,6 +915,9 @@ step_fetch() {
   fetch_two_mirrors "zstd-$ZSTD_VER" "zstd-${ZSTD_VER}.tar.gz" \
     "https://github.com/facebook/zstd/releases/download/v${ZSTD_VER}/zstd-${ZSTD_VER}.tar.gz" \
     "https://downloads.sourceforge.net/project/zstandard.mirror/v${ZSTD_VER}/zstd-${ZSTD_VER}.tar.gz"
+  fetch_two_mirrors "ncurses-$NCURSES_VER" "ncurses-${NCURSES_VER}.tar.gz" \
+    "https://ftp.gnu.org/gnu/ncurses/ncurses-${NCURSES_VER}.tar.gz" \
+    "https://ftpmirror.gnu.org/ncurses/ncurses-${NCURSES_VER}.tar.gz"
   fetch_two_mirrors "util-linux-$UTILLINUX_VER" "util-linux-${UTILLINUX_VER}.tar.xz" \
     "https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-${UTILLINUX_VER}.tar.xz" \
     "https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-${UTILLINUX_VER}.tar.xz"
@@ -881,13 +973,14 @@ step_fetch() {
   [ "$uh" = "$URCU_SHA256" ] || { echo "liburcu SHA256 MISMATCH vs pin: $uh"; exit 1; }
   echo "liburcu SHA256 OK (pinned): $uh"
   cd ..
-  echo "FETCH DONE: all 10 tarballs verified (both mirrors, byte-identical SHA256)"
+  echo "FETCH DONE: all 11 tarballs verified (both mirrors, byte-identical SHA256)"
 }
 
 case "${1:-all}" in
   fetch)      step_fetch 2>&1 | tee "$LOG.fetch" ;;
   zlib)       step_zlib 2>&1 | tee "$LOG.zlib" ;;
   zstd)       step_zstd 2>&1 | tee "$LOG.zstd" ;;
+  libtinfo)   step_libtinfo 2>&1 | tee "$LOG.libtinfo" ;;
   utillinux)  step_utillinux 2>&1 | tee "$LOG.utillinux" ;;
   e2fsprogs)  step_e2fsprogs 2>&1 | tee "$LOG.e2fsprogs" ;;
   btrfsprogs) step_btrfsprogs 2>&1 | tee "$LOG.btrfsprogs" ;;
@@ -897,6 +990,6 @@ case "${1:-all}" in
   liburcu)    step_liburcu 2>&1 | tee "$LOG.liburcu" ;;
   xfsprogs)   step_xfsprogs 2>&1 | tee "$LOG.xfsprogs" ;;
   verify)     step_verify 2>&1 | tee "$LOG.verify" ;;
-  all)        { step_fetch; step_zlib; step_zstd; step_utillinux; step_e2fsprogs; step_liblzo; step_btrfsprogs; step_dosfstools; step_libinih; step_liburcu; step_xfsprogs; step_verify; } 2>&1 | tee "$LOG.all" ;;
+  all)        { step_fetch; step_zlib; step_zstd; step_libtinfo; step_utillinux; step_e2fsprogs; step_liblzo; step_btrfsprogs; step_dosfstools; step_libinih; step_liburcu; step_xfsprogs; step_verify; } 2>&1 | tee "$LOG.all" ;;
   *) echo "usage: $0 {fetch|zlib|zstd|utillinux|e2fsprogs|liblzo|btrfsprogs|dosfstools|libinih|liburcu|xfsprogs|verify|all}"; exit 1 ;;
 esac
