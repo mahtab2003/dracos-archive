@@ -247,12 +247,15 @@ def scenario_luks(guest, chk):
     run_rc(guest, chk,
            "dracdisk luksOpen /dev/vda testvol --key-file /tmp/luks.key",
            "dracdisk luksOpen testvol")
-    send_cmd(guest, "ls -l /dev/mapper/testvol\n")
-    # libdevmapper creates mapper nodes 0600 (brw-------), unlike
-    # dracdev's 0660 nodes — the first run's `brw-rw----` pattern was
-    # wrong for mapper devices.
-    chk.record("/dev/mapper/testvol node exists",
-               guest.expect(r"brw-------.* /dev/mapper/testvol", timeout=30))
+    # /dev/mapper/<name> is EITHER a real node (brw-------, libdevmapper
+    # mknod) OR a symlink to /dev/dm-N (libdevmapper's no-udev fallback
+    # when dracdev's hotplug already created /dev/dm-0) — which form
+    # appears is a race between dracdev's netlink hotplug and
+    # libdevmapper's node creation (run 1: node, run 2: symlink). Both
+    # forms are usable block devices, so assert that property with
+    # `test -b` (which follows the symlink) instead of an ls pattern.
+    run_rc(guest, chk, "[ -b /dev/mapper/testvol ]",
+           "/dev/mapper/testvol is a block device (node or symlink)")
     # --- wrong passphrase fails cleanly (break-it) ---
     run_rc(guest, chk,
            "printf 'wrong-passphrase' > /tmp/wrong.key && chmod 600 /tmp/wrong.key",
