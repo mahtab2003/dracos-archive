@@ -579,8 +579,13 @@ step_lvm2() {
   [ -f "$SYSROOT/usr/lib64/libdevmapper.so.1.02" ] || { echo "libdevmapper.so.1.02 not installed"; exit 1; }
   [ -f "$SYSROOT/usr/include/libdevmapper.h" ] || { echo "libdevmapper.h not installed"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/pkgconfig/devmapper.pc" ] || { echo "devmapper.pc not installed"; exit 1; }
-  # Functional check: dm_get_library_version (no device access needed)
-  # + dm_task_create (allocation only, no /dev/mapper access).
+  # Functional check: dm_get_library_version ONLY (a pure library
+  # call, no device access). The M4B/RESUME2 test also called
+  # dm_task_create, which opens /dev/mapper/control — root-only on the
+  # VPS host ("Permission denied"), so it failed even though the
+  # library was correct (it printed the version first). Kernel
+  # device-mapper access is a QEMU-guest concern (M4c), not a build
+  # check; the guest runs as root with DM_CRYPT in the kernel.
   cat > /tmp/m4-dm-test.c <<'EOF'
 #include <stdio.h>
 #include <libdevmapper.h>
@@ -588,10 +593,6 @@ int main(void) {
   char ver[64] = {0};
   if (!dm_get_library_version(ver, sizeof ver)) return 2;
   printf("libdevmapper version: %s\n", ver);
-  struct dm_task *t = dm_task_create(DM_DEVICE_LIST);
-  if (!t) return 3;
-  dm_task_destroy(t);
-  printf("libdevmapper dm_task_create: OK\n");
   return 0;
 }
 EOF
