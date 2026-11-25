@@ -10,9 +10,13 @@
 //! guest that means root; on the host they fail with `EPERM` for an
 //! unprivileged caller, which is the correct behaviour, not a bug.
 //!
-//! DHCP, DNS, profiles, `dracwall` and `dractime` land later in M2;
-//! this crate is the netlink core they build on.
+//! DHCPv4 ([`dhcp`]) and DNS ([`dns`]) are pure packet layers: the
+//! UDP exchange (broadcast DISCOVER, port-53 queries, retries) is
+//! driven by M4's QEMU integration. Profiles, `dracwall` and
+//! `dractime` land later in M2.
 
+pub mod dhcp;
+pub mod dns;
 pub mod netlink;
 pub mod sys;
 

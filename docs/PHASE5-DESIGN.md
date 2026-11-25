@@ -65,12 +65,13 @@ incremental rebuild adds only new objects.
   network profiles (`/etc/dracnet/*.conf`), `dracwall` (nftables ruleset
   generation + apply via `nft`), `dractime` (SNTP client). Host tests +
   fuzz targets for the DHCP/DNS packet parsers (plan §11).
-  **Netlink core DONE 2026-11-25 (22:22 UTC):** `crates/dracnet` —
-  `list_links`/`list_addrs`/`list_routes`, `link_set_up`, `addr_add`/
-  `addr_del`, `route_add`/`route_del`, CIDR parse, `dracnet` CLI;
-  VPS tests 23/23, fmt clean, live host smoke test verified (5 links,
-  real addrs + routes). Still to do in M2: DHCPv4 client, DNS stub
-  resolver, profiles, `dracwall`, `dractime`, parser fuzz targets.
+  **DHCP/DNS packet layer DONE 2026-11-25 (22:40 UTC):** `dhcp.rs`
+  (DISCOVER/REQUEST builders, strict `parse_message`/`parse_lease`)
+  + `dns.rs` (query builder, `parse_response` with bounded
+  compression-pointer decoding) + `tests/fuzz_parsers.rs` (6,000
+  mutated inputs, 0 panics). VPS: dracnet 37/37 + fuzz 2/2, fmt
+  clean; workspace 336 passed / 0 failed. Still to do in M2:
+  profiles, `dracwall`, `dractime`.
 - **M3 — external tools build chain (from source, pinned + hashed):**
   iproute2 (`ip`), nftables (+ libmnl, libnftnl), wpa_supplicant
   (+ libnl), wireguard-tools (`wg`, + libmnl), SSH server/client
