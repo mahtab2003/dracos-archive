@@ -299,14 +299,20 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
   on success for non-top-level subvolumes (check `rc < 0`), and its
   readonly bit is `BTRFS_ROOT_SUBVOL_RDONLY` (bit 0), not
   `BTRFS_SUBVOL_RDONLY` (bit 1) — see `snapshot.rs`.
-- **M6 — quotas + zram:** ext4 quotas via `quotactl(2)` FFI
+- **M6 — quotas + zram: DONE 2026-11-25 (QEMU `quota` 70/70 +
+  `quota-persist` 13/13, commit 6c3ffa5).** ext4 quotas via `quotactl(2)` FFI
   (`Q_QUOTAON/Q_GETQUOTA/Q_SETQUOTA`, `usrquota`/`grpquota` mount
   options); `dracdisk quota on/off/set/report <fs>`; zram via
   `/sys/block/zram<N>` attributes + `mkswap`/`swapon` wrappers
   (`dracdisk zram <size>`), plus a `dracinit` unit `zram.service`
   (WantedBy=core.target, low-RAM default on). QEMU test: quota enforced
   (write past the limit fails EDQUOT), zram device appears and swap is
-  active, `free` shows it.
+  active, `free` shows it. One real bug fixed in the run: fresh
+  external V2 quota files carried grace 0, so the soft limit behaved
+  as a hard limit — fresh files now carry the standard 7-day grace
+  (604800 s) and `quota on` normalises a loaded grace-0 store via
+  `Q_SETINFO` (see `quota.rs` module docs for the kernel-source
+  verification). Next: M7 gate.
 - **M7 — gate:** QEMU integration suite (M3–M6 scenarios on the new
   kernel + M4c rootfs with dracdisk), break-it (corrupt GPT header,
   truncated LUKS header, full disk during mkfs, bad fstab entry,
