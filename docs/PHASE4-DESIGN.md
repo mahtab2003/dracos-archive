@@ -115,6 +115,13 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
     (mkfs.ext4 + mount + write + fsck, mkfs.btrfs + mount,
     mkfs.vfat + mount, resize2fs grow), then the `dracdisk` mkfs/mount/
     fsck/resize wrapper subcommands.
+    **M3 DONE 2026-11-25 (RESUME13, exit 0):** e2fsprogs 1.47.4,
+    util-linux 2.42.4, btrfs-progs 7.3, dosfstools, xfsprogs 7.3.0 +
+    liblzo/liburcu/libinih/libtinfo in the sysroot; verify 60 OK, 0
+    FAIL. Design note from the RESUME12 diagnosis: the cross-built
+    libtinfo's compiled-in terminfo search path is ONLY
+    /usr/share/terminfo, so the guest image must ship its terminfo db
+    there (or set TERMINFO/TERMINFO_DIRS).
 - **M4 — encryption (LUKS2):** build cryptsetup + deps (libdevmapper,
   libargon2, json-c, popt, libuuid already in util-linux) from source;
   `dracdisk luksFormat / luksOpen / luksClose / luksDump` (header parse
