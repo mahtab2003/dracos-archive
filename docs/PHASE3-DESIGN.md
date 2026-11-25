@@ -228,9 +228,83 @@ own Rust shell and core tools, linked against the Phase 1 sysroot glibc
     under the sysroot loader; draclogin's libcrypt resolves to the sysroot.
     Note: dracinit and dracgetty also link libcrypt — the M4b rootfs must
     ship `libcrypt.so.1` in `/lib` for them too.
-  - **M4b next:** Core rootfs rebuild (dracsh as login shell,
-    drac-coreutils replacing busybox applets, sysroot glibc 2.44 +
-    libcrypt + libgcc_s libs) + QEMU integration + parity suite in QEMU.
+  - **M4b — DONE 2026-11-25 (verified this run, commit pending).**
+    Core rootfs rebuild (dracsh as login shell, drac-coreutils
+    replacing busybox applets, sysroot glibc 2.44 + libcrypt +
+    libgcc_s libs) + QEMU integration + parity suite in QEMU.
+    Scripts `build/phase3/`: `build-rootfs-m4b.sh` (staging copy of
+    the Phase 1 rootfs + sysroot binaries + units + test accounts;
+    busybox retained for unimplemented applets), `test-m4b-boot.py`
+    (main + parity scenarios, reuses the Phase 2 driver),
+    `parity-m4b.sh` (48-case corpus, runs under dracsh in the guest
+    and busybox sh on the host), `breakit-m4b.py` (job-control
+    break-it). **Verified on the VPS against the 02:14 UTC image:
+    main 21/21, parity 62/62 (48/48 cases), break-it 14/14.**
+    Host regressions this run: workspace tests all pass (dracsh lib
+    54/54 + integration 25/25, dracdev lib 11/11 + live 3/3),
+    M2a 88/88, M2b 45/45, M3b parity 126/126, pty smoke 7/7, fmt
+    clean, 0 warnings. Release binaries (sysroot): dracsh
+    1,307,576 B, drac-coreutils 1,233,376 B, dracdev 528,528 B.
+    Bugs found and fixed in M4b (all verified against host bash /
+    busybox / GNU where applicable):
+    (1) **dracsh dropped pasted lines** — `read_line` created a fresh
+    `KeyParser` per call, so keys decoded from a chunk holding several
+    lines were discarded with the first Enter (the QEMU driver's
+    `echo $0` never ran); the parser is now owned by the REPL session
+    and persists across calls (`dracsh.rs`, `lineedit.rs`).
+    (2) **dracdev nodes were 0660 root-only** — every `>/dev/null`
+    as the non-root test user failed EACCES (8 parity cases), and
+    `/dev/urandom` was unreadable so `mktemp` failed; well-known
+    devices (`null`/`zero`/`full`/`random`/`urandom`/`tty`/`ptmx`)
+    are now 0666 (kernel/udev defaults), everything else stays
+    0660, and `create_node` re-chmods a node whose mode drifted
+    (`ModeFixed`). Subtlety: `mknod` masks the mode with the process
+    umask (0666 → 0644 under 022), so the mode is now set explicitly
+    with chmod after mknod — caught by the new live test, not the
+    guest run.
+    (3) **dracsh EXIT trap did not fire in `( )` subshells or `{ }`
+    pipeline groups** (only `$(...)` did) — `exec_prepared` exited
+    without `run_exit_trap()`; and an EXIT trap inherited from the
+    parent would have double-fired, so forked children now clear
+    the inherited EXIT trap (`clear_trap(0)` in `spawn`,
+    `spawn_simple`, `run_capture`, `run_background`) and run the
+    trap on exit — matching bash (parent trap fires once, at the
+    parent's exit; a trap set inside the subshell fires at the
+    subshell's exit). Regression tests added to `shell_tests.rs`.
+    (4) **Rootfs `/tmp` was 2775** (inherited from the build host),
+    locking out the non-root user — dracsh heredocs live in
+    `/tmp/dracsh-heredoc-*` and the parity corpus works in
+    `/tmp/parity`; `build-rootfs-m4b.sh` now sets 1777.
+    (5) **Sysroot loader search dirs** — the first M4b boot failed
+    with `libcrypt.so.1: cannot open shared object file` even though
+    the lib was present in `/lib`: the sysroot glibc's compiled-in
+    default search dirs are `/lib64` + `/usr/lib64` only, so all
+    runtime libs now go to `/lib64` (the Phase 2 image worked with
+    `/lib` only because the Debian host loader also searches it).
+    Harness fixes (not code): the shell-marker expect now matches a
+    full output line (the echoed input contains the marker too); the
+    SIGTERM check uses the `stopping dracdev.service (SIGTERM)` line;
+    the parity driver drops kernel printk lines from the serial
+    capture; the parity corpus sets `umask 022` (host 002 vs guest
+    022), uses `ls -1` (guest stdout is a tty, host stdout a pipe),
+    and suppresses the redirect-error message text (busybox words it
+    differently from bash/dracsh — outcome only is compared).
+    Open investigations (cosmetic, not blocking): (a) the first
+    `getty-tty1` attempt can fail `cannot open /dev/tty1` (ENOENT)
+    because dracdev's coldplug has not finished when getty starts
+    (dracdev is `Type=simple`, so "started" means forked, not
+    "coldplug done"); dracinit restarts it in 1 s and login succeeds
+    — proper fix is a coldplug-oneshot split or a getty open-retry,
+    deferred. (b) dracinit's `SIGTERM received — shutting down (power
+    off)` log line is sometimes truncated to `SIG` on the serial
+    console; the stopping line that follows is intact and the
+    poweroff is clean — the reliable evidence, now what the harness
+    checks. New debt: dracsh's redirect-error message lacks the
+    filename/line number bash prints (`bash: line N: FILE:
+    strerror` vs `dracsh: strerror (os error N)`); `/dev/pts` is not
+    mounted in the guest (pty support pending, Phase 5+); `ps`
+    follows GNU for tty names (`pts/0`) where busybox prints the raw
+    `major,minor` (`136,0`) — the parity case normalises the column.
   - **M4c next:** bash built from source (pinned) as `/bin/bash`.
 
 ## dracsh grammar (M1 subset)

@@ -49,18 +49,27 @@ pub enum EditorAction {
 /// are parsed as a unit; a trailing partial sequence is held for the
 /// next `feed` call, and a lone ESC is dropped when the next byte
 /// shows it was not a sequence after all.
+///
+/// Decoded keys are queued: `read_line` drains them one at a time,
+/// and any keys left after the first Enter belong to the NEXT
+/// `read_line` call. Without the queue, a chunk holding several
+/// pasted lines would lose every line after the first (the old code
+/// broke out of the key loop on Submit and dropped the rest).
 pub struct KeyParser {
     pending: Vec<u8>,
+    keys: std::collections::VecDeque<Key>,
 }
 
 impl KeyParser {
     pub fn new() -> KeyParser {
         KeyParser {
             pending: Vec::new(),
+            keys: std::collections::VecDeque::new(),
         }
     }
 
-    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Key> {
+    /// Decode `bytes` into keys and queue them.
+    pub fn feed(&mut self, bytes: &[u8]) {
         self.pending.extend_from_slice(bytes);
         let mut keys = Vec::new();
         let mut i = 0;
@@ -173,7 +182,13 @@ impl KeyParser {
             }
         }
         self.pending.drain(..i);
-        keys
+        self.keys.extend(keys);
+    }
+
+    /// Next queued key, if any. Keys decoded from a chunk that held
+    /// more than one line stay queued here for the next `read_line`.
+    pub fn next_key(&mut self) -> Option<Key> {
+        self.keys.pop_front()
     }
 }
 
@@ -341,7 +356,16 @@ pub enum ReadLineOutcome {
 /// Read one physical line with line editing. The terminal is put in
 /// raw mode for the read and restored before returning, so commands
 /// run with a normal terminal.
-pub fn read_line(prompt: &str, history: &mut Vec<String>) -> ReadLineOutcome {
+///
+/// `parser` is owned by the caller and persists across calls: keys
+/// decoded from a chunk that held several lines (a paste, or a driver
+/// sending the next command early) stay queued for the next call
+/// instead of being dropped with the first Enter.
+pub fn read_line(
+    prompt: &str,
+    history: &mut Vec<String>,
+    parser: &mut KeyParser,
+) -> ReadLineOutcome {
     let saved = match sys::enable_raw_mode() {
         Ok(t) => t,
         Err(_) => return read_line_cooked(prompt),
@@ -349,39 +373,25 @@ pub fn read_line(prompt: &str, history: &mut Vec<String>) -> ReadLineOutcome {
     let stdout = io::stdout();
     let mut out = stdout.lock();
     let mut editor = LineEditor::new(prompt.to_string(), history);
-    let mut parser = KeyParser::new();
     editor.redraw(&mut out);
     let _ = out.flush();
     let mut chunk = [0u8; 64];
-    let outcome = loop {
-        match sys::do_read(0, &mut chunk) {
-            Ok(0) => break ReadLineOutcome::Eof,
-            Ok(n) => {
-                let keys = parser.feed(&chunk[..n]);
-                let mut done = None;
-                for k in keys {
-                    match editor.apply(k) {
-                        EditorAction::Continue => {}
-                        EditorAction::Submit => {
-                            done = Some(ReadLineOutcome::Line(editor.line()));
-                            break;
-                        }
-                        EditorAction::Interrupt => {
-                            done = Some(ReadLineOutcome::Interrupt);
-                            break;
-                        }
-                        EditorAction::Eof => {
-                            done = Some(ReadLineOutcome::Eof);
-                            break;
-                        }
-                    }
+    let outcome = 'read: loop {
+        // Drain keys decoded from earlier reads first.
+        while let Some(k) = parser.next_key() {
+            match editor.apply(k) {
+                EditorAction::Continue => {
                     editor.redraw(&mut out);
                     let _ = out.flush();
                 }
-                if let Some(o) = done {
-                    break o;
-                }
+                EditorAction::Submit => break 'read ReadLineOutcome::Line(editor.line()),
+                EditorAction::Interrupt => break 'read ReadLineOutcome::Interrupt,
+                EditorAction::Eof => break 'read ReadLineOutcome::Eof,
             }
+        }
+        match sys::do_read(0, &mut chunk) {
+            Ok(0) => break ReadLineOutcome::Eof,
+            Ok(n) => parser.feed(&chunk[..n]),
             Err(_) => break ReadLineOutcome::Eof,
         }
     };
@@ -424,7 +434,12 @@ mod tests {
     use super::*;
 
     fn feed_keys(parser: &mut KeyParser, bytes: &[u8]) -> Vec<Key> {
-        parser.feed(bytes)
+        parser.feed(bytes);
+        let mut out = Vec::new();
+        while let Some(k) = parser.next_key() {
+            out.push(k);
+        }
+        out
     }
 
     #[test]
@@ -453,6 +468,57 @@ mod tests {
         assert_eq!(feed_keys(&mut p, b"A"), vec![Key::Up]);
         // Multi-byte UTF-8.
         assert_eq!(feed_keys(&mut p, "é".as_bytes()), vec![Key::Char('é')]);
+    }
+
+    #[test]
+    fn keys_after_first_enter_survive_for_next_read() {
+        // Regression: a chunk holding two pasted lines used to lose the
+        // second line (read_line broke out of the key loop on Submit and
+        // dropped the rest). The queue must keep them for the next call.
+        let mut p = KeyParser::new();
+        p.feed(b"echo one\necho two\n");
+        // Consume the first line, as read_line does on Submit.
+        let mut first = Vec::new();
+        loop {
+            match p.next_key() {
+                Some(Key::Enter) => break,
+                Some(k) => first.push(k),
+                None => panic!("first Enter missing"),
+            }
+        }
+        assert_eq!(
+            first,
+            vec![
+                Key::Char('e'),
+                Key::Char('c'),
+                Key::Char('h'),
+                Key::Char('o'),
+                Key::Char(' '),
+                Key::Char('o'),
+                Key::Char('n'),
+                Key::Char('e'),
+            ]
+        );
+        // The second line is still queued, intact.
+        let mut second = Vec::new();
+        while let Some(k) = p.next_key() {
+            second.push(k);
+        }
+        assert_eq!(
+            second,
+            vec![
+                Key::Char('e'),
+                Key::Char('c'),
+                Key::Char('h'),
+                Key::Char('o'),
+                Key::Char(' '),
+                Key::Char('t'),
+                Key::Char('w'),
+                Key::Char('o'),
+                Key::Enter,
+            ]
+        );
+        assert_eq!(p.next_key(), None);
     }
 
     #[test]

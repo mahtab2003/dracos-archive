@@ -187,7 +187,9 @@ def login_as(guest, chk, user, password=None, shell_marker="SHELL_OK"):
         chk.record(f"password prompt for {user}", True)
         guest.send(password + "\n")
     guest.send(f"echo {shell_marker}\n")
-    if not guest.expect(shell_marker, timeout=30):
+    # Match the marker as a full output line: the echoed input
+    # (`echo SHELL_OK`) contains the marker too and would false-match.
+    if not guest.expect("\r\n" + shell_marker + "\r\n", timeout=30):
         chk.record(f"shell for {user}", False, "no shell marker")
         return False
     chk.record(f"shell for {user}", True)
@@ -196,8 +198,14 @@ def login_as(guest, chk, user, password=None, shell_marker="SHELL_OK"):
 
 def poweroff_via_sigterm(guest, chk):
     guest.send("kill -TERM 1\n")
-    ok_log = guest.expect(r"SIGTERM received — shutting down \(power off\)", timeout=30)
-    chk.record("PID 1 SIGTERM logged", ok_log)
+    # The shutdown log line ("SIGTERM received — shutting down (power
+    # off)") was observed truncated on the serial console in the first
+    # M4b run (only "SIG" arrived; the stopping line and the poweroff
+    # that follow are intact) — open investigation, see PHASE3-DESIGN
+    # M4b. The stopping line is the reliable evidence PID 1 got the
+    # signal and acted on it.
+    ok_log = guest.expect(r"stopping dracdev\.service \(SIGTERM\)", timeout=30)
+    chk.record("PID 1 SIGTERM acted on (dracdev stopped)", ok_log)
     rc = guest.wait_exit(timeout=45)
     tail = guest.buf[-400:].decode(errors="replace").replace("\n", " | ")
     chk.record("clean poweroff (QEMU exit 0)", rc == 0,

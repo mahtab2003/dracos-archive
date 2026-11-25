@@ -305,7 +305,7 @@ ck_tol free-b free '$BIN free -b'
 ck_ps ps-default      'sleep 300 & SP=$!; $BIN ps | grep -E "^PID|^ *$SP " | sed "s/$SP/PID/"; kill $SP'
 ck_ps ps-o-basic      'sleep 300 & SP=$!; $BIN ps -o pid,ppid,user,comm | grep -E "^PID|^ *$SP " | sed "s/$SP/PID/; s/$$/PPID/"; kill $SP'
 ck_ps ps-o-vsz        'sleep 300 & SP=$!; $BIN ps -o pid,stat,vsz,rss,args | grep -E "^PID|^ *$SP " | sed "s/$SP/PID/"; kill $SP'
-ck_ps ps-o-tty-etime 'sleep 300 & SP=$!; $BIN ps -o pid,tty,etime,args | grep -E "^PID|^ *$SP " | sed -E "s/$SP/PID/; s/[0-9]+:[0-9]{2}(:[0-9]{2})?/ETIME/"; kill $SP'
+ck_ps ps-o-tty-etime 'sleep 300 & SP=$!; $BIN ps -o pid,tty,etime,args | grep -E "^PID|^ *$SP " | sed -E "s/$SP/PID/; s/[0-9]+:[0-9]{2}(:[0-9]{2})?/ETIME/; s/^PID +[^ ]+ +ETIME/PID TTY ETIME/"; kill $SP'
 ck_ps ps-o-nice       'sleep 300 & SP=$!; $BIN ps -o pid,nice,user,group,pgid,sid,args | grep -E "^PID|^ *$SP " | sed "s/$SP/PID/"; kill $SP'
 ck_loose ps-bad-o     '$BIN ps -o pid,pcpu; echo rc=$?'
 

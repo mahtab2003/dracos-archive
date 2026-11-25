@@ -21,7 +21,7 @@ pub mod sys;
 use draclog::Logger;
 use std::fs;
 use std::io;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// Roots dracdev works under. Defaults are the real `/sys` and `/dev`.
@@ -111,6 +111,23 @@ pub fn validate_devname(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Permission bits for a node, by device name. The default (0660,
+/// root-only) is the secure choice for most devices (disks, ttys,
+/// `/dev/mem`, …), but the classic world-accessible devices must be
+/// 0666 or a non-root user cannot do the most basic things: without a
+/// writable `/dev/null` every `>/dev/null` redirect fails with EACCES,
+/// and without a readable `/dev/urandom` `mktemp` and anything needing
+/// randomness fails (found 2026-11-25 in the M4b parity run, where the
+/// guest's non-root login shell hit both). This matches the kernel /
+/// udev defaults for these names (`/dev/tty` is the controlling
+/// terminal alias; `/dev/ptmx` is the pty master multiplexor).
+pub fn node_mode(devname: &str) -> u32 {
+    match devname {
+        "null" | "zero" | "full" | "random" | "urandom" | "tty" | "ptmx" => 0o666,
+        _ => sys::NODE_MODE,
+    }
+}
+
 /// What `create_node` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeOutcome {
@@ -121,6 +138,9 @@ pub enum NodeOutcome {
     /// A stale node (wrong type, wrong `dev_t`, wrong file type) was
     /// replaced.
     Replaced,
+    /// A node with the right type and `dev_t` but the wrong mode was
+    /// re-chmodded to the wanted mode.
+    ModeFixed,
 }
 
 /// Create `/dev/<devname>` for `device`, creating parent directories as
@@ -135,9 +155,10 @@ pub fn create_node(dev_root: &Path, device: &Device) -> io::Result<NodeOutcome> 
         fs::create_dir_all(parent)?;
     }
     let want_rdev = makedev(device.major, device.minor);
+    let want_perm = node_mode(&device.devname);
     let mode = match device.kind {
-        DeviceKind::Char => sys::S_IFCHR | sys::NODE_MODE,
-        DeviceKind::Block => sys::S_IFBLK | sys::NODE_MODE,
+        DeviceKind::Char => sys::S_IFCHR | want_perm,
+        DeviceKind::Block => sys::S_IFBLK | want_perm,
     };
     if let Ok(md) = fs::symlink_metadata(&path) {
         let ft = md.file_type();
@@ -146,15 +167,31 @@ pub fn create_node(dev_root: &Path, device: &Device) -> io::Result<NodeOutcome> 
             DeviceKind::Block => ft.is_block_device(),
         };
         if right_kind && md.rdev() == want_rdev {
+            // Right device, but the mode may be stale (e.g. a node
+            // created by an older dracdev, or a rootfs image built
+            // with different modes): fix it in place.
+            if md.mode() & 0o7777 != want_perm {
+                fs::set_permissions(&path, fs::Permissions::from_mode(want_perm))?;
+                return Ok(NodeOutcome::ModeFixed);
+            }
             return Ok(NodeOutcome::AlreadyPresent);
         }
         // Stale node: remove the entry itself (never follow a symlink)
         // and recreate it below.
         fs::remove_file(&path)?;
         sys::do_mknod(path.to_str().unwrap_or_default(), mode, want_rdev)?;
+        // mknod honours the process umask, so set the mode explicitly
+        // (see below).
+        fs::set_permissions(&path, fs::Permissions::from_mode(want_perm))?;
         return Ok(NodeOutcome::Replaced);
     }
     sys::do_mknod(path.to_str().unwrap_or_default(), mode, want_rdev)?;
+    // mknod(2) masks the requested mode with the process umask (0666
+    // becomes 0644 under the usual 022), so the mode must be set
+    // explicitly afterwards — chmod is not umask-masked. Without this
+    // the well-known 0666 devices came out 0644 and the M4b failure
+    // persisted (found 2026-11-25 by the live mode test).
+    fs::set_permissions(&path, fs::Permissions::from_mode(want_perm))?;
     Ok(NodeOutcome::Created)
 }
 
@@ -303,6 +340,9 @@ pub fn handle_uevent(cfg: &Config, ue: &Uevent, log: &Logger) {
                         "dracdev",
                         &format!("uevent add: replaced stale node /dev/{name}"),
                     ),
+                    Ok(NodeOutcome::ModeFixed) => {
+                        log.info("dracdev", &format!("uevent add: fixed mode of /dev/{name}"))
+                    }
                     Err(e) => log.error(
                         "dracdev",
                         &format!("uevent add: cannot create /dev/{name}: {e}"),
@@ -348,6 +388,7 @@ pub struct ColdplugStats {
     pub created: usize,
     pub present: usize,
     pub replaced: usize,
+    pub mode_fixed: usize,
     pub skipped: usize,
     pub errors: usize,
 }
@@ -470,6 +511,13 @@ pub fn coldplug(cfg: &Config, log: &Logger) -> ColdplugStats {
                     );
                     stats.replaced += 1;
                 }
+                Ok(NodeOutcome::ModeFixed) => {
+                    log.info(
+                        "dracdev",
+                        &format!("coldplug: fixed mode of /dev/{}", device.devname),
+                    );
+                    stats.mode_fixed += 1;
+                }
                 Err(e) => {
                     log.error(
                         "dracdev",
@@ -483,8 +531,8 @@ pub fn coldplug(cfg: &Config, log: &Logger) -> ColdplugStats {
     log.info(
         "dracdev",
         &format!(
-            "coldplug done: {} created, {} already present, {} replaced, {} skipped, {} errors",
-            stats.created, stats.present, stats.replaced, stats.skipped, stats.errors
+            "coldplug done: {} created, {} already present, {} replaced, {} modes fixed, {} skipped, {} errors",
+            stats.created, stats.present, stats.replaced, stats.mode_fixed, stats.skipped, stats.errors
         ),
     );
     stats
@@ -588,6 +636,23 @@ mod tests {
         // Spot-check the classic encoding: 1:3 (null) is dev_t 0x103.
         assert_eq!(makedev(1, 3), 0x103);
         assert_eq!(makedev(4, 64), 0x440);
+    }
+
+    #[test]
+    fn node_mode_world_accessible_devices() {
+        // The classic world-accessible devices (kernel/udev defaults).
+        for name in ["null", "zero", "full", "random", "urandom", "tty", "ptmx"] {
+            assert_eq!(node_mode(name), 0o666, "{name} must be world-accessible");
+        }
+        // Everything else keeps the secure 0660 default.
+        for name in [
+            "ttyS0", "tty1", "console", "kmsg", "mem", "sda", "vda", "kvm",
+        ] {
+            assert_eq!(node_mode(name), sys::NODE_MODE, "{name} keeps the default");
+        }
+        // Nested names never match the well-known list.
+        assert_eq!(node_mode("pts/0"), sys::NODE_MODE);
+        assert_eq!(node_mode("snd/controlC0"), sys::NODE_MODE);
     }
 
     #[test]

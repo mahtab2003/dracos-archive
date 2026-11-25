@@ -701,6 +701,23 @@ fn trap_builtin() {
         &dir,
     );
     assert_eq!(out(&o), "x=[in-sub\nsub-trap] after=0\n");
+    // A trap set inside a ( ) subshell runs when the subshell exits.
+    let o = run_c("( trap 'echo trap-ran' EXIT; echo in-subshell )", &dir);
+    assert_eq!(out(&o), "in-subshell\ntrap-ran\n");
+    // A trap set in the parent does NOT fire in a subshell: it runs
+    // once, at the parent shell's exit.
+    let o = run_c(
+        "trap 'echo parent-trap' EXIT; ( echo in-sub ); echo after-sub",
+        &dir,
+    );
+    assert_eq!(out(&o), "in-sub\nafter-sub\nparent-trap\n");
+    // A { } group run as a pipeline stage is a subshell too: a trap
+    // set inside it fires when the stage exits.
+    let o = run_c(
+        "{ trap 'echo group-trap' EXIT; echo in-group; } | cat",
+        &dir,
+    );
+    assert_eq!(out(&o), "in-group\ngroup-trap\n");
     // trap -l lists the signals (spot-check the first line).
     let o = run_c("trap -l", &dir);
     assert!(out(&o).starts_with(" 1) SIGHUP\t 2) SIGINT\t 3) SIGQUIT\t 4) SIGILL\t 5) SIGTRAP\n"));

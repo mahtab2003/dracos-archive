@@ -14,7 +14,7 @@
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -159,6 +159,66 @@ fn coldplug_creates_real_nodes() {
 
     let log_text = fs::read_to_string(&log).unwrap();
     assert!(log_text.contains("coldplug done"));
+    let _ = fs::remove_dir_all(&base);
+}
+
+fn mode_of(path: &Path) -> u32 {
+    fs::symlink_metadata(path).unwrap().mode() & 0o7777
+}
+
+fn run_coldplug(sys: &Path, dev: &Path, log: &Path) {
+    let out = Command::new(bin())
+        .args([
+            "--sys-root",
+            sys.to_str().unwrap(),
+            "--dev-root",
+            dev.to_str().unwrap(),
+            "--log-path",
+            log.to_str().unwrap(),
+            "--coldplug-only",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "dracdev coldplug failed");
+}
+
+/// World-accessible devices get 0666, everything else 0660, and a
+/// node whose mode was changed out from under dracdev is re-chmodded
+/// on the next coldplug (ModeFixed). Regression: the M4b parity run
+/// found /dev/null 0660 root-only, so a non-root login shell could not
+/// use `>/dev/null` or open /dev/urandom at all.
+#[test]
+#[ignore]
+fn coldplug_node_modes() {
+    let base = tmp("modes");
+    let sys = base.join("sys");
+    let dev = base.join("dev");
+    fs::create_dir_all(sys.join("dev/char")).unwrap();
+    fs::create_dir_all(sys.join("dev/block")).unwrap();
+    fs::create_dir_all(&dev).unwrap();
+    fake_device(&sys, "char", 1, 3, "null");
+    fake_device(&sys, "char", 1, 9, "urandom");
+    fake_device(&sys, "char", 4, 64, "ttyS0");
+    fake_device(&sys, "block", 8, 0, "sda");
+    let log = base.join("dracdev.log");
+
+    run_coldplug(&sys, &dev, &log);
+    assert_eq!(mode_of(&dev.join("null")), 0o666, "/dev/null mode");
+    assert_eq!(mode_of(&dev.join("urandom")), 0o666, "/dev/urandom mode");
+    assert_eq!(mode_of(&dev.join("ttyS0")), 0o660, "/dev/ttyS0 mode");
+    assert_eq!(mode_of(&dev.join("sda")), 0o660, "/dev/sda mode");
+
+    // Break the mode of a world-accessible node; the next coldplug
+    // fixes it in place without recreating the node.
+    fs::set_permissions(dev.join("null"), fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(mode_of(&dev.join("null")), 0o600);
+    run_coldplug(&sys, &dev, &log);
+    assert_eq!(rdev_of(&dev.join("null")), (1, 3), "node recreated?!");
+    assert_eq!(mode_of(&dev.join("null")), 0o666, "mode not fixed");
+    assert!(
+        fs::read_to_string(&log).unwrap().contains("modes fixed"),
+        "coldplug summary should count the mode fix"
+    );
     let _ = fs::remove_dir_all(&base);
 }
 

@@ -25,6 +25,9 @@ CHUNKS = [
     (b"EOF\n", 0.4),           # delimiter -> cat prints "hello"
     (b"echo partial\x03", 0.3),  # partial line, Ctrl-C clears it
     (b"history\n", 0.4),       # list history
+    # Regression (M4b): two lines in one write must both run — the old
+    # line editor dropped every line after the first in a chunk.
+    (b"echo paste-one\necho paste-two\n", 0.6),
     (b"\x04", 0.5),            # Ctrl-D at empty prompt -> EOF, exit
 ]
 
@@ -77,6 +80,8 @@ def main():
         "heredoc printed hello": "\nhello\n" in visible,
         "history listed echo one": "echo one" in visible,
         "history listed echo two": "echo two" in visible,
+        "pasted line one ran": "\npaste-one\n" in visible,
+        "pasted line two ran": "\npaste-two\n" in visible,
     }
     print("=== checks ===")
     ok = True

@@ -5,7 +5,7 @@
 //! with piped stdin it runs the piped text as a script.
 
 use dracsh::lexer::{lex, LexError};
-use dracsh::lineedit::{read_line, ReadLineOutcome};
+use dracsh::lineedit::{read_line, KeyParser, ReadLineOutcome};
 use dracsh::shell::Shell;
 use dracsh::sys;
 use std::io::{self, Read, Write};
@@ -141,6 +141,10 @@ fn repl(shell: &mut Shell) {
     sys::ignore_signal(sys::SIGTTIN);
     sys::ignore_signal(sys::SIGTTOU);
     load_history(shell);
+    // One key parser for the whole session: keys decoded from a chunk
+    // that held several lines stay queued for the next read_line call
+    // (a paste, or input sent while a command was still running).
+    let mut parser = KeyParser::new();
 
     loop {
         for note in shell.reap_jobs() {
@@ -166,6 +170,7 @@ fn repl(shell: &mut Shell) {
             match read_line(
                 &prompt_or_continuation(shell, &input, &prompt),
                 &mut shell.history,
+                &mut parser,
             ) {
                 ReadLineOutcome::Line(line) => {
                     input.push_str(&line);

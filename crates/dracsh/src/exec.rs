@@ -424,6 +424,10 @@ impl Shell {
             let _ = sys::do_dup2(write_fd, 1);
             sys::do_close(write_fd);
             reset_child_signals();
+            // An EXIT trap inherited from the parent must NOT fire in
+            // this subshell (bash runs it once, at the parent's exit);
+            // only a trap set inside the capture may fire here.
+            self.clear_trap(0);
             // The capture subshell is not interactive: its pipelines
             // must not tcsetpgrp or steal the terminal.
             self.interactive = false;
@@ -1380,6 +1384,11 @@ impl Shell {
         let pid = sys::do_fork()?;
         if pid == 0 {
             // ---- child ----
+            // An EXIT trap inherited from the parent must NOT fire in
+            // a subshell/pipeline child (bash runs it once, at the
+            // parent's exit); only a trap set inside the child may
+            // fire, via run_exit_trap() in exec_prepared.
+            self.clear_trap(0);
             if interactive {
                 let _ = sys::do_setpgid(0, pgid);
             }
@@ -1484,6 +1493,8 @@ impl Shell {
         flush_stdio();
         let pid = sys::do_fork()?;
         if pid == 0 {
+            // See spawn(): an inherited EXIT trap must not fire here.
+            self.clear_trap(0);
             if interactive {
                 let _ = sys::do_setpgid(0, pgid);
             }
@@ -1526,6 +1537,7 @@ impl Shell {
                 // and builtins entirely: exec it directly.
                 if let Some(path) = exec_path {
                     let status = self.exec_external_at(&path, &name, &args);
+                    self.run_exit_trap();
                     flush_stdio();
                     sys::do_exit(status);
                 }
@@ -1536,6 +1548,7 @@ impl Shell {
                     let status = self
                         .call_function(&name, &args[1..], &assignments)
                         .unwrap_or(1);
+                    self.run_exit_trap();
                     flush_stdio();
                     sys::do_exit(status);
                 }
@@ -1547,20 +1560,28 @@ impl Shell {
                         let _ = self.set_var(n, v, true);
                     }
                     let status = run_builtin(self, &name, &args[1..]).unwrap_or(1);
+                    self.run_exit_trap();
                     flush_stdio();
                     sys::do_exit(status);
                 }
                 let status = self.exec_external(&name, &args, &assignments);
+                self.run_exit_trap();
                 flush_stdio();
                 sys::do_exit(status);
             }
             PreparedCommand::List(list) => {
                 let status = self.run_list(&list).unwrap_or(1);
+                // A `( )` subshell runs a trap set inside it on exit
+                // (bash); an inherited one was cleared at fork.
+                self.run_exit_trap();
                 flush_stdio();
                 sys::do_exit(status);
             }
             PreparedCommand::Command(cmd) => {
                 let status = self.run_command_single(&cmd).unwrap_or(1);
+                // A `{ }` group (or other compound) run as a pipeline
+                // stage is a subshell too: same trap rule as List.
+                self.run_exit_trap();
                 flush_stdio();
                 sys::do_exit(status);
             }
@@ -1708,7 +1729,11 @@ impl Shell {
             // The background subshell is not interactive: no
             // tcsetpgrp/setpgid games in its own pipelines.
             self.interactive = false;
+            // See spawn(): an inherited EXIT trap must not fire here;
+            // a trap set inside the job runs at the job's exit below.
+            self.clear_trap(0);
             let status = self.run_and_or(ao).unwrap_or(1);
+            self.run_exit_trap();
             flush_stdio();
             sys::do_exit(status);
         }
