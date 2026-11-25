@@ -192,6 +192,18 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
   LUKS2 volume on the second drive, open with a test passphrase from a
   file, mkfs + mount inside, reboot, reopen, data intact; wrong
   passphrase fails cleanly (break-it).
+  - **M4a — DONE 2026-11-25:** fetch + verify. Pins: cryptsetup
+    **2.8.9**, LVM2 **2.03.44** (libdevmapper only), libgcrypt
+    **1.12.4** (+ libgpg-error **1.61**), json-c **0.19**, argon2
+    **20190702**, popt **1.19** — all 7 tarballs verified
+    (`build/phase4/fetch-cryptsetup.sh`, log `m4-fetch.log`). Pin
+    notes: libgcrypt 1.12.4, not 1.12.3 (compiler-dependent build
+    failure in 1.12.3); popt URL is `popt-1.x/`, HTTPS cert mismatch
+    so primary fetch is HTTP + MacPorts-mirror byte check. **Build
+    must apply the CVE-2026-18739 popt patch** (upstream commit
+    14c42b41, one line in `src/popt.c`) — upstream 1.19 is vulnerable,
+    no 1.20 release yet. Build order: libgpg-error → libgcrypt →
+    popt → json-c → argon2 → LVM2 (device-mapper only) → cryptsetup.
 - **M5 — snapshots / rollback:** btrfs subvolume snapshots via
   `dracdisk snapshot create/list/delete/rollback <subvol>` (ioctl
   `BTRFS_IOC_SNAP_CREATE_V2` via own FFI — no shelling out to `btrfs`
