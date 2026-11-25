@@ -52,13 +52,15 @@ incremental rebuild adds only new objects.
 
 ## Milestones
 
-- **M1 — kernel network config + rebuild (this run):** audit above;
+- **M1 — kernel network config + rebuild — DONE 2026-11-25 23:04 UTC:** audit above;
   `build/phase5/config-kernel-network.sh` (scripts/config tweaks +
   olddefconfig + verification greps); `build/phase5/build-kernel-network.sh`
   (incremental `make -j2 bzImage modules` in screen, Phase 5 logs,
-  bzImage staging + modules_install as in Phase 4). Next runs check the
-  build, then boot-test the new kernel against the M6 image (regression:
-  main 21/21) before any M2 code lands on it.
+  bzImage staging + modules_install as in Phase 4). Build EXIT=0, 0 errors,
+  new bzImage 16,262,144 B staged; regression boot on the M6 image:
+  `quota` scenario **70/70 PASS**, QEMU exit 0; in-guest `/proc/config.gz`
+  verifies WIREGUARD/NF_TABLES/NFT_MASQ/NFT_NAT/TUN/NFT_FIB_INET all `=y`
+  (new checker `build/phase5/check-kernel-config.py`).
 - **M2 — `dracnet` Rust crate:** netlink link/address/route management
   (own FFI, no external crates — same rule as dracinit/dracdev/dracdisk),
   DHCPv4 client (own UDP implementation), DNS stub resolver (own UDP),
