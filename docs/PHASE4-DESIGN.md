@@ -170,8 +170,20 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
     workspace release tests pass locally except the known pre-existing
     local-only `chmod_octal_symbolic_reference` (root bypasses the
     permission check; passes on the VPS as ubuntu). VPS sysroot build +
-    QEMU verification next (M3c image + `test-m3c-boot.py` wrappers
-    scenario).
+    QEMU verification: **M3c QEMU — DONE 2026-11-25 (this run):
+    wrappers 34/34 PASS + wrappers-resize boot1 gate PASS + boot2 16/16
+    PASS, first run.** VPS sysroot build exit 0 (dracdisk 679,496 B);
+    VPS tests lib 12/12 + M2 10/10 + ops 18/18, fmt clean. M3c image
+    48 MB / 636 entries. Wrappers scenario: 4 guard negatives +
+    ext4/btrfs/vfat mkfs→mount→write→umount→fsck via dracdisk +
+    mounted-fs guard negatives + blkid type detection. Resize: boot1
+    mkfs+mount+sentinel+umount+fsck via dracdisk; boot2 `dracdisk fsck
+    --repair` (e2fsck -fy precondition) then `dracdisk resize` grows
+    128→256 MiB (262144 blocks), sentinel intact, fsck clean. Logs
+    `build/phase4/logs/m3c-wrappers-20261125-114420.serial.log`,
+    `m3c-wresize-boot{1,2}-20261125-114553.serial.log`. Follow-up debt:
+    btrfs/xfs online resize is stub-tested only — no QEMU grow test
+    yet; add one in the M7 gate.
 - **M4 — encryption (LUKS2):** build cryptsetup + deps (libdevmapper,
   libargon2, json-c, popt, libuuid already in util-linux) from source;
   `dracdisk luksFormat / luksOpen / luksClose / luksDump` (header parse
