@@ -148,8 +148,14 @@ step_zstd() {
   # Library only (no CLI, no man pages): the lib/ Makefile installs
   # libzstd (static + shared), headers and libzstd.pc. No build-time
   # tool is run, so the sysroot CC is safe here.
-  make -j2 lib CC="$WRAP" || { echo "zstd make lib failed"; exit 1; }
-  make -C lib install PREFIX=/usr DESTDIR="$SYSROOT" CC="$WRAP" \
+  # LIBDIR FIX (2026-11-25): zstd is NOT autotools — its lib/Makefile
+  # defaults LIBDIR to $(PREFIX)/lib, so the install landed in
+  # $SYSROOT/usr/lib/ while the script asserts $SYSROOT/usr/lib64/
+  # (the sysroot layout: zlib/glbc libs all in lib64). Passing
+  # LIBDIR=/usr/lib64 to BOTH make invocations also makes the
+  # generated libzstd.pc record libdir=${exec_prefix}/lib64.
+  make -j2 lib CC="$WRAP" LIBDIR=/usr/lib64 || { echo "zstd make lib failed"; exit 1; }
+  make -C lib install PREFIX=/usr LIBDIR=/usr/lib64 DESTDIR="$SYSROOT" CC="$WRAP" \
     || { echo "zstd install failed"; exit 1; }
   [ -f "$SYSROOT/usr/lib64/libzstd.so.1" ] || { echo "libzstd.so.1 not installed"; exit 1; }
   [ -f "$SYSROOT/usr/include/zstd.h" ] || { echo "zstd.h not installed"; exit 1; }
