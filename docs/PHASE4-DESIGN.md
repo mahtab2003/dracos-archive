@@ -57,7 +57,7 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
   bzImage staging + modules_install as in Phase 1). Next runs check the
   build, then boot-test the new kernel against the M4c image (regression:
   main 21/21) before any M2 code lands on it.
-- **M2 — `dracdisk` inspection (read-only): CODE DONE 2026-11-25 (host-verified; VPS build pending the kernel rebuild — see STATUS.md).** New crate `crates/dracdisk`
+- **M2 — `dracdisk` inspection (read-only): DONE 2026-11-25 (VPS-verified this run — `build/phase4/verify-dracdisk-vps.sh` 33/33 ALL PASS, lib tests 10/10 on the VPS toolchain; see STATUS.md).** New crate `crates/dracdisk`
   (lib + `dracdisk` binary, no external crates; FFI in `src/sys.rs` as
   established — not needed for M2, which is pure file parsing).
   MBR + GPT parsing (protective MBR, header + entries,

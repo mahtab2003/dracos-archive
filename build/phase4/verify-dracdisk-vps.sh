@@ -11,6 +11,7 @@
 #
 # Log: build/phase4/dracdisk-vps-verify.log   Exit 0 = all checks pass.
 set -u
+export PATH="$HOME/.cargo/bin:$PATH"  # non-login ssh has no cargo on PATH
 cd ~/dracos || exit 1
 LOG=build/phase4/dracdisk-vps-verify.log
 mkdir -p build/phase4
@@ -122,13 +123,14 @@ grep -qi "933AC7E1-2EB4-4F13-B844-0E14E2AEF915" "$IMGDIR/dracdisk-gpt.txt" \
 
 fdisk -l "$IMGDIR/gpt.img" > "$IMGDIR/fdisk-gpt.txt" 2>&1
 check "$?" "fdisk -l gpt.img"
-grep -q "rootfs" "$IMGDIR/fdisk-gpt.txt" \
-  && grep -q "34" "$IMGDIR/fdisk-gpt.txt" \
-  && grep -q "1023" "$IMGDIR/fdisk-gpt.txt" \
+# fdisk prints GPT *type* names ("Linux filesystem", "Linux home"), never
+# partition names — so it can only cross-check sectors here; names are
+# sgdisk's job below ("home" used to pass spuriously via "Linux home").
+grep -qE "(^|[^0-9])34([^0-9]|$)" "$IMGDIR/fdisk-gpt.txt" \
+  && grep -qE "(^|[^0-9])1023([^0-9]|$)" "$IMGDIR/fdisk-gpt.txt" \
   && ok "fdisk: rootfs 34-1023" || bad "fdisk: rootfs 34-1023"
-grep -q "home" "$IMGDIR/fdisk-gpt.txt" \
-  && grep -q "1024" "$IMGDIR/fdisk-gpt.txt" \
-  && grep -q "2014" "$IMGDIR/fdisk-gpt.txt" \
+grep -qE "(^|[^0-9])1024([^0-9]|$)" "$IMGDIR/fdisk-gpt.txt" \
+  && grep -qE "(^|[^0-9])2014([^0-9]|$)" "$IMGDIR/fdisk-gpt.txt" \
   && ok "fdisk: home 1024-2014" || bad "fdisk: home 1024-2014"
 
 sgdisk -p "$IMGDIR/gpt.img" > "$IMGDIR/sgdisk-gpt.txt" 2>&1
