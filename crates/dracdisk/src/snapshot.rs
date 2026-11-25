@@ -95,11 +95,6 @@ const BTRFS_IOC_SNAP_DESTROY_V2: c_ulong = 1342215231;
 const BTRFS_IOC_DEFAULT_SUBVOL: c_ulong = 1074304019;
 /// `BTRFS_IOC_GET_SUBVOL_INFO` — `_IOR(0x94, 60, get_subvol_info_args)`.
 const BTRFS_IOC_GET_SUBVOL_INFO: c_ulong = 2180551740;
-/// `BTRFS_IOC_SUBVOL_GETFLAGS` — `_IOR(0x94, 25, __u64)`. Not used by
-/// the snapshot paths (read-only state comes from `GET_SUBVOL_INFO`),
-/// but the constant is asserted in the tests so the header values stay
-/// pinned.
-const BTRFS_IOC_SUBVOL_GETFLAGS: c_ulong = 2148045849;
 /// `BTRFS_SUBVOL_RDONLY` — snapshot created read-only.
 const BTRFS_SUBVOL_RDONLY: u64 = 2;
 /// `BTRFS_FIRST_FREE_OBJECTID` — inode number of a subvolume root.
@@ -661,14 +656,12 @@ mod tests {
         assert_eq!(BTRFS_IOC_SNAP_DESTROY_V2, 1342215231);
         assert_eq!(BTRFS_IOC_DEFAULT_SUBVOL, 1074304019);
         assert_eq!(BTRFS_IOC_GET_SUBVOL_INFO, 2180551740);
-        assert_eq!(BTRFS_IOC_SUBVOL_GETFLAGS, 2148045849);
         // And the encoding itself, so a transcription error in either
         // place is caught.
         assert_eq!(BTRFS_IOC_SNAP_CREATE_V2, iow(23, 4096));
         assert_eq!(BTRFS_IOC_SNAP_DESTROY_V2, iow(63, 4096));
         assert_eq!(BTRFS_IOC_DEFAULT_SUBVOL, iow(19, 8));
         assert_eq!(BTRFS_IOC_GET_SUBVOL_INFO, ior(60, 504));
-        assert_eq!(BTRFS_IOC_SUBVOL_GETFLAGS, ior(25, 8));
     }
 
     #[test]
