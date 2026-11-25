@@ -1,5 +1,5 @@
 //! dracdisk — dracOS disk tool (Phase 4, M2 inspection + M3 wrappers
-//! + M4 LUKS).
+//! + M4 LUKS + M5 snapshots + M6 quotas/zram).
 //!
 //! Usage:
 //!   dracdisk list [--sys-root PATH]
@@ -22,6 +22,14 @@
 //!   dracdisk snapshot list <dir>
 //!   dracdisk snapshot delete <path> --force
 //!   dracdisk snapshot rollback <path> --force [--state-file F]
+//!   dracdisk quota on <dev> [--type user|group]
+//!   dracdisk quota off <dev> [--type user|group]
+//!   dracdisk quota set <dev> <user|group> <name-or-id> <soft> <hard>
+//!       [--inode-soft N --inode-hard N]
+//!   dracdisk quota report <dev> [user|group] [name-or-id]
+//!   dracdisk zram <size> [--device N]
+//!   dracdisk zram off [--device N]
+//!   dracdisk zram status [--device N]
 //!
 //! Defaults: `--sys-root /sys --proc-root /proc --sector-size 512`.
 //! `partitions` accepts a block device (`/dev/vda`) or an image file.
@@ -33,6 +41,11 @@
 //! 0600 file) or from cryptsetup's stdin prompt; the passphrase never
 //! appears in an argv. Argon2id's default memory cost is 1 GiB —
 //! `--pbkdf-memory` lowers it for the 512 MB guest.
+//! Quota block limits are in 1 KiB units (0 = no limit); the device
+//! must be an ext4 filesystem mounted with usrquota/grpquota —
+//! `quota on` adds the option and re-enables via a read-only to
+//! read-write remount cycle (see quota.rs). `zram` size is bytes,
+//! a K/M/G suffix, or a percentage of total RAM (`50%`).
 
 use dracdisk::gpt::guid_to_string;
 use dracdisk::luks::LuksFormatOpts;
@@ -68,12 +81,23 @@ fn usage() {
     println!("  dracdisk snapshot list <dir>");
     println!("  dracdisk snapshot delete <path> --force");
     println!("  dracdisk snapshot rollback <path> --force [--state-file F]");
+    println!("  dracdisk quota on <dev> [--type user|group]");
+    println!("  dracdisk quota off <dev> [--type user|group]");
+    println!("  dracdisk quota set <dev> <user|group> <name-or-id> <soft> <hard>");
+    println!("      [--inode-soft N --inode-hard N]");
+    println!("  dracdisk quota report <dev> [user|group] [name-or-id]");
+    println!("  dracdisk zram <size> [--device N]");
+    println!("  dracdisk zram off [--device N]");
+    println!("  dracdisk zram status [--device N]");
     println!("Defaults: --sys-root /sys --proc-root /proc --sector-size 512");
     println!("mkfs/mount/fsck/resize are guarded: unmounted block device under /dev;");
     println!("mkfs needs --force. fsck without --repair is a read-only check.");
     println!("luksFormat needs --force; passphrase from --key-file (0600) or stdin.");
     println!("Argon2id default memory is 1 GiB — use --pbkdf-memory on small guests.");
     println!("snapshot delete/rollback need --force; rollback takes effect on next mount.");
+    println!("Quota block limits are in 1 KiB units (0 = no limit); ext4 only;");
+    println!("the device must be mounted — `quota on` adds usrquota/grpquota.");
+    println!("zram size is bytes, a K/M/G suffix, or a percentage of RAM (50%).");
 }
 
 /// All parsed CLI options.
@@ -99,6 +123,9 @@ struct Opts {
     pbkdf_memory: Option<u64>,
     pbkdf_parallel: Option<u32>,
     iter_time: Option<u64>,
+    device: Option<u32>,
+    inode_soft: Option<u64>,
+    inode_hard: Option<u64>,
 }
 
 /// Parse `--name value` / `--name=value` / `--flag` options out of `args`.
@@ -127,6 +154,9 @@ fn parse_args(args: &[String]) -> (Vec<String>, Opts) {
         pbkdf_memory: None,
         pbkdf_parallel: None,
         iter_time: None,
+        device: None,
+        inode_soft: None,
+        inode_hard: None,
     };
     let mut i = 0;
     while i < args.len() {
@@ -234,6 +264,21 @@ fn parse_args(args: &[String]) -> (Vec<String>, Opts) {
             "--iter-time" => {
                 if let Some(v) = take_value(&mut i) {
                     opts.iter_time = v.parse().ok();
+                }
+            }
+            "--device" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.device = v.parse().ok();
+                }
+            }
+            "--inode-soft" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.inode_soft = v.parse().ok();
+                }
+            }
+            "--inode-hard" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.inode_hard = v.parse().ok();
                 }
             }
             _ => positionals.push(arg.clone()),
@@ -587,6 +632,102 @@ fn run() -> Result<(), String> {
                     )
                 }
                 other => Err(format!("unknown snapshot subcommand {other}")),
+            }
+        }
+        "quota" => {
+            let sub = positionals
+                .first()
+                .ok_or("usage: dracdisk quota on|off|set|report ...")?;
+            match sub.as_str() {
+                "on" => {
+                    let dev = positionals
+                        .get(1)
+                        .ok_or("usage: dracdisk quota on <dev> [--type user|group]")?;
+                    let qtypes = dracdisk::quota::parse_quota_types(opts.fstype.as_deref())?;
+                    dracdisk::quota::cmd_quota_on(Path::new(dev), &qtypes, &ops_cfg)
+                }
+                "off" => {
+                    let dev = positionals
+                        .get(1)
+                        .ok_or("usage: dracdisk quota off <dev> [--type user|group]")?;
+                    let qtypes = dracdisk::quota::parse_quota_types(opts.fstype.as_deref())?;
+                    dracdisk::quota::cmd_quota_off(Path::new(dev), &qtypes, &ops_cfg)
+                }
+                "set" => {
+                    let dev = positionals.get(1).ok_or(
+                        "usage: dracdisk quota set <dev> <user|group> <name-or-id> <soft> <hard>",
+                    )?;
+                    let kind = positionals.get(2).ok_or(
+                        "usage: dracdisk quota set <dev> <user|group> <name-or-id> <soft> <hard>",
+                    )?;
+                    let qtype = dracdisk::quota::parse_quota_type(kind)?;
+                    let name_or_id = positionals.get(3).ok_or(
+                        "usage: dracdisk quota set <dev> <user|group> <name-or-id> <soft> <hard>",
+                    )?;
+                    let soft: u64 = positionals
+                        .get(4)
+                        .and_then(|s| s.parse().ok())
+                        .ok_or("quota set: <soft> must be a number of 1K blocks")?;
+                    let hard: u64 = positionals
+                        .get(5)
+                        .and_then(|s| s.parse().ok())
+                        .ok_or("quota set: <hard> must be a number of 1K blocks")?;
+                    if opts.inode_soft.is_some() != opts.inode_hard.is_some() {
+                        return Err(
+                            "--inode-soft and --inode-hard must be given together".to_string()
+                        );
+                    }
+                    dracdisk::quota::cmd_quota_set(
+                        Path::new(dev),
+                        qtype,
+                        name_or_id,
+                        &dracdisk::quota::QuotaSetOpts {
+                            block_soft: soft,
+                            block_hard: hard,
+                            inode_soft: opts.inode_soft,
+                            inode_hard: opts.inode_hard,
+                        },
+                        Path::new("/"),
+                        &ops_cfg,
+                    )
+                }
+                "report" => {
+                    let dev = positionals
+                        .get(1)
+                        .ok_or("usage: dracdisk quota report <dev> [user|group] [name-or-id]")?;
+                    let qtype = match positionals.get(2) {
+                        Some(t) => dracdisk::quota::parse_quota_type(t)?,
+                        None => dracdisk::quota::QuotaType::User,
+                    };
+                    let id = positionals.get(3).map(|s| s.as_str());
+                    dracdisk::quota::cmd_quota_report(
+                        Path::new(dev),
+                        qtype,
+                        id,
+                        Path::new("/"),
+                        &ops_cfg,
+                    )
+                }
+                other => Err(format!("unknown quota subcommand {other}")),
+            }
+        }
+        "zram" => {
+            let index = opts.device.unwrap_or(dracdisk::zram::DEFAULT_ZRAM_INDEX);
+            let sub = positionals.first().map(|s| s.as_str());
+            match sub {
+                None => Err("usage: dracdisk zram <size>|off|status [--device N]".to_string()),
+                Some("off") => {
+                    dracdisk::zram::cmd_zram_off(index, &opts.sys_root, &opts.proc_root, &ops_cfg)
+                }
+                Some("status") => dracdisk::zram::cmd_zram_status(
+                    index,
+                    &opts.sys_root,
+                    &opts.proc_root,
+                    &ops_cfg,
+                ),
+                Some(size) => {
+                    dracdisk::zram::cmd_zram(size, index, &opts.sys_root, &opts.proc_root, &ops_cfg)
+                }
             }
         }
         other => Err(format!("unknown subcommand {other} (see dracdisk --help)")),

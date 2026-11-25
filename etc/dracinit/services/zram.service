@@ -1,0 +1,12 @@
+[Unit]
+Description=dracOS zram swap (50% of RAM on low-memory systems)
+After=dracdev.service
+Wants=dracdev.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dracdisk zram 50%
+Restart=no
+
+[Install]
+WantedBy=core.target

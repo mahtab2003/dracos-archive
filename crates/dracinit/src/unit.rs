@@ -610,6 +610,7 @@ mod tests {
         let mut units = HashMap::new();
         for name in [
             "dracdev.service",
+            "zram.service",
             "core.target",
             "getty-console.service",
             "getty-tty1.service",
@@ -630,11 +631,20 @@ mod tests {
             dracdev.service.as_ref().unwrap().restart,
             RestartPolicy::OnFailure
         );
+        let zram = units.get("zram.service").unwrap();
+        assert_eq!(
+            zram.service.as_ref().unwrap().exec_start,
+            vec!["/usr/bin/dracdisk", "zram", "50%"]
+        );
+        assert_eq!(zram.service.as_ref().unwrap().kind, ServiceType::Oneshot);
         let load = |n: &str| units.get(n).cloned();
         let (order, warns) = boot_order("core.target", &load).unwrap();
         assert!(warns.is_empty());
         let names: Vec<&str> = order.iter().map(|u| u.name.as_str()).collect();
-        assert_eq!(names, vec!["dracdev.service", "core.target"]);
+        assert_eq!(
+            names,
+            vec!["dracdev.service", "zram.service", "core.target"]
+        );
         let (order, warns) = boot_order("multi-user.target", &load).unwrap();
         assert!(warns.is_empty());
         let names: Vec<&str> = order.iter().map(|u| u.name.as_str()).collect();
@@ -642,6 +652,7 @@ mod tests {
             names,
             vec![
                 "dracdev.service",
+                "zram.service",
                 "core.target",
                 "getty-console.service",
                 "getty-tty1.service",

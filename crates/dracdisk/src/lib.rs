@@ -17,9 +17,11 @@ pub mod luks;
 pub mod mbr;
 pub mod mounts;
 pub mod ops;
+pub mod quota;
 pub mod sha256;
 pub mod snapshot;
 pub mod sysfs;
+pub mod zram;
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
