@@ -1,0 +1,471 @@
+#!/bin/bash
+# dracOS Phase 4 M3 — filesystem tools built from source (pinned).
+#
+# Pins (latest stable 2026-11-25, verified by web search this run):
+#   e2fsprogs  1.47.4  (2026-03-06)
+#   util-linux 2.42.4  (2026-09-24; includes the CVE-2026-76642
+#                       mount-hook + CVE-2026-53612/13/14/15 fixes)
+#   btrfs-progs 7.3    (2026-10-23)
+#   xfsprogs   7.3.0   (Nov 2026; includes the CVE-2026-108472 xfs_admin
+#                       command-injection fix from 7.1.1)
+#   dosfstools 4.2     (2021-01-31 — still the latest release)
+#   zlib       1.4     (2026-11-04; fixes CVE-2026-85091 gzwrite overflow,
+#                       inflateGetDictionary/inflateSync/inflatePrime/
+#                       inflateBack/deflatePrime memory errors, CVE-2026-4738;
+#                       upstream SHA256 for the .tar.gz is published on
+#                       zlib.net and checked in step_zlib)
+#   zstd       1.5.7   (build dep for btrfs-progs; latest stable release
+#                       per GitHub API, sampled Nov 2026)
+#
+# Build model follows Phase 3 M4c (build-bash.sh): cross-configure
+# (--host != --build) so configure never tries to RUN a sysroot-linked
+# test program (the host loader 2.35 cannot load glibc 2.44 binaries),
+# CC is the sysroot wrapper (gcc-12 --sysroot + -L flags — load-bearing,
+# see build/phase3/x86_64-dracos-gcc), CC_FOR_BUILD/BUILD_CC is the
+# plain host gcc for tools the build runs at build time (e2fsprogs
+# compile_et, bash mksyntax pattern).
+#
+# Install model: libraries go into the sysroot (they are build inputs
+# for later packages — util-linux libuuid/libblkid first, then e2fsprogs
+# libext2fs, btrfs-progs libbtrfsutil); tools go into one shared staging
+# dir build/phase4/staging/storage/ (DESTDIR, --prefix=/usr), which a
+# later rootfs script copies into the QEMU test image. Build
+# intermediates are removed after each package installs (disk is the
+# binding constraint: ~4.6 GB free at M3 start).
+#
+# Order is load-bearing: zlib + zstd first (btrfs-progs needs them),
+# then util-linux (libuuid/libblkid for e2fsprogs/btrfs-progs/xfsprogs),
+# then e2fsprogs (with --disable-libuuid --disable-libblkid so it uses
+# the sysroot copies — the two must never both install libuuid.so),
+# then btrfs-progs, dosfstools, xfsprogs.
+#
+# Usage (runs on the VPS in ~/dracos/build/phase4):
+#   build-storage-tools.sh fetch      fetch+verify all tarballs only
+#   build-storage-tools.sh zlib|zstd|utillinux|e2fsprogs|btrfsprogs|dosfstools|xfsprogs
+#   build-storage-tools.sh verify     linkage + version checks on staging
+#   build-storage-tools.sh all        fetch + all builds + verify
+set -uo pipefail
+cd ~/dracos/build/phase4
+SYSROOT=${DRACOS_SYSROOT:-$HOME/dracos/sysroot/x86_64}
+LOADER=$SYSROOT/lib64/ld-linux-x86-64.so.2
+LIBPATH=$SYSROOT/lib64:$SYSROOT/usr/lib64:$SYSROOT/usr/lib
+STAGING=$PWD/staging/storage
+WRAP="$HOME/dracos/build/phase3/x86_64-dracos-gcc"
+LOG=$PWD/m3-$1.log
+ZLIB_VER=1.4
+ZLIB_SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
+ZSTD_VER=1.5.7
+UTILLINUX_VER=2.42.4
+E2FSPROGS_VER=1.47.4
+E2FSPROGS_SHA256=2cec05f39c20ee621f14926195664e66e6017190ac8e4bbdb16d86082e43c5da
+BTRFS_VER=7.3
+BTRFS_SHA256=d37b63403d25fe025704c758e6a3da0979ae50c30c5f02aa78e4410e7b346e3a
+DOSFS_VER=4.2
+XFSPROGS_VER=7.3.0
+export PATH="$HOME/.cargo/bin:$PATH"
+export PKG_CONFIG_PATH="$SYSROOT/usr/lib64/pkgconfig:$SYSROOT/usr/lib/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+
+need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1"; exit 1; }; }
+
+# fetch_two_mirrors $name $file $url1 $url2 — download from mirror 1,
+# re-download from mirror 2, require byte-identical SHA256 (same method
+# as Phase 1 M2 source pins: glibc/binutils verified this way).
+fetch_two_mirrors() {
+  local name="$1" file="$2" url1="$3" url2="$4"
+  mkdir -p sources
+  cd sources
+  if [ ! -f "$file" ]; then
+    curl -fL -o "$file" "$url1" || { echo "$name download failed (mirror 1)"; exit 1; }
+  fi
+  local h1; h1=$(sha256sum "$file" | awk '{print $1}')
+  curl -fL -o "$file.mirror2" "$url2" || { echo "$name download failed (mirror 2)"; exit 1; }
+  local h2; h2=$(sha256sum "$file.mirror2" | awk '{print $1}')
+  rm -f "$file.mirror2"
+  [ "$h1" = "$h2" ] || { echo "$name CHECKSUM MISMATCH between mirrors: $h1 vs $h2"; exit 1; }
+  echo "$name SHA256 OK (both mirrors): $h1"
+  cd ..
+}
+
+# assert_sysroot_only $binary — every NEEDED lib must resolve under
+# the sysroot (the M4c guard against silent host linkage).
+assert_sysroot_only() {
+  local bin="$1"
+  [ -x "$bin" ] || { echo "missing binary: $bin"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" --list "$bin" > /tmp/m3-ldd.out 2>&1 \
+    || { echo "sysroot-only ldd FAILED for $bin"; cat /tmp/m3-ldd.out; exit 1; }
+  awk -v sysroot="$SYSROOT" '
+    /=>/ { p=$3; if (index(p, sysroot) != 1) { print "  HOST-RESOLVED: " $0; bad=1 } }
+    END { if (bad) exit 1 }
+  ' /tmp/m3-ldd.out || { echo "FAIL: $bin resolves a library outside the sysroot"; exit 1; }
+  echo "  sysroot-only: $bin"
+}
+
+step_zlib() {
+  need curl; need sha256sum; need make; need gcc-12
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  fetch_two_mirrors "zlib-$ZLIB_VER" "zlib-${ZLIB_VER}.tar.gz" \
+    "https://www.zlib.net/zlib-${ZLIB_VER}.tar.gz" \
+    "https://github.com/madler/zlib/releases/download/v${ZLIB_VER}/zlib-${ZLIB_VER}.tar.gz"
+  # Upstream-published hash (zlib.net homepage, 2026-11-25 read): the
+  # two-mirror check guards against a bad download, this guards against
+  # both mirrors serving the same wrong file.
+  local zh; zh=$(sha256sum "sources/zlib-${ZLIB_VER}.tar.gz" | awk '{print $1}')
+  [ "$zh" = "$ZLIB_SHA256" ] || { echo "zlib SHA256 MISMATCH vs zlib.net: $zh"; exit 1; }
+  echo "zlib SHA256 OK vs zlib.net published hash"
+  mkdir -p src
+  cd src
+  rm -rf "zlib-${ZLIB_VER}"
+  tar xf "../sources/zlib-${ZLIB_VER}.tar.gz" || { echo "extract failed"; exit 1; }
+  cd "zlib-${ZLIB_VER}"
+  # zlib's configure is custom (not autotools); --libdir puts the
+  # shared lib where the wrapper's -L list and the loader's default
+  # search dirs expect it.
+  CC="$WRAP" ./configure --prefix=/usr --libdir=/usr/lib64 \
+    || { echo "zlib configure failed"; exit 1; }
+  make -j2 || { echo "zlib make failed"; exit 1; }
+  make install DESTDIR="$SYSROOT" || { echo "zlib install failed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libz.so.1" ] || { echo "libz.so.1 not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/include/zlib.h" ] || { echo "zlib.h not installed"; exit 1; }
+  cd ../..
+  rm -rf "src/zlib-${ZLIB_VER}"
+  echo "ZLIB DONE: libz.so.1 + zlib.h installed in sysroot"
+}
+
+step_zstd() {
+  need curl; need sha256sum; need make; need gcc-12
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  fetch_two_mirrors "zstd-$ZSTD_VER" "zstd-${ZSTD_VER}.tar.gz" \
+    "https://github.com/facebook/zstd/releases/download/v${ZSTD_VER}/zstd-${ZSTD_VER}.tar.gz" \
+    "https://downloads.sourceforge.net/project/zstandard.mirror/v${ZSTD_VER}/zstd-${ZSTD_VER}.tar.gz"
+  mkdir -p src
+  cd src
+  rm -rf "zstd-${ZSTD_VER}"
+  tar xf "../sources/zstd-${ZSTD_VER}.tar.gz" || { echo "extract failed"; exit 1; }
+  cd "zstd-${ZSTD_VER}"
+  # Library only (no CLI, no man pages): the lib/ Makefile installs
+  # libzstd (static + shared), headers and libzstd.pc. No build-time
+  # tool is run, so the sysroot CC is safe here.
+  make -j2 lib CC="$WRAP" || { echo "zstd make lib failed"; exit 1; }
+  make -C lib install PREFIX=/usr DESTDIR="$SYSROOT" CC="$WRAP" \
+    || { echo "zstd install failed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libzstd.so.1" ] || { echo "libzstd.so.1 not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/include/zstd.h" ] || { echo "zstd.h not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/libzstd.pc" ] || { echo "libzstd.pc not installed"; exit 1; }
+  cd ../..
+  rm -rf "src/zstd-${ZSTD_VER}"
+  echo "ZSTD DONE: libzstd.so.1 + zstd.h + libzstd.pc installed in sysroot"
+}
+
+step_utillinux() {
+  need curl; need sha256sum; need make; need gcc-12; need pkg-config
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  fetch_two_mirrors "util-linux-$UTILLINUX_VER" "util-linux-${UTILLINUX_VER}.tar.xz" \
+    "https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-${UTILLINUX_VER}.tar.xz" \
+    "https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-${UTILLINUX_VER}.tar.xz"
+  mkdir -p src
+  cd src
+  rm -rf "util-linux-${UTILLINUX_VER}"
+  tar xf "../sources/util-linux-${UTILLINUX_VER}.tar.xz" || { echo "extract failed"; exit 1; }
+  cd "util-linux-${UTILLINUX_VER}"
+  # Selective build: only the storage tools + the libraries later
+  # packages link against. --without-systemd/--without-udev: neither
+  # exists in the sysroot; --disable-nls: no msgfmt on the host.
+  # --disable-bash-completion/--disable-pylibmount: unneeded extras.
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --libdir=/usr/lib64 \
+    --disable-nls --without-systemd --without-udev \
+    --disable-bash-completion --disable-pylibmount \
+    --disable-all-programs \
+    --enable-mount --enable-umount --enable-losetup --enable-blkid \
+    --enable-findmnt --enable-lsblk --enable-mkswap --enable-swapon \
+    --enable-fdisk --enable-sfdisk --enable-partx --enable-blockdev \
+    --enable-wipefs \
+    --enable-libuuid --enable-libblkid --enable-libmount \
+    --enable-libsmartcols --enable-libfdisk \
+    CC="$WRAP" || { echo "util-linux configure failed"; exit 1; }
+  make -j2 || { echo "util-linux make failed"; exit 1; }
+  mkdir -p "$STAGING"
+  make install DESTDIR="$STAGING" || { echo "util-linux install failed"; exit 1; }
+  # Libraries (+ headers + .pc) are sysroot inputs: copy them out of
+  # staging. The tools stay in staging only.
+  for lib in libuuid libblkid libmount libsmartcols libfdisk; do
+    [ -e "$STAGING/usr/lib64/lib${lib#lib}.so.1" ] || { echo "$lib not installed in staging"; exit 1; }
+  done
+  cp -a "$STAGING"/usr/lib64/libuuid.* "$STAGING"/usr/lib64/libblkid.* \
+        "$STAGING"/usr/lib64/libmount.* "$STAGING"/usr/lib64/libsmartcols.* \
+        "$STAGING"/usr/lib64/libfdisk.* "$SYSROOT/usr/lib64/" \
+    || { echo "util-linux lib copy to sysroot failed"; exit 1; }
+  mkdir -p "$SYSROOT/usr/lib64/pkgconfig"
+  cp -a "$STAGING"/usr/lib64/pkgconfig/uuid.pc "$STAGING"/usr/lib64/pkgconfig/blkid.pc \
+        "$STAGING"/usr/lib64/pkgconfig/mount.pc "$STAGING"/usr/lib64/pkgconfig/smartcols.pc \
+        "$STAGING"/usr/lib64/pkgconfig/fdisk.pc "$SYSROOT/usr/lib64/pkgconfig/" \
+    || { echo "util-linux .pc copy to sysroot failed"; exit 1; }
+  cp -a "$STAGING/usr/include/uuid" "$STAGING/usr/include/blkid" \
+        "$STAGING/usr/include/libmount" "$STAGING/usr/include/libsmartcols" \
+        "$STAGING/usr/include/libfdisk.h" "$SYSROOT/usr/include/" \
+    || { echo "util-linux header copy to sysroot failed"; exit 1; }
+  cd ../..
+  rm -rf "src/util-linux-${UTILLINUX_VER}"
+  echo "UTIL-LINUX DONE: tools staged; libuuid/libblkid/libmount/libsmartcols/libfdisk in sysroot"
+}
+
+step_e2fsprogs() {
+  need curl; need sha256sum; need make; need gcc-12
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libuuid.so.1" ] || { echo "libuuid missing in sysroot — run 'utillinux' first"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libblkid.so.1" ] || { echo "libblkid missing in sysroot — run 'utillinux' first"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  fetch_two_mirrors "e2fsprogs-$E2FSPROGS_VER" "e2fsprogs-${E2FSPROGS_VER}.tar.gz" \
+    "https://downloads.sourceforge.net/project/e2fsprogs/e2fsprogs/v${E2FSPROGS_VER}/e2fsprogs-${E2FSPROGS_VER}.tar.gz" \
+    "https://deb.debian.org/debian/pool/main/e/e2fsprogs/e2fsprogs_1.47.4.orig.tar.gz"
+  local eh; eh=$(sha256sum "sources/e2fsprogs-${E2FSPROGS_VER}.tar.gz" | awk '{print $1}')
+  [ "$eh" = "$E2FSPROGS_SHA256" ] || { echo "e2fsprogs SHA256 MISMATCH vs Debian .dsc: $eh"; exit 1; }
+  echo "e2fsprogs SHA256 OK vs Debian .dsc recorded hash"
+  # MIRROR NOTE (2026-11-25): kernel.org's tytso copy hashes
+  # da274408... — DIFFERENT from SourceForge's 2cec05f3.... The
+  # SourceForge file is the genuine upstream tarball: Debian's
+  # e2fsprogs_1.47.4-1.dsc records the orig tarball as 10,106,395 bytes
+  # with SHA256 2cec05f3... — exactly this file. The second mirror is
+  # therefore the Debian orig tarball, not kernel.org, and the hash is
+  # pinned and checked here.
+  local eh; eh=$(sha256sum "sources/e2fsprogs-${E2FSPROGS_VER}.tar.gz" | awk '{print $1}')
+  [ "$eh" = "$E2FSPROGS_SHA256" ] || { echo "e2fsprogs SHA256 MISMATCH vs Debian .dsc: $eh"; exit 1; }
+  echo "e2fsprogs SHA256 OK vs Debian .dsc recorded hash"
+  mkdir -p src
+  cd src
+  rm -rf "e2fsprogs-${E2FSPROGS_VER}"
+  tar xf "../sources/e2fsprogs-${E2FSPROGS_VER}.tar.gz" || { echo "extract failed"; exit 1; }
+  cd "e2fsprogs-${E2FSPROGS_VER}"
+  # --disable-libuuid/--disable-libblkid: use the sysroot copies from
+  # util-linux (the two must never both install libuuid.so).
+  # --disable-fuse2fs: no libfuse in the sysroot. --disable-nls: no
+  # msgfmt on the host. BUILD_CC: e2fsprogs builds compile_et and RUNS
+  # it during the build (same class as bash mksyntax).
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --libdir=/usr/lib64 \
+    --disable-nls --disable-libuuid --disable-libblkid \
+    --disable-fuse2fs --disable-uuidd \
+    CC="$WRAP" BUILD_CC="gcc-12" || { echo "e2fsprogs configure failed"; exit 1; }
+  make -j2 || { echo "e2fsprogs make failed"; exit 1; }
+  mkdir -p "$STAGING"
+  make install DESTDIR="$STAGING" || { echo "e2fsprogs install failed"; exit 1; }
+  [ -x "$STAGING/usr/sbin/mke2fs" ] || { echo "mke2fs not installed in staging"; exit 1; }
+  [ -x "$STAGING/usr/sbin/e2fsck" ] || { echo "e2fsck not installed in staging"; exit 1; }
+  [ -x "$STAGING/usr/sbin/resize2fs" ] || { echo "resize2fs not installed in staging"; exit 1; }
+  # libext2fs (+ libe2p/libcom_err/libss) are sysroot inputs for later
+  # phases; copy them out of staging. (libuuid/libblkid are NOT
+  # e2fsprogs' here — disabled above — so this copy cannot clash.)
+  cp -a "$STAGING"/usr/lib64/libext2fs.* "$STAGING"/usr/lib64/libe2p.* \
+        "$STAGING"/usr/lib64/libcom_err.* "$STAGING"/usr/lib64/libss.* \
+        "$SYSROOT/usr/lib64/" || { echo "e2fsprogs lib copy to sysroot failed"; exit 1; }
+  cp -a "$STAGING/usr/include/ext2fs" "$STAGING/usr/include/e2p" \
+        "$STAGING/usr/include/et" "$SYSROOT/usr/include/" \
+    || { echo "e2fsprogs header copy to sysroot failed"; exit 1; }
+  cd ../..
+  rm -rf "src/e2fsprogs-${E2FSPROGS_VER}"
+  echo "E2FSPROGS DONE: tools staged; libext2fs/libe2p/libcom_err/libss in sysroot"
+}
+
+step_btrfsprogs() {
+  need curl; need sha256sum; need make; need gcc-12; need pkg-config
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libz.so.1" ] || { echo "libz missing in sysroot — run 'zlib' first"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libzstd.so.1" ] || { echo "libzstd missing in sysroot — run 'zstd' first"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libblkid.so.1" ] || { echo "libblkid missing in sysroot — run 'utillinux' first"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  fetch_two_mirrors "btrfs-progs-$BTRFS_VER" "btrfs-progs-v${BTRFS_VER}.tar.xz" \
+    "https://mirrors.edge.kernel.org/pub/linux/kernel/people/kdave/btrfs-progs/btrfs-progs-v${BTRFS_VER}.tar.xz" \
+    "https://www.kernel.org/pub/linux/kernel/people/kdave/btrfs-progs/btrfs-progs-v${BTRFS_VER}.tar.xz"
+  # MIRROR NOTE (2026-11-25): kdave's GitHub releases host NO dist
+  # tarball (404), same as util-linux. Debian's orig (1cc0bd66...) is
+  # the same sources minus generated files (configure, config.guess/
+  # config.sub/install-sh, config.h.in) and pre-built man pages —
+  # verified by extracting both and diffing: only those files differ.
+  # The kernel.org tarball is the complete upstream release, so it is
+  # the build input and its hash is pinned here.
+  local bh; bh=$(sha256sum "sources/btrfs-progs-v${BTRFS_VER}.tar.xz" | awk '{print $1}')
+  [ "$bh" = "$BTRFS_SHA256" ] || { echo "btrfs-progs SHA256 MISMATCH: $bh"; exit 1; }
+  echo "btrfs-progs SHA256 OK (pinned kernel.org hash)"
+  mkdir -p src
+  cd src
+  rm -rf "btrfs-progs-v${BTRFS_VER}"
+  tar xf "../sources/btrfs-progs-v${BTRFS_VER}.tar.xz" || { echo "extract failed"; exit 1; }
+  cd "btrfs-progs-v${BTRFS_VER}"
+  # --disable-documentation: no asciidoc/python-sphinx on the host.
+  # --disable-udev/--disable-libudev: no libudev in the sysroot.
+  # --disable-backtrace: no libdw. zstd stays enabled (built above).
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --libdir=/usr/lib64 \
+    --disable-nls --disable-documentation \
+    --disable-udev --disable-libudev --disable-backtrace \
+    CC="$WRAP" || { echo "btrfs-progs configure failed"; exit 1; }
+  make -j2 || { echo "btrfs-progs make failed"; exit 1; }
+  mkdir -p "$STAGING"
+  make install DESTDIR="$STAGING" || { echo "btrfs-progs install failed"; exit 1; }
+  [ -x "$STAGING/usr/bin/mkfs.btrfs" ] || { echo "mkfs.btrfs not installed in staging"; exit 1; }
+  [ -x "$STAGING/usr/bin/btrfs" ] || { echo "btrfs not installed in staging"; exit 1; }
+  # libbtrfsutil is a sysroot input for later phases (M5 uses the raw
+  # ioctl, but the library belongs in the dev sysroot).
+  cp -a "$STAGING"/usr/lib64/libbtrfsutil.* "$SYSROOT/usr/lib64/" \
+    || { echo "libbtrfsutil copy to sysroot failed"; exit 1; }
+  cp -a "$STAGING/usr/include/btrfsutil.h" "$SYSROOT/usr/include/" \
+    || { echo "btrfsutil.h copy to sysroot failed"; exit 1; }
+  cd ../..
+  rm -rf "src/btrfs-progs-v${BTRFS_VER}"
+  echo "BTRFS-PROGS DONE: tools staged; libbtrfsutil in sysroot"
+}
+
+step_dosfstools() {
+  need curl; need sha256sum; need make; need gcc-12
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  fetch_two_mirrors "dosfstools-$DOSFS_VER" "dosfstools-${DOSFS_VER}.tar.gz" \
+    "https://github.com/dosfstools/dosfstools/releases/download/v${DOSFS_VER}/dosfstools-${DOSFS_VER}.tar.gz" \
+    "https://deb.debian.org/debian/pool/main/d/dosfstools/dosfstools_${DOSFS_VER}.orig.tar.gz"
+  mkdir -p src
+  cd src
+  rm -rf "dosfstools-${DOSFS_VER}"
+  tar xf "../sources/dosfstools-${DOSFS_VER}.tar.gz" || { echo "extract failed"; exit 1; }
+  cd "dosfstools-${DOSFS_VER}"
+  # --enable-compat-symlinks: mkfs.vfat/fsck.vfat/dosfsck/mkdosfs etc.
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --disable-nls --enable-compat-symlinks \
+    CC="$WRAP" || { echo "dosfstools configure failed"; exit 1; }
+  make -j2 || { echo "dosfstools make failed"; exit 1; }
+  mkdir -p "$STAGING"
+  make install DESTDIR="$STAGING" || { echo "dosfstools install failed"; exit 1; }
+  [ -x "$STAGING/usr/sbin/mkfs.fat" ] || { echo "mkfs.fat not installed in staging"; exit 1; }
+  [ -x "$STAGING/usr/sbin/fsck.fat" ] || { echo "fsck.fat not installed in staging"; exit 1; }
+  cd ../..
+  rm -rf "src/dosfstools-${DOSFS_VER}"
+  echo "DOSFSTOOLS DONE: mkfs.fat/fsck.fat/fatlabel staged"
+}
+
+step_xfsprogs() {
+  need curl; need sha256sum; need make; need gcc-12; need pkg-config
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libuuid.so.1" ] || { echo "libuuid missing in sysroot — run 'utillinux' first"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libblkid.so.1" ] || { echo "libblkid missing in sysroot — run 'utillinux' first"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  fetch_two_mirrors "xfsprogs-$XFSPROGS_VER" "xfsprogs-${XFSPROGS_VER}.tar.xz" \
+    "https://mirrors.edge.kernel.org/pub/linux/utils/fs/xfs/xfsprogs/xfsprogs-${XFSPROGS_VER}.tar.xz" \
+    "https://www.kernel.org/pub/linux/utils/fs/xfs/xfsprogs/xfsprogs-${XFSPROGS_VER}.tar.xz"
+  mkdir -p src
+  cd src
+  rm -rf "xfsprogs-${XFSPROGS_VER}"
+  tar xf "../sources/xfsprogs-${XFSPROGS_VER}.tar.xz" || { echo "extract failed"; exit 1; }
+  cd "xfsprogs-${XFSPROGS_VER}"
+  # --enable-readline=no: no libreadline in the sysroot (xfs_db loses
+  # interactive line editing — acceptable for the guest; dracsh is the
+  # interactive shell). --disable-nls: no msgfmt on the host.
+  ./configure --host=x86_64-linux-gnu --build=x86_64-pc-linux-gnu \
+    --prefix=/usr --libdir=/usr/lib64 \
+    --disable-nls --enable-readline=no \
+    CC="$WRAP" || { echo "xfsprogs configure failed"; exit 1; }
+  make -j2 || { echo "xfsprogs make failed"; exit 1; }
+  mkdir -p "$STAGING"
+  make install DESTDIR="$STAGING" || { echo "xfsprogs install failed"; exit 1; }
+  [ -x "$STAGING/usr/sbin/mkfs.xfs" ] || { echo "mkfs.xfs not installed in staging"; exit 1; }
+  [ -x "$STAGING/usr/sbin/xfs_repair" ] || { echo "xfs_repair not installed in staging"; exit 1; }
+  [ -x "$STAGING/usr/sbin/xfs_growfs" ] || { echo "xfs_growfs not installed in staging"; exit 1; }
+  cd ../..
+  rm -rf "src/xfsprogs-${XFSPROGS_VER}"
+  echo "XFSPROGS DONE: mkfs.xfs/xfs_repair/xfs_growfs staged"
+}
+
+step_verify() {
+  need readelf
+  [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
+  echo "=== staged tools present ==="
+  for b in \
+    usr/sbin/mke2fs usr/sbin/e2fsck usr/sbin/resize2fs usr/sbin/tune2fs \
+    usr/sbin/dumpe2fs usr/sbin/debugfs usr/sbin/e2label \
+    usr/sbin/mkfs.xfs usr/sbin/xfs_repair usr/sbin/xfs_growfs usr/sbin/xfs_db \
+    usr/sbin/mkfs.fat usr/sbin/fsck.fat usr/sbin/fatlabel \
+    usr/bin/mkfs.btrfs usr/bin/btrfs usr/bin/btrfsck \
+    usr/bin/mount usr/bin/umount usr/sbin/losetup usr/sbin/blkid \
+    usr/bin/findmnt usr/bin/lsblk usr/sbin/mkswap usr/sbin/swapon \
+    usr/sbin/fdisk usr/sbin/sfdisk usr/sbin/partx usr/sbin/blockdev \
+    usr/sbin/wipefs; do
+    if [ -x "$STAGING/$b" ]; then echo "  OK $b"; else echo "  MISSING $b"; exit 1; fi
+  done
+  echo "=== max GLIBC version required (must be <= 2.44) ==="
+  for b in "$STAGING"/usr/sbin/mke2fs "$STAGING"/usr/bin/mkfs.btrfs \
+           "$STAGING"/usr/sbin/mkfs.xfs "$STAGING"/usr/sbin/mkfs.fat \
+           "$STAGING"/usr/bin/mount; do
+    local max; max=$(readelf -V "$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+    echo "  $(basename "$b"): max ${max:-none}"
+    case "${max:-GLIBC_2.0}" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
+  done
+  echo "=== sysroot-only linkage (all staged ELF tools) ==="
+  for b in "$STAGING"/usr/sbin/* "$STAGING"/usr/bin/*; do
+    [ -x "$b" ] || continue
+    readelf -h "$b" >/dev/null 2>&1 || continue  # skip scripts/symlinks-to-scripts
+    assert_sysroot_only "$b"
+  done
+  echo "=== versions under the sysroot loader ==="
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/mke2fs" -V 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/e2fsck" -V 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/resize2fs" -V 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/mkfs.btrfs" --version 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/btrfs" --version 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/mkfs.xfs" -V 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/xfs_repair" -V 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/mount" --version 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/blkid" --version 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/mkfs.fat" --help 2>&1 | head -2
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/fsck.fat" --help 2>&1 | head -2
+  echo "=== STORAGE VERIFY DONE ==="
+}
+
+step_fetch() {
+  fetch_two_mirrors "zlib-$ZLIB_VER" "zlib-${ZLIB_VER}.tar.gz" \
+    "https://www.zlib.net/zlib-${ZLIB_VER}.tar.gz" \
+    "https://github.com/madler/zlib/releases/download/v${ZLIB_VER}/zlib-${ZLIB_VER}.tar.gz"
+  local zh; zh=$(sha256sum "sources/zlib-${ZLIB_VER}.tar.gz" | awk '{print $1}')
+  [ "$zh" = "$ZLIB_SHA256" ] || { echo "zlib SHA256 MISMATCH vs zlib.net: $zh"; exit 1; }
+  echo "zlib SHA256 OK vs zlib.net published hash"
+  fetch_two_mirrors "zstd-$ZSTD_VER" "zstd-${ZSTD_VER}.tar.gz" \
+    "https://github.com/facebook/zstd/releases/download/v${ZSTD_VER}/zstd-${ZSTD_VER}.tar.gz" \
+    "https://downloads.sourceforge.net/project/zstandard.mirror/v${ZSTD_VER}/zstd-${ZSTD_VER}.tar.gz"
+  fetch_two_mirrors "util-linux-$UTILLINUX_VER" "util-linux-${UTILLINUX_VER}.tar.xz" \
+    "https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-${UTILLINUX_VER}.tar.xz" \
+    "https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-${UTILLINUX_VER}.tar.xz"
+  fetch_two_mirrors "e2fsprogs-$E2FSPROGS_VER" "e2fsprogs-${E2FSPROGS_VER}.tar.gz" \
+    "https://downloads.sourceforge.net/project/e2fsprogs/e2fsprogs/v${E2FSPROGS_VER}/e2fsprogs-${E2FSPROGS_VER}.tar.gz" \
+    "https://deb.debian.org/debian/pool/main/e/e2fsprogs/e2fsprogs_1.47.4.orig.tar.gz"
+  local eh; eh=$(sha256sum "sources/e2fsprogs-${E2FSPROGS_VER}.tar.gz" | awk '{print $1}')
+  [ "$eh" = "$E2FSPROGS_SHA256" ] || { echo "e2fsprogs SHA256 MISMATCH vs Debian .dsc: $eh"; exit 1; }
+  echo "e2fsprogs SHA256 OK vs Debian .dsc recorded hash"
+  fetch_two_mirrors "btrfs-progs-$BTRFS_VER" "btrfs-progs-v${BTRFS_VER}.tar.xz" \
+    "https://mirrors.edge.kernel.org/pub/linux/kernel/people/kdave/btrfs-progs/btrfs-progs-v${BTRFS_VER}.tar.xz" \
+    "https://www.kernel.org/pub/linux/kernel/people/kdave/btrfs-progs/btrfs-progs-v${BTRFS_VER}.tar.xz"
+  local bh; bh=$(sha256sum "sources/btrfs-progs-v${BTRFS_VER}.tar.xz" | awk '{print $1}')
+  [ "$bh" = "$BTRFS_SHA256" ] || { echo "btrfs-progs SHA256 MISMATCH: $bh"; exit 1; }
+  echo "btrfs-progs SHA256 OK (pinned kernel.org hash)"
+  fetch_two_mirrors "dosfstools-$DOSFS_VER" "dosfstools-${DOSFS_VER}.tar.gz" \
+    "https://github.com/dosfstools/dosfstools/releases/download/v${DOSFS_VER}/dosfstools-${DOSFS_VER}.tar.gz" \
+    "https://deb.debian.org/debian/pool/main/d/dosfstools/dosfstools_${DOSFS_VER}.orig.tar.gz"
+  fetch_two_mirrors "xfsprogs-$XFSPROGS_VER" "xfsprogs-${XFSPROGS_VER}.tar.xz" \
+    "https://mirrors.edge.kernel.org/pub/linux/utils/fs/xfs/xfsprogs/xfsprogs-${XFSPROGS_VER}.tar.xz" \
+    "https://www.kernel.org/pub/linux/utils/fs/xfs/xfsprogs/xfsprogs-${XFSPROGS_VER}.tar.xz"
+  echo "FETCH DONE: all 7 tarballs verified (both mirrors, byte-identical SHA256)"
+}
+
+case "${1:-all}" in
+  fetch)      step_fetch 2>&1 | tee "$LOG.fetch" ;;
+  zlib)       step_zlib 2>&1 | tee "$LOG.zlib" ;;
+  zstd)       step_zstd 2>&1 | tee "$LOG.zstd" ;;
+  utillinux)  step_utillinux 2>&1 | tee "$LOG.utillinux" ;;
+  e2fsprogs)  step_e2fsprogs 2>&1 | tee "$LOG.e2fsprogs" ;;
+  btrfsprogs) step_btrfsprogs 2>&1 | tee "$LOG.btrfsprogs" ;;
+  dosfstools) step_dosfstools 2>&1 | tee "$LOG.dosfstools" ;;
+  xfsprogs)   step_xfsprogs 2>&1 | tee "$LOG.xfsprogs" ;;
+  verify)     step_verify 2>&1 | tee "$LOG.verify" ;;
+  all)        { step_fetch; step_zlib; step_zstd; step_utillinux; step_e2fsprogs; step_btrfsprogs; step_dosfstools; step_xfsprogs; step_verify; } 2>&1 | tee "$LOG.all" ;;
+  *) echo "usage: $0 {fetch|zlib|zstd|utillinux|e2fsprogs|btrfsprogs|dosfstools|xfsprogs|verify|all}"; exit 1 ;;
+esac

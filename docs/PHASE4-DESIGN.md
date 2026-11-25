@@ -82,6 +82,31 @@ the new one is staged. `.config` is backed up as `.config.p3` first.
   not a whole disk/partition under `/dev` in the guest. QEMU tests with
   a second virtio-blk drive: mkfs.ext4 + mount + write + fsck clean,
   mkfs.btrfs + mount, mkfs.vfat + mount, resize2fs grow on a grown image.
+  - **M3a (this run, 2026-11-25): fetch + build + verify the tools.**
+    Pins (latest stable, verified by web search 2026-11-25):
+    e2fsprogs **1.47.4** (2026-03-06), util-linux **2.42.4** (2026-09-24,
+    includes CVE-2026-76642 + CVE-2026-53612/13/14/15 fixes),
+    btrfs-progs **7.3** (2026-10-23), xfsprogs **7.3.0** (Nov 2026,
+    includes the CVE-2026-108472 xfs_admin fix from 7.1.1),
+    dosfstools **4.2** (2021-01-31, still latest), zlib **1.4**
+    (2026-11-04 — correction: 1.3.1 was a stale pin; 1.4 fixes
+    CVE-2026-85091 and several inflate/deflate memory errors),
+    zstd **1.5.7** (latest stable per GitHub API, Nov 2026).
+    Script `build/phase4/build-storage-tools.sh` (fetch + 7 builds +
+    verify; two-mirror SHA256 per tarball). Order is load-bearing:
+    zlib+zstd (btrfs-progs needs them) → util-linux (libuuid/libblkid
+    for the rest) → e2fsprogs (`--disable-libuuid --disable-libblkid`,
+    uses the sysroot copies) → btrfs-progs → dosfstools → xfsprogs.
+    Libraries go into the sysroot, tools into one shared staging dir
+    `build/phase4/staging/storage/`; intermediates removed after each
+    package (disk was 4.6 GB free at M3 start). Host gaps found before
+    building: autoconf/automake/libtool/msgfmt/texinfo are MISSING on
+    the VPS host — release tarballs ship pre-generated `configure`, so
+    no regeneration is needed; all builds pass `--disable-nls`.
+  - **M3b (next): QEMU integration** — second virtio-blk drive tests
+    (mkfs.ext4 + mount + write + fsck, mkfs.btrfs + mount,
+    mkfs.vfat + mount, resize2fs grow), then the `dracdisk` mkfs/mount/
+    fsck/resize wrapper subcommands.
 - **M4 — encryption (LUKS2):** build cryptsetup + deps (libdevmapper,
   libargon2, json-c, popt, libuuid already in util-linux) from source;
   `dracdisk luksFormat / luksOpen / luksClose / luksDump` (header parse
