@@ -262,7 +262,22 @@ fn known_fstype(t: &str) -> bool {
 }
 
 /// Detect a filesystem type with `blkid -o value -s TYPE <dev>`.
-/// Empty output means "no recognised signature".
+/// Empty output means "no recognised signature" — but blkid prints
+/// nothing in TWO different situations, and they must not be
+/// conflated:
+///
+/// * the device has no signature at all, or
+/// * it has MORE THAN ONE signature — the safe probe refuses
+///   ambiguous devices (util-linux `superblocks_safeprobe`: more than
+///   one non-tolerant filesystem => AMBIGUOUS, no output, exit 2),
+///   e.g. a stale ext4 superblock surviving under a live btrfs after
+///   `mkfs.btrfs -f` (the M7 gate hit exactly this: `dracdisk resize`
+///   on a mounted btrfs reported "no filesystem signature").
+///
+/// The two are told apart with `wipefs --no-act`, which lists every
+/// signature. Ambiguity is refused, but with an actionable error
+/// naming the signatures instead of the misleading "no signature".
+/// `wipefs` missing => fall through to the old empty result.
 fn detect_fstype(dev: &Path, cfg: &OpsConfig) -> Result<String, String> {
     let out = run_tool(
         "blkid",
@@ -276,7 +291,38 @@ fn detect_fstype(dev: &Path, cfg: &OpsConfig) -> Result<String, String> {
         &[0, 2],
         cfg,
     )?;
-    Ok(out.trim().to_string())
+    let t = out.trim().to_string();
+    if !t.is_empty() {
+        return Ok(t);
+    }
+    let found = wipefs_types(dev, cfg).unwrap_or_default();
+    if found.len() > 1 {
+        return Err(format!(
+            "multiple filesystem signatures on {} ({}); wipe stale signatures with `wipefs -a` or pass --type",
+            dev.display(),
+            found.join(", ")
+        ));
+    }
+    Ok(String::new())
+}
+
+/// Signature types `wipefs --no-act` reports on `dev` (empty when
+/// there are none). `wipefs` exits 1 with no output on a clean device.
+fn wipefs_types(dev: &Path, cfg: &OpsConfig) -> Result<Vec<String>, String> {
+    let out = run_tool(
+        "wipefs",
+        &["--no-act".to_string(), dev.display().to_string()],
+        &[0, 1],
+        cfg,
+    )?;
+    let mut types = Vec::new();
+    for line in out.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() >= 3 && fields[0] != "DEVICE" {
+            types.push(fields[2].to_string());
+        }
+    }
+    Ok(types)
 }
 
 /// `dracdisk mkfs <type> <dev> [--label L] [--force]`

@@ -28,14 +28,16 @@ gate scenarios the per-milestone drivers did not cover:
                  case must fail CLEANLY (non-zero exit, error message,
                  no panic, no hang) and the system must recover to a
                  working state.
-  powercut       two boots: boot1 starts a slow mkfs.ext4 (8 GiB
+  powercut       two boots: boot1 starts a slow mkfs.ext4 (32 GiB
                  drive, lazy init off) in the background on a
                  freshly zeroed drive and the driver hard-kills QEMU
-                 mid-format (SIGKILL = power cut) — the kill lands
-                 only after a probe proves mkfs is still running
-                 with no ext4 signature yet; boot2 must find no
-                 valid ext4 signature, then re-format + mount +
-                 sentinel + fsck clean.
+                 1 s later (SIGKILL = power cut) — the format takes
+                 ~8 s and writes the superblock last, so the cut
+                 lands mid-format; boot2 must find no valid ext4
+                 signature, then re-format + mount + sentinel + fsck
+                 clean. (The run-2 probe-loop design could not hit
+                 the window: the 8 GiB format finished in ~2-3 s,
+                 before the first probe completed.)
 
 Usage:
   test-m7-boot.py [--initrd PATH] [--scenario NAME] [--logdir DIR]
@@ -263,14 +265,21 @@ def boot_and_login_root(guest, chk):
 
 
 def df_total_kib(guest, mountpoint):
-    """Total KiB of the filesystem at `mountpoint` (via `df -k`)."""
+    """Total KiB of the filesystem at `mountpoint` (via `df -k`).
+
+    Waits for the prompt before parsing: the command echo itself
+    contains the mountpoint, so matching on it returns before `df`
+    prints — the run-2 bug (the echo line has no digits, so the parse
+    returned None for both filesystems). Device lines start with
+    `/dev/`; echo lines start with `dracos#`, so only device lines
+    are parsed.
+    """
     mark = send_marked(guest, f"df -k {mountpoint}\n")
-    if not expect_fresh(guest, rf"{re.escape(mountpoint)}", mark, timeout=30):
+    if not wait_prompt(guest, timeout=30):
         return None
     tail = guest.buf[mark:].decode(errors="replace")
-    # `df -k` prints: <dev> <1K-blocks> <used> <avail> <use%> <mountpoint>;
-    # the first number on the device's line is the total.
-    lines = [ln for ln in tail.splitlines() if mountpoint in ln]
+    lines = [ln for ln in tail.splitlines()
+             if ln.startswith("/dev/") and mountpoint in ln]
     if not lines:
         return None
     nums = re.findall(r"(\d+)", lines[-1])
@@ -286,6 +295,16 @@ def scenario_resize_boot1(guest, chk):
     chk.record("/dev/vda + /dev/vdb nodes exist (dracdev coldplug)",
                expect_fresh(guest, r"brw-rw----.* /dev/vda", mark)
                and expect_fresh(guest, r"brw-rw----.* /dev/vdb", mark))
+    # Wipe stale signatures first: the test drives are reused across
+    # gate scenarios (breakit/powercut leave ext4 behind) and the
+    # host-side `truncate` preserves old contents, so a stale ext4
+    # superblock would survive under mkfs.btrfs — blkid then sees TWO
+    # filesystems and refuses (ambiguous), which is what failed the
+    # run-2 gate (`dracdisk resize` → "no filesystem signature" on a
+    # mounted btrfs). wipefs -a removes every signature; mkfs writes
+    # the live one.
+    run_rc(guest, chk, "wipefs -a /dev/vda && wipefs -a /dev/vdb",
+           "boot1: wipe stale signatures on both drives")
     run_rc(guest, chk, "mkfs.btrfs -f /dev/vda",
            "boot1: mkfs.btrfs on vda (128 MiB)", timeout=120)
     run_rc(guest, chk, "mkdir -p /mnt/b && mount -t btrfs /dev/vda /mnt/b",
@@ -416,23 +435,46 @@ def scenario_breakit(guest, chk):
     # --- 3. mkfs on a too-small device (loop) ---
     # 512 KiB is NOT too small: mke2fs creates a journal-less ext4
     # there ("Filesystem too small for a journal" is a warning, and
-    # the tool exits 0 — verified on the host). 64 KiB is genuinely
-    # too small: "Not enough space to build proposed filesystem".
-    run_rc(guest, chk, "dd if=/dev/zero of=/tmp/tiny.img bs=1024 count=64",
-           "breakit: 64 KiB backing file for the loop device")
+    # the tool exits 0 — verified on the host). 64 KiB is NOT too
+    # small either: mke2fs 1.47.4 creates a 64-block fs there (exit
+    # 0 — the run-1 "64 KiB fails" assumption was never verified, and
+    # run 2 proved it wrong). 32 KiB genuinely fails: "Not enough
+    # space to build proposed filesystem while setting up superblock"
+    # (verified on the host with the staged mke2fs at 64/32/16/8/4 KiB).
+    run_rc(guest, chk, "dd if=/dev/zero of=/tmp/tiny.img bs=1024 count=32",
+           "breakit: 32 KiB backing file for the loop device")
+    # losetup -f picks the first FREE loop device, which is not
+    # necessarily loop0: the driver resends a command whose echo it
+    # missed (dracsh input-window race), so run 2 attached loop0 on
+    # the first send and loop1 on the resend, then mkfs'd the wrong
+    # device. Capture the device the shell actually reports
+    # (LOOPDEV=, last occurrence wins) instead of assuming loop0.
     mark = send_marked(guest,
-                       "losetup -f --show /tmp/tiny.img || "
-                       "(mknod /dev/loop0 b 7 0; losetup /dev/loop0 /tmp/tiny.img; echo /dev/loop0)\n")
+                       "DEV=$(losetup -f --show /tmp/tiny.img || "
+                       "(mknod /dev/loop0 b 7 0; losetup /dev/loop0 /tmp/tiny.img; "
+                       "echo /dev/loop0)); echo LOOPDEV=$DEV\n")
+    loopdev = None
+    if wait_prompt(guest, timeout=60):
+        tail = guest.buf[mark:].decode(errors="replace")
+        found = re.findall(r"LOOPDEV=(/dev/loop\d+)", tail)
+        loopdev = found[-1] if found else None
     chk.record("breakit: loop device attached (losetup or mknod fallback)",
-               expect_fresh(guest, r"/dev/loop0", mark, timeout=60))
-    _, mark = run_rc_fail(guest, chk, "dracdisk mkfs ext4 --force /dev/loop0",
-                          "breakit: mkfs.ext4 on a 64 KiB device fails cleanly",
-                          timeout=60)
-    chk.record("breakit: tiny-mkfs failure is a size error, not a crash",
-               expect_fresh(guest, r"Not enough space|too small|smaller|minimum|too little", mark))
-    no_panic(guest, chk, mark, "breakit: tiny-mkfs failure")
-    run_rc(guest, chk, "losetup -d /dev/loop0",
-           "breakit: loop device detached")
+               loopdev is not None)
+    if loopdev is None:
+        chk.record("breakit: mkfs.ext4 on a 32 KiB device fails cleanly",
+                   False)
+        chk.record("breakit: tiny-mkfs failure is a size error, not a crash",
+                   False)
+    else:
+        _, mark = run_rc_fail(guest, chk,
+                              f"dracdisk mkfs ext4 --force {loopdev}",
+                              "breakit: mkfs.ext4 on a 32 KiB device fails cleanly",
+                              timeout=60)
+        chk.record("breakit: tiny-mkfs failure is a size error, not a crash",
+                   expect_fresh(guest, r"Not enough space|too small|smaller|minimum|too little", mark))
+        no_panic(guest, chk, mark, "breakit: tiny-mkfs failure")
+        run_rc(guest, chk, f"losetup -d {loopdev}",
+               "breakit: loop device detached")
 
     # --- 4. write to a full filesystem ---
     run_rc(guest, chk, "mkfs.ext4 -F /dev/vda",
@@ -563,6 +605,27 @@ def scenario_breakit(guest, chk):
                expect_fresh(guest, r"drac\s+1000\s+\d+\s+1024\s+2048", mark))
     run_rc(guest, chk, "umount /mnt/q",
            "breakit: final umount")
+
+    # --- 8. ambiguous device: stale signature under a live fs ---
+    # Regression test for the run-2 gate failure: mkfs.btrfs -f over
+    # an ext4 device does NOT wipe the ext4 superblock (offset 1024),
+    # so the device carries two signatures and blkid refuses it
+    # (ambiguous — prints nothing, exit 2). dracdisk must refuse
+    # too, but it must NAME both signatures instead of reporting
+    # "no filesystem signature".
+    run_rc(guest, chk, "mkfs.ext4 -F /dev/vda",
+           "breakit: mkfs.ext4 for the ambiguity test", timeout=120)
+    run_rc(guest, chk, "mkfs.btrfs -f /dev/vda",
+           "breakit: mkfs.btrfs over the ext4 device", timeout=120)
+    _, mark = run_rc_fail(guest, chk, "dracdisk resize /dev/vda",
+                          "breakit: resize on an ambiguous device refuses")
+    chk.record("breakit: ambiguous-device failure names both signatures",
+               expect_fresh(guest, r"multiple filesystem signatures", mark)
+               and expect_fresh(guest, r"ext4", mark)
+               and expect_fresh(guest, r"btrfs", mark))
+    no_panic(guest, chk, mark, "breakit: ambiguous-device failure")
+    run_rc(guest, chk, "wipefs -a /dev/vda",
+           "breakit: wipe the ambiguous signatures")
     poweroff(guest, chk)
 
 
@@ -574,10 +637,11 @@ def scenario_powercut_boot1(guest, chk):
     mark = send_marked(guest, "ls -l /dev/vda\n")
     chk.record("/dev/vda node exists",
                expect_fresh(guest, r"brw-rw----.* /dev/vda", mark))
-    # Slow format: 8 GiB drive, lazy inode/journal init OFF, so mkfs
-    # spends seconds writing inode tables — the kill below lands mid-format.
-    # The drive was zeroed on the host before this boot, so there is no
-    # stale superblock for boot2 to mistake for a completed format.
+    # Slow format: 32 GiB drive, lazy inode/journal init OFF, so mkfs
+    # spends ~8 s writing inode tables + journal — the kill below
+    # lands mid-format. The drive was zeroed on the host before this
+    # boot, so there is no stale superblock for boot2 to mistake for
+    # a completed format.
     mark = send_marked(guest,
                        "mkfs.ext4 -F -E lazy_itable_init=0,lazy_journal_init=0 "
                        "/dev/vda > /tmp/mkfs.log 2>&1 &\n")
@@ -585,30 +649,29 @@ def scenario_powercut_boot1(guest, chk):
     # that proves dracsh backgrounded the job instead of blocking.
     chk.record("powercut: mkfs started in the background (prompt returned)",
                wait_prompt(guest, timeout=10))
-    # Kill only once a probe proves the cut is really mid-format:
-    # mkfs still running AND no ext4 signature yet (mke2fs writes the
-    # superblock last, so a signature now would mean the format
-    # finished before the kill — the first M7 run slept a fixed 2 s
-    # and cut after the format had already completed on a stale
-    # drive). The 8 GiB drive keeps the format open for seconds at
-    # the ~19 MB/s this guest writes; poll until the probe confirms.
-    probe = ("blkid /dev/vda 2>/dev/null | grep -q ext4 && echo SIG-YES || echo SIG-NO; "
-             "ps | grep -q \"[m]kfs.ext4\" && echo RUN-YES || echo RUN-NO\n")
-    mid_format = False
-    end = time.time() + 60
-    while time.time() < end:
-        mark = send_marked(guest, probe)
-        if not expect_fresh(guest, r"SIG-(YES|NO)\r\nRUN-(YES|NO)", mark, timeout=10):
-            continue  # probe output lost/garbled; retry
-        m = None
-        for m in re.finditer(rb"SIG-(YES|NO)\r\nRUN-(YES|NO)", guest.buf[mark:]):
-            pass
-        if m is None:
-            continue
-        mid_format = (m.group(1) == b"NO" and m.group(2) == b"YES")
-        break
-    chk.record("powercut: mkfs still running with no ext4 signature (mid-format)",
-               mid_format)
+    # Kill 1 s after the prompt returns. The old probe-loop design
+    # could not hit the cut window: the 8 GiB format finished in
+    # ~2-3 s, before the first probe completed (run 2 proved it —
+    # both probes saw SIG-YES/RUN-NO), and each probe iteration could
+    # burn 10 s on an expect timeout. A 32 GiB format takes ~8 s
+    # (inode tables + journal at guest write speed) and mke2fs writes
+    # the superblock last, so a cut at ~1 s is mid-format with a wide
+    # margin; boot2's "no valid ext4 signature" check is the proof
+    # the cut landed before the superblock write — if the format ever
+    # completes inside 1 s, that check fails and tells us to enlarge
+    # the drive, not to re-add polling.
+    time.sleep(1)
+    # Confirm mkfs is still running at kill time (a plain `ps` check;
+    # the answer is matched on a cleaned output line, never on the
+    # command echo — the echo itself contains the string RUN-YES).
+    mark = send_marked(guest,
+                       "ps | grep -q \"[m]kfs.ext4\" && echo RUN-YES || echo RUN-NO\n")
+    wait_prompt(guest, timeout=10)
+    tail = guest.buf[mark:].decode(errors="replace")
+    tail = tail.replace("\x1b[K", "").replace("\r", "\n")
+    running = any(ln.strip() == "RUN-YES" for ln in tail.split("\n"))
+    chk.record("powercut: mkfs still running 1 s after start (mid-format)",
+               running)
     # Hard kill = power cut. No clean shutdown, no sync.
     print("powercut: killing QEMU mid-format (SIGKILL)", flush=True)
     guest.proc.kill()
@@ -715,7 +778,7 @@ def main():
     else:  # powercut
         chk1 = run_one(args.initrd, args.logdir, stamp, "powercut-boot1",
                        scenario_powercut_boot1, SingleGuest,
-                       [DRIVE_A], drive_mb=8192, zero_drives=True)
+                       [DRIVE_A], drive_mb=32768, zero_drives=True)
         # boot1 "fails" by design (the guest is killed); only the
         # kill check matters — boot2 is the verdict. Print boot1's
         # summary for the record anyway.

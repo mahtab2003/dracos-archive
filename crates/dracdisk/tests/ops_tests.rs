@@ -341,3 +341,44 @@ fn resize_xfs_uses_mountpoint() {
     assert_eq!(code, 0, "stdout={out} stderr={err}");
     assert_eq!(f.tool_log().trim(), format!("xfs_growfs {}", f.mnt()));
 }
+
+#[test]
+fn detect_ambiguous_signatures_names_both_types() {
+    // Regression test for the M7 gate run 2: a stale ext4 superblock
+    // under a live btrfs makes blkid print NOTHING (ambiguous), so
+    // detection must say "multiple signatures", not "no signature".
+    let f = Fixture::new("");
+    // blkid exits 2 with empty output on an ambiguous device.
+    f.stub("blkid", 2, "");
+    // wipefs --no-act lists every signature it finds.
+    let table = format!(
+        "DEVICE OFFSET TYPE UUID LABEL\n{} 0x438 ext4 413670ba-e908-11f1-8fb6-ab205f268232 \n{} 0x10040 btrfs aaaf821e-e90a-11f1-92bc-bd2bd6b6549f ",
+        f.dev(),
+        f.dev()
+    );
+    f.stub("wipefs", 0, &table);
+    let (code, _out, err) = f.run(&["resize", &f.dev()]);
+    assert_eq!(code, 1, "stderr={err}");
+    assert!(err.contains("multiple filesystem signatures"), "{err}");
+    assert!(err.contains("ext4"), "{err}");
+    assert!(err.contains("btrfs"), "{err}");
+    assert!(err.contains("wipefs -a"), "{err}");
+    // No resize tool ran: detection refused before dispatch.
+    assert!(!f.tool_log().contains("resize2fs"), "{}", f.tool_log());
+    assert!(
+        !f.tool_log().contains("btrfs filesystem"),
+        "{}",
+        f.tool_log()
+    );
+}
+
+#[test]
+fn detect_no_signature_still_reports_no_signature() {
+    // blkid empty AND wipefs finds nothing => the old message.
+    let f = Fixture::new("");
+    f.stub("blkid", 2, "");
+    f.stub("wipefs", 1, "");
+    let (code, _out, err) = f.run(&["fsck", &f.dev()]);
+    assert_eq!(code, 1, "stderr={err}");
+    assert!(err.contains("no filesystem signature"), "{err}");
+}
