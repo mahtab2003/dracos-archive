@@ -1,4 +1,5 @@
-//! dracdisk — dracOS disk tool (Phase 4, M2 inspection + M3 wrappers).
+//! dracdisk — dracOS disk tool (Phase 4, M2 inspection + M3 wrappers
+//! + M4 LUKS).
 //!
 //! Usage:
 //!   dracdisk list [--sys-root PATH]
@@ -11,6 +12,12 @@
 //!   dracdisk umount <dev|dir>
 //!   dracdisk fsck <dev> [--type T] [--repair]
 //!   dracdisk resize <dev> [--type T] [--size N]
+//!   dracdisk luksFormat <dev> --force [--key-file F] [--cipher C]
+//!       [--key-size N] [--hash H] [--pbkdf P] [--pbkdf-memory KiB]
+//!       [--pbkdf-parallel N] [--iter-time MS] [--label L]
+//!   dracdisk luksOpen <dev> <name> [--key-file F]
+//!   dracdisk luksClose <name>
+//!   dracdisk luksDump <dev|image>
 //!
 //! Defaults: `--sys-root /sys --proc-root /proc --sector-size 512`.
 //! `partitions` accepts a block device (`/dev/vda`) or an image file.
@@ -18,8 +25,13 @@
 //! unmounted block device under `/dev`, and `mkfs` needs `--force`.
 //! `--dev-root` / `--tool-dir` are test overrides (see ops.rs); the
 //! guest always runs with `/dev` and the tools on `PATH`.
+//! `luksFormat`/`luksOpen` take the passphrase from `--key-file` (a
+//! 0600 file) or from cryptsetup's stdin prompt; the passphrase never
+//! appears in an argv. Argon2id's default memory cost is 1 GiB —
+//! `--pbkdf-memory` lowers it for the 512 MB guest.
 
 use dracdisk::gpt::guid_to_string;
+use dracdisk::luks::LuksFormatOpts;
 use dracdisk::mounts::{read_filesystems, read_mounts};
 use dracdisk::ops::OpsConfig;
 use dracdisk::sysfs::{find_block_device, list_block_devices};
@@ -42,9 +54,17 @@ fn usage() {
     println!("  dracdisk umount <dev|dir>");
     println!("  dracdisk fsck <dev> [--type T] [--repair]");
     println!("  dracdisk resize <dev> [--type T] [--size N]");
+    println!("  dracdisk luksFormat <dev> --force [--key-file F] [--cipher C]");
+    println!("      [--key-size N] [--hash H] [--pbkdf P] [--pbkdf-memory KiB]");
+    println!("      [--pbkdf-parallel N] [--iter-time MS] [--label L]");
+    println!("  dracdisk luksOpen <dev> <name> [--key-file F]");
+    println!("  dracdisk luksClose <name>");
+    println!("  dracdisk luksDump <dev|image>");
     println!("Defaults: --sys-root /sys --proc-root /proc --sector-size 512");
     println!("mkfs/mount/fsck/resize are guarded: unmounted block device under /dev;");
     println!("mkfs needs --force. fsck without --repair is a read-only check.");
+    println!("luksFormat needs --force; passphrase from --key-file (0600) or stdin.");
+    println!("Argon2id default memory is 1 GiB — use --pbkdf-memory on small guests.");
 }
 
 /// All parsed CLI options.
@@ -60,6 +80,14 @@ struct Opts {
     size: Option<String>,
     force: bool,
     repair: bool,
+    key_file: Option<PathBuf>,
+    cipher: Option<String>,
+    key_size: Option<u32>,
+    hash: Option<String>,
+    pbkdf: Option<String>,
+    pbkdf_memory: Option<u64>,
+    pbkdf_parallel: Option<u32>,
+    iter_time: Option<u64>,
 }
 
 /// Parse `--name value` / `--name=value` / `--flag` options out of `args`.
@@ -78,6 +106,14 @@ fn parse_args(args: &[String]) -> (Vec<String>, Opts) {
         size: None,
         force: false,
         repair: false,
+        key_file: None,
+        cipher: None,
+        key_size: None,
+        hash: None,
+        pbkdf: None,
+        pbkdf_memory: None,
+        pbkdf_parallel: None,
+        iter_time: None,
     };
     let mut i = 0;
     while i < args.len() {
@@ -141,6 +177,46 @@ fn parse_args(args: &[String]) -> (Vec<String>, Opts) {
             }
             "--force" => opts.force = true,
             "--repair" => opts.repair = true,
+            "--key-file" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.key_file = Some(PathBuf::from(v));
+                }
+            }
+            "--cipher" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.cipher = Some(v);
+                }
+            }
+            "--key-size" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.key_size = v.parse().ok();
+                }
+            }
+            "--hash" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.hash = Some(v);
+                }
+            }
+            "--pbkdf" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.pbkdf = Some(v);
+                }
+            }
+            "--pbkdf-memory" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.pbkdf_memory = v.parse().ok();
+                }
+            }
+            "--pbkdf-parallel" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.pbkdf_parallel = v.parse().ok();
+                }
+            }
+            "--iter-time" => {
+                if let Some(v) = take_value(&mut i) {
+                    opts.iter_time = v.parse().ok();
+                }
+            }
             _ => positionals.push(arg.clone()),
         }
         i += 1;
@@ -405,6 +481,48 @@ fn run() -> Result<(), String> {
                 opts.size.as_deref(),
                 &ops_cfg,
             )
+        }
+        "luksFormat" => {
+            let dev = positionals
+                .first()
+                .ok_or("usage: dracdisk luksFormat <dev> --force [--key-file F]")?;
+            dracdisk::luks::cmd_luks_format(
+                Path::new(dev),
+                opts.force,
+                &LuksFormatOpts {
+                    cipher: opts.cipher,
+                    key_size: opts.key_size,
+                    hash: opts.hash,
+                    pbkdf: opts.pbkdf,
+                    pbkdf_memory: opts.pbkdf_memory,
+                    pbkdf_parallel: opts.pbkdf_parallel,
+                    iter_time: opts.iter_time,
+                    label: opts.label,
+                    key_file: opts.key_file,
+                },
+                &ops_cfg,
+            )
+        }
+        "luksOpen" => {
+            let dev = positionals
+                .first()
+                .ok_or("usage: dracdisk luksOpen <dev> <name> [--key-file F]")?;
+            let name = positionals
+                .get(1)
+                .ok_or("usage: dracdisk luksOpen <dev> <name> [--key-file F]")?;
+            dracdisk::luks::cmd_luks_open(Path::new(dev), name, opts.key_file.as_deref(), &ops_cfg)
+        }
+        "luksClose" => {
+            let name = positionals
+                .first()
+                .ok_or("usage: dracdisk luksClose <name>")?;
+            dracdisk::luks::cmd_luks_close(name, &ops_cfg)
+        }
+        "luksDump" => {
+            let path = positionals
+                .first()
+                .ok_or("usage: dracdisk luksDump <dev|image>")?;
+            dracdisk::luks::cmd_luks_dump(Path::new(path))
         }
         other => Err(format!("unknown subcommand {other} (see dracdisk --help)")),
     }

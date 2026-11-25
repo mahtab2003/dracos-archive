@@ -133,7 +133,11 @@ pub fn check_device_path(path: &Path, dev_root: &Path) -> Result<(), String> {
 /// Full destructive-operation guard: path check + not mounted +
 /// (for real block devices) not read-only. Returns the mount the
 /// device is on, if it is mounted — callers use that for the error.
-fn guard_device(path: &Path, cfg: &OpsConfig) -> Result<(), String> {
+/// Full destructive-operation guard: path check + not mounted +
+/// (for real block devices) not read-only. Returns the mount the
+/// device is on, if it is mounted — callers use that for the error.
+/// Shared with the LUKS wrappers in `luks.rs`.
+pub(crate) fn guard_device(path: &Path, cfg: &OpsConfig) -> Result<(), String> {
     check_device_path(path, &cfg.dev_root)?;
     let mounts = read_mounts(&cfg.proc_root).unwrap_or_default();
     if let Some(m) = mounts
@@ -186,8 +190,9 @@ fn find_tool(tool: &str, tool_dir: &Option<PathBuf>) -> Result<PathBuf, String> 
 
 /// Run a tool, capturing output. `ok_codes` are the exit codes that
 /// count as success for this invocation. On failure the error carries
-/// the tool's stderr (trimmed).
-fn run_tool(
+/// the tool's stderr (trimmed). Shared with the LUKS wrappers in
+/// `luks.rs`.
+pub(crate) fn run_tool(
     tool: &str,
     args: &[String],
     ok_codes: &[i32],

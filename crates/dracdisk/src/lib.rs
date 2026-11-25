@@ -12,9 +12,12 @@
 
 pub mod crc32;
 pub mod gpt;
+pub mod json;
+pub mod luks;
 pub mod mbr;
 pub mod mounts;
 pub mod ops;
+pub mod sha256;
 pub mod sysfs;
 
 use std::fs::File;

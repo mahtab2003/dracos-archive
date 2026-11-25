@@ -3,7 +3,7 @@ name = "dracdisk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "dracOS disk tool: MBR/GPT inspection, block-device listing, mounts and filesystems (read-only)"
+description = "dracOS disk tool: MBR/GPT inspection, block-device listing, mounts, filesystems, mkfs/mount/fsck/resize wrappers, and LUKS2 (luksFormat/luksOpen/luksClose/luksDump)"
 
 [[bin]]
 name = "dracdisk"
