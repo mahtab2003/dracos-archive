@@ -171,6 +171,30 @@ fn mount_for_device<'a>(mounts: &'a [Mount], device: &str) -> Option<&'a Mount> 
 }
 
 /// Locate a tool: `--tool-dir` first (test override), then `PATH`.
+/// System tool directories searched after `PATH`. dracinit services
+/// run with no `PATH` at all (PID 1 inherits the kernel's empty
+/// environment and passes it on), so a tool lookup that only trusts
+/// `PATH` fails at boot — the M6 QEMU run showed `zram.service`
+/// failing because `mkswap` could not be found, while the same
+/// command worked from an interactive shell whose `PATH` included
+/// `/sbin`. A system tool must find its helpers in the standard
+/// places regardless of the caller's environment.
+const FALLBACK_TOOL_DIRS: &[&str] = &["/sbin", "/usr/sbin", "/bin", "/usr/bin"];
+
+/// Search `dirs` in order for an executable file named `tool`.
+fn find_tool_in<'a, I>(dirs: I, tool: &str) -> Option<PathBuf>
+where
+    I: Iterator<Item = &'a Path>,
+{
+    for dir in dirs {
+        let p = dir.join(tool);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
 fn find_tool(tool: &str, tool_dir: &Option<PathBuf>) -> Result<PathBuf, String> {
     if let Some(dir) = tool_dir {
         let p = dir.join(tool);
@@ -179,13 +203,15 @@ fn find_tool(tool: &str, tool_dir: &Option<PathBuf>) -> Result<PathBuf, String> 
         }
     }
     let path_var = std::env::var_os("PATH").unwrap_or_default();
-    for dir in std::env::split_paths(&path_var) {
-        let p = dir.join(tool);
-        if p.is_file() {
-            return Ok(p);
-        }
-    }
-    Err(format!("tool not found: {tool}"))
+    let path_dirs: Vec<PathBuf> = std::env::split_paths(&path_var).collect();
+    let fallback_dirs: Vec<PathBuf> = FALLBACK_TOOL_DIRS.iter().map(PathBuf::from).collect();
+    // PATH first (caller override), then the fixed system dirs;
+    // skip a fallback dir already covered by PATH.
+    let dirs = path_dirs
+        .iter()
+        .chain(fallback_dirs.iter().filter(|d| !path_dirs.contains(d)))
+        .map(|d| d.as_path());
+    find_tool_in(dirs, tool).ok_or_else(|| format!("tool not found: {tool}"))
 }
 
 /// Run a tool, capturing output. `ok_codes` are the exit codes that
@@ -694,5 +720,44 @@ mod tests {
         // /dev itself is under /dev; the block-device check (not this
         // function) rejects it as not a block device in the guest.
         check_device_path(Path::new("/dev"), Path::new("/dev")).unwrap();
+    }
+
+    #[test]
+    fn find_tool_searches_given_dirs_in_order() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let base = std::env::temp_dir().join(format!(
+            "dracdisk-find-tool-test-{}-{n}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let first = base.join("first");
+        let second = base.join("second");
+        fs::create_dir_all(&first).unwrap();
+        fs::create_dir_all(&second).unwrap();
+        fs::write(second.join("mkswap"), b"#!/bin/sh\n").unwrap();
+        // Found in the second dir; nothing in the first.
+        let found = find_tool_in([first.as_path(), second.as_path()].into_iter(), "mkswap")
+            .expect("mkswap must be found in the second dir");
+        assert_eq!(found, second.join("mkswap"));
+        // Absent everywhere.
+        assert!(find_tool_in([first.as_path()].into_iter(), "mkswap").is_none());
+        // First dir wins when both hold the tool.
+        fs::write(first.join("mkswap"), b"#!/bin/sh\n").unwrap();
+        let found = find_tool_in([first.as_path(), second.as_path()].into_iter(), "mkswap")
+            .expect("mkswap must be found in the first dir");
+        assert_eq!(found, first.join("mkswap"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn fallback_tool_dirs_are_the_fhs_system_dirs() {
+        // The boot-time fix: services run with no PATH, so these are
+        // what find_tool falls back to.
+        assert_eq!(
+            FALLBACK_TOOL_DIRS,
+            ["/sbin", "/usr/sbin", "/bin", "/usr/bin"]
+        );
     }
 }

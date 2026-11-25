@@ -114,15 +114,17 @@ def wait_prompt(guest, timeout=10):
     return False
 
 
-def send_cmd(guest, text):
-    """Send one command line, waiting for the prompt first (see above).
+def send_marked(guest, text):
+    """Wait for the prompt, send one command line, return the buffer
+    mark before it was sent.
 
     Then verify the line actually reached the shell: dracsh echoes
     input, so the tail of the command must appear in the buffer. If
     it does not within 3 s, the line was lost to the dracsh
     input-window race (Phase 3 debt — the first M6 run lost the
     external-scenario mount line this way, cascading the whole
-    scenario) — wait for a fresh prompt and resend once.
+    scenario) — wait for a fresh prompt and resend once, returning
+    the new mark.
     """
     wait_prompt(guest)
     mark = len(guest.buf)
@@ -132,12 +134,53 @@ def send_cmd(guest, text):
     while time.time() < end:
         guest._drain()
         if tail.encode() in guest.buf[mark:]:
-            return
+            return mark
         time.sleep(0.2)
         guest._pump(0.2)
     print("send_cmd: echo missing, resending once", flush=True)
     wait_prompt(guest)
+    mark = len(guest.buf)
     guest.send(text)
+    return mark
+
+
+def send_cmd(guest, text):
+    """Send one command line, waiting for the prompt first (see above)."""
+    send_marked(guest, text)
+
+
+def expect_fresh(guest, pattern, mark, timeout=30):
+    """Wait until regex `pattern` appears in the serial stream AFTER
+    `mark` (a buffer offset from send_marked/run_rc).
+
+    Guest.expect searches the whole cumulative buffer, so a stale line
+    from an earlier command can match — the second M6 run proved it:
+    `quota on` / `quota set` / EDQUOT / `/proc/swaps` all recorded
+    PASS while the commands themselves had failed (stale RC=0/RC=1
+    lines and a stale `ls -l` line). Fresh matching is the fix: every
+    check reads only the output of the command it belongs to. Several
+    expects on the same mark are fine — the mark is a lower bound,
+    not a cursor.
+    """
+    rx = re.compile(pattern.encode())
+    end = time.time() + timeout
+    while time.time() < end:
+        if rx.search(guest.buf[mark:]):
+            return True
+        if guest.proc.poll() is not None and not guest._drain():
+            return bool(rx.search(guest.buf[mark:]))
+        guest._pump(0.2)
+    return bool(rx.search(guest.buf[mark:]))
+
+
+def guest_memtotal_kib(guest):
+    """Read MemTotal (KiB) from the guest's /proc/meminfo."""
+    mark = send_marked(guest, "grep MemTotal /proc/meminfo\n")
+    if not expect_fresh(guest, r"MemTotal:\s+\d+ kB", mark, timeout=30):
+        return None
+    tail = guest.buf[mark:].decode(errors="replace")
+    m = re.findall(r"MemTotal:\s+(\d+) kB", tail)
+    return int(m[-1]) if m else None
 
 
 def poweroff(guest, chk):
@@ -147,19 +190,24 @@ def poweroff(guest, chk):
 
 
 def run_rc(guest, chk, cmd, name, timeout=60):
-    """Send `cmd; echo RC=$?` and check for RC=0 on its own line."""
-    send_cmd(guest, f"{cmd}; echo RC=$?\n")
-    ok = guest.expect(r"RC=0\r\n", timeout=timeout)
+    """Send `cmd; echo RC=$?` and check for RC=0 in its own output.
+
+    Returns (ok, mark): the mark is the buffer offset before the
+    command, for content checks on the same command's output.
+    """
+    mark = send_marked(guest, f"{cmd}; echo RC=$?\n")
+    ok = expect_fresh(guest, r"RC=0\r\n", mark, timeout=timeout)
     chk.record(name, ok)
-    return ok
+    return ok, mark
 
 
 def run_rc_fail(guest, chk, cmd, name, timeout=60):
-    """Send `cmd; echo RC=$?` and check for a NON-zero RC (guard refuses)."""
-    send_cmd(guest, f"{cmd}; echo RC=$?\n")
-    ok = guest.expect(r"RC=[1-9][0-9]*\r\n", timeout=timeout)
+    """Send `cmd; echo RC=$?` and check for a NON-zero RC in its own
+    output (guard refuses). Returns (ok, mark) as run_rc."""
+    mark = send_marked(guest, f"{cmd}; echo RC=$?\n")
+    ok = expect_fresh(guest, r"RC=[1-9][0-9]*\r\n", mark, timeout=timeout)
     chk.record(name, ok)
-    return ok
+    return ok, mark
 
 
 def boot_and_login_root(guest, chk):
@@ -178,30 +226,36 @@ def boot_and_login_root(guest, chk):
 
 
 def scenario_zram(guest, chk):
-    """zram.service ran at boot (50% of 512 MB = 256 MiB)."""
-    run_rc(guest, chk, "dracdisk zram status", "zram status runs")
-    chk.record("zram: disksize 256 MiB from the boot service",
-               guest.expect(r"disksize +268435456 bytes", timeout=30))
+    """zram.service ran at boot (50% of RAM = MemTotal/2, not 256 MiB:
+    the guest's MemTotal is ~462 MiB under QEMU -m 512, so the service
+    correctly sets ~231 MiB — the old hardcoded 256 MiB expectation
+    was wrong)."""
+    mem_kib = guest_memtotal_kib(guest)
+    chk.record("MemTotal readable from the guest", mem_kib is not None)
+    expected = (mem_kib * 1024 // 2) if mem_kib else 268435456
+    _, mark = run_rc(guest, chk, "dracdisk zram status", "zram status runs")
+    chk.record(f"zram: disksize {expected} bytes from the boot service",
+               expect_fresh(guest, rf"disksize +{expected} bytes", mark))
     chk.record("zram: default algorithm is lzo-rle (kernel default)",
-               guest.expect(r"\[lzo-rle\]", timeout=30))
+               expect_fresh(guest, r"\[lzo-rle\]", mark))
     chk.record("zram: swap active at boot",
-               guest.expect(r"swap active +yes", timeout=30))
-    send_cmd(guest, "cat /proc/swaps\n")
+               expect_fresh(guest, r"swap active +yes", mark))
+    mark = send_marked(guest, "cat /proc/swaps\n")
     chk.record("/proc/swaps lists /dev/zram0",
-               guest.expect(r"/dev/zram0", timeout=30))
+               expect_fresh(guest, r"/dev/zram0\s+partition", mark))
     run_rc_fail(guest, chk, "dracdisk zram 128M",
                 "guard: zram setup refuses while already configured")
     run_rc(guest, chk, "dracdisk zram off", "zram off (swapoff + reset)")
-    run_rc(guest, chk, "dracdisk zram status", "zram status after off")
+    _, mark = run_rc(guest, chk, "dracdisk zram status", "zram status after off")
     chk.record("zram: disksize 0 after off",
-               guest.expect(r"disksize +0 bytes", timeout=30))
+               expect_fresh(guest, r"disksize +0 bytes", mark))
     chk.record("zram: swap inactive after off",
-               guest.expect(r"swap active +no", timeout=30))
+               expect_fresh(guest, r"swap active +no", mark))
     run_rc(guest, chk, "dracdisk zram 128M",
            "zram on again at 128M")
-    run_rc(guest, chk, "dracdisk zram status", "zram status at 128M")
+    _, mark = run_rc(guest, chk, "dracdisk zram status", "zram status at 128M")
     chk.record("zram: disksize 128 MiB after re-setup",
-               guest.expect(r"disksize +134217728 bytes", timeout=30))
+               expect_fresh(guest, r"disksize +134217728 bytes", mark))
     run_rc(guest, chk, "dracdisk zram off", "zram off again (leave clean)")
 
 
@@ -240,69 +294,69 @@ def scenario_quota_hidden(guest, chk):
     """Quotas via the hidden inodes (mkfs.ext4 -O quota)."""
     run_rc(guest, chk, "mkfs.ext4 -F -O quota /dev/vda",
            "mkfs.ext4 -O quota on vda", timeout=120)
-    run_rc(guest, chk, "dumpe2fs -h /dev/vda | grep -i quota",
+    _, mark = run_rc(guest, chk, "dumpe2fs -h /dev/vda | grep -i quota",
            "dumpe2fs shows the quota feature")
     chk.record("dumpe2fs: quota feature present",
-               guest.expect(r"quota", timeout=30))
+               expect_fresh(guest, r"quota", mark))
     run_rc(guest, chk,
            "mkdir -p /mnt/q && mount -o usrquota,grpquota /dev/vda /mnt/q",
            "mount -o usrquota,grpquota on /mnt/q")
-    send_cmd(guest, "cat /proc/mounts | grep /mnt/q\n")
+    mark = send_marked(guest, "cat /proc/mounts | grep /mnt/q\n")
     chk.record("/proc/mounts shows usrquota+grpquota",
-               guest.expect(r"usrquota,grpquota|grpquota,usrquota", timeout=30))
+               expect_fresh(guest, r"usrquota,grpquota|grpquota,usrquota", mark))
     # --- guard negatives: unmounted device, unknown user ---
     run_rc_fail(guest, chk, "dracdisk quota on /dev/vdb",
                 "guard: quota on an unmounted device refuses")
     run_rc_fail(guest, chk, "dracdisk quota set /dev/vda user no-such-user-xyz 1 2",
                 "guard: quota set for an unknown user refuses")
     # --- on at mount, set, report ---
-    run_rc(guest, chk, "dracdisk quota report /dev/vda",
+    _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda",
            "quota report runs")
     chk.record("report: user quotas on",
-               guest.expect(r"user quotas: on", timeout=30))
+               expect_fresh(guest, r"user quotas: on", mark))
     chk.record("report: group quotas on",
-               guest.expect(r"group quotas: on", timeout=30))
+               expect_fresh(guest, r"group quotas: on", mark))
     run_rc(guest, chk, "dracdisk quota on /dev/vda",
            "quota on is idempotent when already on")
     run_rc(guest, chk, "dracdisk quota set /dev/vda user drac 1024 2048",
            "quota set drac: soft 1024 hard 2048 (1K units)")
-    run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
+    _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
            "quota report for drac runs")
     chk.record("report: drac row shows the limits",
-               guest.expect(r"drac\s+1000\s+\d+\s+1024\s+2048", timeout=30))
+               expect_fresh(guest, r"drac\s+1000\s+\d+\s+1024\s+2048", mark))
     # --- enforcement: write 3 MiB as drac past the 2 MiB hard limit ---
     run_rc(guest, chk, "mkdir -p /mnt/q/w && chown drac /mnt/q/w",
            "write dir owned by drac")
-    run_rc(guest, chk, "su drac -c id",
+    _, mark = run_rc(guest, chk, "su drac -c id",
            "su to drac works (uid 1000)")
     chk.record("su drac reports uid 1000",
-               guest.expect(r"uid=1000\(drac\)", timeout=30))
+               expect_fresh(guest, r"uid=1000\(drac\)", mark))
     write_as_drac(guest, chk, "/mnt/q/w/big", 3000,
                   "EDQUOT: 3 MiB write as drac past the 2 MiB hard limit fails")
     quota_file_size(guest, chk, "/mnt/q/w/big", 2_000_000, 2_097_152,
                     "EDQUOT: file capped at the hard limit")
-    run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
+    _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
            "quota report after the failed write")
     chk.record("report: drac usage is at the hard limit (2048 x 1K)",
-               guest.expect(r"drac\s+1000\s+2048\s+1024\s+2048", timeout=30))
+               expect_fresh(guest, r"drac\s+1000\s+2048\s+1024\s+2048", mark))
     # --- off: writes succeed again; on: limits are preserved ---
     run_rc(guest, chk, "dracdisk quota off /dev/vda",
            "quota off")
-    run_rc(guest, chk, "dracdisk quota report /dev/vda",
+    _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda",
            "quota report after off")
     chk.record("report: user quotas off after quota off",
-               guest.expect(r"user quotas: off", timeout=30))
+               expect_fresh(guest, r"user quotas: off", mark))
     run_rc(guest, chk,
            "su drac -c 'dd if=/dev/zero of=/mnt/q/w/big2 bs=1024 count=3000 conv=fsync'",
            "write past the limit succeeds while quotas are off", timeout=120)
     run_rc(guest, chk, "dracdisk quota on /dev/vda",
            "quota on again (remount cycle re-enables the hidden store)")
-    run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
+    _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
            "quota report after re-enable")
     chk.record("report: limits preserved across off/on (hidden inode store)",
-               guest.expect(r"drac\s+1000\s+\d+\s+1024\s+2048", timeout=30))
+               expect_fresh(guest, r"drac\s+1000\s+\d+\s+1024\s+2048", mark))
     chk.record("report: user quotas on again",
-               guest.expect(r"user quotas: on", timeout=30))
+               expect_fresh(guest, r"user quotas: on", mark))
     run_rc(guest, chk, "rm /mnt/q/w/big /mnt/q/w/big2",
            "clean up the quota test files")
     run_rc(guest, chk, "umount /mnt/q", "umount /mnt/q")
@@ -315,20 +369,20 @@ def scenario_quota_external(guest, chk):
     run_rc(guest, chk,
            "mkdir -p /mnt/q && mount -o usrquota,grpquota /dev/vda /mnt/q",
            "external-file: mount -o usrquota,grpquota")
-    run_rc(guest, chk, "dracdisk quota report /dev/vda",
+    _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda",
            "external-file: quota report runs (quotas off at mount)")
     chk.record("external-file: user quotas off before quota on",
-               guest.expect(r"user quotas: off", timeout=30))
+               expect_fresh(guest, r"user quotas: off", mark))
     run_rc(guest, chk, "dracdisk quota on /dev/vda",
            "external-file: quota on (Q_QUOTAON with aquota.user)")
-    run_rc(guest, chk, "ls -l /mnt/q/aquota.user /mnt/q/aquota.group",
+    _, mark = run_rc(guest, chk, "ls -l /mnt/q/aquota.user /mnt/q/aquota.group",
            "external-file: quota files exist at the fs root")
     chk.record("external-file: aquota.user is 0600",
-               guest.expect(r"-rw-------.*aquota\.user", timeout=30))
-    run_rc(guest, chk, "dracdisk quota report /dev/vda",
+               expect_fresh(guest, r"-rw-------.*aquota\.user", mark))
+    _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda",
            "external-file: quota report after on")
     chk.record("external-file: user quotas on",
-               guest.expect(r"user quotas: on", timeout=30))
+               expect_fresh(guest, r"user quotas: on", mark))
     run_rc(guest, chk, "dracdisk quota set /dev/vda user drac 1024 2048",
            "external-file: quota set drac 1024/2048")
     run_rc(guest, chk, "mkdir -p /mnt/q/w && chown drac /mnt/q/w",
@@ -343,11 +397,11 @@ def scenario_quota_external(guest, chk):
 def scenario_quota(guest, chk):
     if not boot_and_login_root(guest, chk):
         return
-    send_cmd(guest, "ls -l /dev/vda /dev/zram0\n")
+    mark = send_marked(guest, "ls -l /dev/vda /dev/zram0\n")
     chk.record("/dev/vda node exists (dracdev coldplug)",
-               guest.expect(r"brw-rw----.* /dev/vda", timeout=30))
+               expect_fresh(guest, r"brw-rw----.* /dev/vda", mark))
     chk.record("/dev/zram0 node exists (dracdev coldplug)",
-               guest.expect(r"brw-rw----.* /dev/zram0", timeout=30))
+               expect_fresh(guest, r"brw-rw----.* /dev/zram0", mark))
     scenario_zram(guest, chk)
     scenario_quota_hidden(guest, chk)
     scenario_quota_external(guest, chk)
@@ -369,10 +423,10 @@ def scenario_quota_persist_boot1(guest, chk):
     run_rc(guest, chk,
            "su drac -c 'dd if=/dev/zero of=/mnt/q/w/keep bs=1024 count=1500 conv=fsync'",
            "persist boot1: drac writes 1500 KiB under the limit", timeout=120)
-    run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
+    _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
            "persist boot1: quota report")
     chk.record("persist boot1: drac usage 1500 x 1K (+1 for the dir block)",
-               guest.expect(r"drac\s+1000\s+15\d\d\s+1024\s+2048", timeout=30))
+               expect_fresh(guest, r"drac\s+1000\s+15\d\d\s+1024\s+2048", mark))
     run_rc(guest, chk, "umount /mnt/q", "persist boot1: umount")
     poweroff(guest, chk)
 
@@ -383,13 +437,13 @@ def scenario_quota_persist_boot2(guest, chk):
     run_rc(guest, chk,
            "mkdir -p /mnt/q && mount -o usrquota,grpquota /dev/vda /mnt/q",
            "persist boot2: mount -o usrquota,grpquota after reboot")
-    run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
+    _, mark = run_rc(guest, chk, "dracdisk quota report /dev/vda user drac",
            "persist boot2: quota report")
     chk.record("persist boot2: limits survived the reboot",
-               guest.expect(r"drac\s+1000\s+15\d\d\s+1024\s+2048", timeout=30))
-    send_cmd(guest, "ls -l /mnt/q/w/keep\n")
+               expect_fresh(guest, r"drac\s+1000\s+15\d\d\s+1024\s+2048", mark))
+    mark = send_marked(guest, "ls -l /mnt/q/w/keep\n")
     chk.record("persist boot2: the file written in boot1 is still there",
-               guest.expect(r"keep", timeout=30))
+               expect_fresh(guest, r"-rw[^\r\n]*keep", mark))
     run_rc(guest, chk, "umount /mnt/q", "persist boot2: umount")
     poweroff(guest, chk)
 
