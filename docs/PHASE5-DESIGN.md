@@ -163,7 +163,7 @@ incremental rebuild adds only new objects.
   not a silent stub. Also fixed: the dropbear step printed the
   generated host key (`head -1`, binary) into the build log — now
   prints only its byte count.
-  **RESUME1 (M3B2) started 2026-11-26 ~00:5x UTC** in screen
+  **RESUME1 (M3B2) started 2026-11-26 00:52:22 UTC** in screen
   `dracos-network-m3b2` (fetch-network-tools.sh first for the libedit
   download, then `fetch libedit nftables iproute2 mbedtls openvpn wpa
   verify`).
