@@ -1,4 +1,4 @@
-//! dracnet — dracOS network tool (Phase 5, M2).
+//! dracnet — dracOS network tool (Phase 5, M2/M4).
 //!
 //! Usage:
 //!   dracnet link
@@ -9,6 +9,8 @@
 //!   dracnet route
 //!   dracnet route add [default|<dst>/<prefix>] via <gw> [dev <if>] [metric N]
 //!   dracnet route del [default|<dst>/<prefix>] via <gw> [dev <if>]
+//!   dracnet dhcp <if>
+//!   dracnet dns <name> [server]
 //!   dracnet profile list|show <name>|apply <name>
 //!   dracnet wall show|apply [--tcp 22,80] [--udp 53] [--no-log]
 //!   dracnet time query <server>|set <server>
@@ -16,8 +18,12 @@
 //! Read operations need no privileges; `set`/`add`/`del`/`apply`
 //! need `CAP_NET_ADMIN` (root in the guest); `time set` needs
 //! `CAP_SYS_TIME`. Profiles live in `/etc/dracnet` or
-//! `$DRACNET_PROFILE_DIR`.
+//! `$DRACNET_PROFILE_DIR`. A profile apply (or `dracnet dhcp`)
+//! writes the DNS servers it learned to `/etc/resolv.conf` — or to
+//! `$DRACNET_RESOLV_CONF` when set, so host tests never touch the
+//! host's resolver config.
 
+use dracnet::dns;
 use dracnet::profile::{self, PROFILE_DIR};
 use dracnet::time;
 use dracnet::wall::{self, WallConfig};
@@ -37,10 +43,35 @@ fn usage() -> ! {
     eprintln!("  dracnet route");
     eprintln!("  dracnet route add [default|<dst>/<prefix>] via <gw> [dev <if>] [metric N]");
     eprintln!("  dracnet route del [default|<dst>/<prefix>] via <gw> [dev <if>]");
+    eprintln!("  dracnet dhcp <if>");
+    eprintln!("  dracnet dns <name> [server]");
     eprintln!("  dracnet profile list|show <name>|apply <name>");
     eprintln!("  dracnet wall show|apply [--tcp 22,80] [--udp 53] [--no-log]");
     eprintln!("  dracnet time query <server>|set <server>");
     std::process::exit(2);
+}
+
+/// Where resolv.conf is written after a DHCP lease or profile
+/// apply: /etc/resolv.conf, or $DRACNET_RESOLV_CONF when set.
+fn resolv_conf_path() -> PathBuf {
+    std::env::var("DRACNET_RESOLV_CONF")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/etc/resolv.conf"))
+}
+
+/// Write the rendered resolv.conf (if any) and report what was
+/// applied, in the same shape for `profile apply` and `dhcp`.
+fn report_applied(applied: &profile::Applied) -> Result<(), Box<dyn std::error::Error>> {
+    for action in &applied.actions {
+        println!("{action}");
+    }
+    if let Some(resolv) = &applied.resolv_conf {
+        let path = resolv_conf_path();
+        std::fs::write(&path, resolv)?;
+        println!("-- wrote {} --", path.display());
+        print!("{resolv}");
+    }
+    Ok(())
 }
 
 fn format_hwaddr(hw: &[u8]) -> String {
@@ -223,6 +254,41 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         usage();
     }
     match args[0].as_str() {
+        "dhcp" => {
+            let iface = args.get(1).map(|s| s.as_str()).unwrap_or_else(|| usage());
+            let prof = profile::Profile {
+                interface: iface.to_string(),
+                mode: profile::Mode::Dhcp,
+                address: None,
+                gateway: None,
+                dns: Vec::new(),
+                wifi_ssid: None,
+                wifi_psk: None,
+                mtu: None,
+            };
+            let mut nl = Netlink::open()?;
+            let applied = profile::apply(&mut nl, &prof)?;
+            report_applied(&applied)?;
+            return Ok(());
+        }
+        "dns" => {
+            let name = args.get(1).map(|s| s.as_str()).unwrap_or_else(|| usage());
+            let server = match args.get(2).map(|s| s.as_str()) {
+                Some(s) => s.to_string(),
+                None => match dns::first_nameserver() {
+                    Some(ip) => ip.to_string(),
+                    None => return Err("no DNS server: pass one, or set /etc/resolv.conf".into()),
+                },
+            };
+            let answers = dns::resolve(&server, name)?;
+            if answers.is_empty() {
+                println!("{name}: no A records from {server}");
+            }
+            for a in &answers {
+                println!("{} {} {} {}", a.name, a.qtype, a.ttl, a.addr);
+            }
+            return Ok(());
+        }
         "profile" => {
             let dir = profile_dir();
             match args.get(1).map(|s| s.as_str()) {
@@ -240,7 +306,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     .address
                                     .map(|(a, p)| format!(" {a}/{p}"))
                                     .unwrap_or_default();
-                                println!("{:<12} {:<7}{} {}", name, mode, prof.interface, addr.trim());
+                                println!(
+                                    "{:<12} {:<7}{} {}",
+                                    name,
+                                    mode,
+                                    prof.interface,
+                                    addr.trim()
+                                );
                             }
                             Err(e) => {
                                 eprintln!("{name}: {e}");
@@ -295,13 +367,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let prof = profile::load_profile(&dir.join(format!("{name}.conf")))?;
                     let mut nl = Netlink::open()?;
                     let applied = profile::apply(&mut nl, &prof)?;
-                    for action in &applied.actions {
-                        println!("{action}");
-                    }
-                    if let Some(resolv) = &applied.resolv_conf {
-                        println!("-- /etc/resolv.conf --");
-                        print!("{resolv}");
-                    }
+                    report_applied(&applied)?;
                 }
                 _ => usage(),
             }

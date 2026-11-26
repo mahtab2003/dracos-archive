@@ -26,16 +26,17 @@
 //! `mode = off` brings the interface down and applies nothing else.
 //! `wifi-psk` is never logged. DHCP profiles must not carry `address`
 //! or `gateway` — the lease supplies them, and a stray static value
-//! would be silently wrong. The DHCP exchange itself is driven by M4's
-//! QEMU integration; `apply()` brings the link up and, for static
-//! profiles, installs the address and default route now.
+//! would be silently wrong. `apply()` runs the DHCP exchange for
+//! `mode = dhcp` (M4) and installs the leased address, the router as
+//! default route, and the lease DNS servers (falling back to the
+//! profile's `dns` list when the lease names none).
 
 use crate::parse_cidr;
 use crate::Netlink;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 
 /// Default profile directory in the guest image.
@@ -295,11 +296,18 @@ pub struct Applied {
     pub resolv_conf: Option<String>,
 }
 
+/// Prefix length for a DHCP subnet mask: the number of set bits.
+/// A non-contiguous mask has no true prefix length; `count_ones`
+/// is the closest usable value and the kernel accepts any 0–32.
+fn mask_to_prefix(mask: Ipv4Addr) -> u8 {
+    u32::from(mask).count_ones() as u8
+}
+
 /// Apply a profile through netlink. Needs `CAP_NET_ADMIN` (root in
-/// the guest). For `Dhcp` the address and route come from the lease —
-/// the DHCP exchange is driven by M4 — so apply only brings the link
-/// up (and the MTU, if set) and reports the DNS servers the lease is
-/// expected to fill in.
+/// the guest). For `Dhcp` the exchange runs here (M4): DISCOVER →
+/// OFFER → REQUEST → ACK, then the leased address, the router as
+/// default route, and the lease DNS servers (falling back to the
+/// profile's `dns` list when the lease names none) are installed.
 pub fn apply(nl: &mut Netlink, prof: &Profile) -> io::Result<Applied> {
     let mut applied = Applied::default();
     match prof.mode {
@@ -321,29 +329,63 @@ pub fn apply(nl: &mut Netlink, prof: &Profile) -> io::Result<Applied> {
             .actions
             .push(format!("link {} mtu {mtu}", prof.interface));
     }
-    if let Some((addr, prefix)) = prof.address {
-        nl.addr_add(&prof.interface, addr, prefix)?;
+    if prof.mode == Mode::Dhcp {
+        let lease = crate::dhcp::obtain(nl, &prof.interface)?;
+        let prefix = lease.subnet_mask.map(mask_to_prefix).unwrap_or(24);
+        nl.addr_add(&prof.interface, IpAddr::V4(lease.address), prefix)?;
         applied.actions.push(format!(
-            "addr add {}/{} dev {}",
-            addr, prefix, prof.interface
+            "dhcp {} {}/{}",
+            prof.interface, lease.address, prefix
         ));
-    }
-    if let Some(gw) = prof.gateway {
-        nl.route_add(None, Some(gw), Some(&prof.interface), None)?;
-        applied
-            .actions
-            .push(format!("default via {gw} dev {}", prof.interface));
-    }
-    if !prof.dns.is_empty() {
-        applied.resolv_conf = Some(render_resolv_conf(&prof.dns));
-        applied.actions.push(format!(
-            "dns: {}",
-            prof.dns
-                .iter()
-                .map(|d| d.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
+        if let Some(gw) = lease.router {
+            nl.route_add(None, Some(IpAddr::V4(gw)), Some(&prof.interface), None)?;
+            applied
+                .actions
+                .push(format!("default via {gw} dev {}", prof.interface));
+        }
+        let dns: Vec<IpAddr> = if lease.dns_servers.is_empty() {
+            prof.dns.clone()
+        } else {
+            lease.dns_servers.iter().map(|v| IpAddr::V4(*v)).collect()
+        };
+        if !dns.is_empty() {
+            applied.resolv_conf = Some(render_resolv_conf(&dns));
+            applied.actions.push(format!(
+                "dns: {}",
+                dns.iter()
+                    .map(|d| d.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if let Some(secs) = lease.lease_secs {
+            applied.actions.push(format!("lease {secs}s"));
+        }
+    } else {
+        if let Some((addr, prefix)) = prof.address {
+            nl.addr_add(&prof.interface, addr, prefix)?;
+            applied.actions.push(format!(
+                "addr add {}/{} dev {}",
+                addr, prefix, prof.interface
+            ));
+        }
+        if let Some(gw) = prof.gateway {
+            nl.route_add(None, Some(gw), Some(&prof.interface), None)?;
+            applied
+                .actions
+                .push(format!("default via {gw} dev {}", prof.interface));
+        }
+        if !prof.dns.is_empty() {
+            applied.resolv_conf = Some(render_resolv_conf(&prof.dns));
+            applied.actions.push(format!(
+                "dns: {}",
+                prof.dns
+                    .iter()
+                    .map(|d| d.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
     }
     if prof.wifi_ssid.is_some() {
         applied.actions.push(format!(
@@ -538,8 +580,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dracnet-profile-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("good.conf"), DHCP).unwrap();
-        std::fs::write(dir.join("bad.conf"), "interface = eth0\nmode = dhcp\naddress = 1.2.3.4/24\n")
-            .unwrap();
+        std::fs::write(
+            dir.join("bad.conf"),
+            "interface = eth0\nmode = dhcp\naddress = 1.2.3.4/24\n",
+        )
+        .unwrap();
         let out = load_dir(&dir).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].0, "bad");

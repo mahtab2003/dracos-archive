@@ -10,12 +10,12 @@
 //! guest that means root; on the host they fail with `EPERM` for an
 //! unprivileged caller, which is the correct behaviour, not a bug.
 //!
-//! DHCPv4 ([`dhcp`]) and DNS ([`dns`]) are pure packet layers: the
-//! UDP exchange (broadcast DISCOVER, port-53 queries, retries) is
-//! driven by M4's QEMU integration. Profiles ([`profile`]),
-//! `dracwall` ([`wall`]) and `dractime` ([`time`]) are implemented
-//! in this milestone; their live application (DHCP lease, `nft`
-//! apply, clock set) is exercised in M4.
+//! DHCPv4 ([`dhcp`]) and DNS ([`dns`]) are packet layers plus their
+//! UDP exchanges (M4): the DHCP DISCOVER→OFFER→REQUEST→ACK client
+//! and the stub resolver with reply-id checks. Profiles
+//! ([`profile`]), `dracwall` ([`wall`]) and `dractime` ([`time`])
+//! are implemented in this milestone; their live application (DHCP
+//! lease, `nft` apply, clock set) is exercised in M4.
 
 pub mod dhcp;
 pub mod dns;

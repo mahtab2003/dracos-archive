@@ -254,6 +254,22 @@ incremental rebuild adds only new objects.
   server), DNS via the host resolver, `dracwall` default-deny (inbound
   blocked, outbound + established allowed, loopback allowed), SSH login
   via hostfwd, WireGuard guest↔host tunnel, SNTP against the host.
+  **M4a DONE 2026-11-26 (DHCP exchange + DNS resolver, host-verified):**
+  `dhcp::exchange` (DISCOVER→OFFER→REQUEST→ACK, one xid, 3 attempts
+  per stage, 5 s recv timeout, NAK aborts at once) + `dhcp::obtain`
+  (MAC via netlink); `dns::resolve`/`resolve_timeout` (A query,
+  reply-id check, 2 attempts per address) + `first_nameserver()`;
+  `profile::apply` for `mode = dhcp` runs the exchange and installs
+  the leased address, default route via the router, and lease DNS
+  (profile `dns` as fallback); CLI gains `dracnet dhcp <if>` and
+  `dracnet dns <name> [server]`; profile apply now writes
+  `/etc/resolv.conf` (or `$DRACNET_RESOLV_CONF` when set). VPS:
+  dracnet 77/77 lib + 2/2 integration, 0 warnings, fmt clean
+  (`build/phase5/verify-dracnet-m4a.sh` ALL PASS). **M4 prerequisite
+  found this run: the kernel has NO `CONFIG_DEVPTS_FS`** (only
+  `UNIX98_PTYS=y`) and nothing mounts `/dev/pts` — dropbear cannot
+  allocate ptys, so SSH login needs `CONFIG_DEVPTS_FS=y` + a devpts
+  mount (in dracdev) before the M4b QEMU driver can test it.
 - **M5 — Wi-Fi:** wpa_supplicant + `dracnet` wifi profiles. QEMU has
   no Wi-Fi radio, so this milestone verifies config parsing, profile
   handling and the wpa_supplicant control interface only; a real-radio

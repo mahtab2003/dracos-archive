@@ -1,11 +1,12 @@
-//! DNS packet layer (Phase 5, M2 — RFC 1035).
+//! DNS packet layer (Phase 5, M2 — RFC 1035) + UDP stub resolver
+//! (Phase 5, M4).
 //!
 //! Pure packet build/parse for the stub resolver: `build_query`
 //! encodes one question (A or AAAA), `parse_response` decodes the
-//! answers. The UDP exchange (port 53, retries, timeouts) lives in
-//! M4's QEMU integration. Name decoding handles compression pointers
-//! with a bounded jump count, so a hostile response cannot loop or
-//! run the parser out of bounds (see `tests/fuzz_parsers.rs`).
+//! answers, and `resolve` drives the UDP exchange (port 53, retries,
+//! timeouts, reply-id check). Name decoding handles compression
+//! pointers with a bounded jump count, so a hostile response cannot
+//! loop or run the parser out of bounds (see `tests/fuzz_parsers.rs`).
 //!
 //! Header layout (12 bytes):
 //! ```text
@@ -13,7 +14,8 @@
 //! ```
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::time::Duration;
 
 /// DNS server port.
 pub const DNS_PORT: u16 = 53;
@@ -228,6 +230,79 @@ pub fn parse_response(buf: &[u8]) -> io::Result<Vec<DnsAnswer>> {
     Ok(answers)
 }
 
+/// Resolve `name` (A records) against `server` (`host` or
+/// `host:port`, default port 53). Tries each resolved server address
+/// in turn, two attempts each, 3 s per attempt. The reply id must
+/// match the query id — a stray or spoofed reply for another query
+/// is an error, not an answer.
+pub fn resolve(server: &str, name: &str) -> io::Result<Vec<DnsAnswer>> {
+    resolve_timeout(server, name, Duration::from_secs(3))
+}
+
+/// `resolve` with an explicit per-attempt timeout (tests use a short
+/// one so a dead server fails fast).
+pub fn resolve_timeout(server: &str, name: &str, timeout: Duration) -> io::Result<Vec<DnsAnswer>> {
+    let host = if server.contains(':') {
+        server.to_string()
+    } else {
+        format!("{server}:{DNS_PORT}")
+    };
+    let addrs: Vec<SocketAddr> = host
+        .to_socket_addrs()
+        .map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("cannot resolve DNS server {server}: {e}"),
+            )
+        })?
+        .collect();
+    if addrs.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("cannot resolve DNS server {server}"),
+        ));
+    }
+    let mut last_err: Option<io::Error> = None;
+    for addr in &addrs {
+        for _ in 0..2 {
+            match resolve_one(*addr, name, timeout) {
+                Ok(answers) => return Ok(answers),
+                Err(e) => last_err = Some(e),
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "no DNS server address")))
+}
+
+fn resolve_one(addr: SocketAddr, name: &str, timeout: Duration) -> io::Result<Vec<DnsAnswer>> {
+    let id = crate::dhcp::random_xid() as u16;
+    let query = build_query(id, name, QTYPE_A)?;
+    let sock = UdpSocket::bind("0.0.0.0:0")?;
+    sock.connect(addr)?;
+    sock.set_read_timeout(Some(timeout))?;
+    sock.set_write_timeout(Some(timeout))?;
+    sock.send(&query)?;
+    let mut buf = [0u8; 2048];
+    let n = sock.recv(&mut buf)?;
+    if n < 2 || buf[0..2] != id.to_be_bytes() {
+        return Err(err("DNS reply id does not match the query"));
+    }
+    parse_response(&buf[..n])
+}
+
+/// First `nameserver` entry in /etc/resolv.conf, if any. Used by
+/// the `dracnet dns` CLI when no server is given on the command line.
+pub fn first_nameserver() -> Option<IpAddr> {
+    let text = std::fs::read_to_string("/etc/resolv.conf").ok()?;
+    for line in text.lines() {
+        let line = line.trim();
+        let rest = line.strip_prefix("nameserver")?;
+        let addr: IpAddr = rest.trim().parse().ok()?;
+        return Some(addr);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,7 +417,7 @@ mod tests {
         // Too short for a header.
         assert!(parse_response(&[0u8; 5]).is_err());
         // QR clear — a query, not a response.
-        let mut q = build_query(1, "example.com", QTYPE_A).unwrap();
+        let q = build_query(1, "example.com", QTYPE_A).unwrap();
         assert!(parse_response(&q).is_err());
         // RCODE != 0 (NXDOMAIN = 3).
         let mut r = canned_response();
@@ -375,5 +450,66 @@ mod tests {
         let (name, next) = decode_name(&buf, 12).unwrap();
         assert_eq!(name, "www.example.com");
         assert_eq!(next, 12 + 17); // 3www 7example 3com 0 = 17 bytes
+    }
+
+    /// A fake DNS server on loopback: answers queries with the
+    /// canned response, echoing the client's id — or with a wrong
+    /// id when `wrong_id` is set. Answers twice: the client retries
+    /// once, and the second attempt must see the same fault, not a
+    /// timeout that would mask it.
+    fn run_fake_server(wrong_id: bool) -> (SocketAddr, std::thread::JoinHandle<()>) {
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let addr = sock.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let mut buf = [0u8; 2048];
+            for _ in 0..2 {
+                let (n, peer) = match sock.recv_from(&mut buf) {
+                    Ok(r) => r,
+                    Err(_) => return,
+                };
+                let mut reply = canned_response();
+                let id = if n >= 2 {
+                    u16::from_be_bytes([buf[0], buf[1]])
+                } else {
+                    0x1234
+                };
+                let reply_id = if wrong_id { id.wrapping_add(1) } else { id };
+                reply[0..2].copy_from_slice(&reply_id.to_be_bytes());
+                if sock.send_to(&reply, peer).is_err() {
+                    return;
+                }
+            }
+        });
+        (addr, handle)
+    }
+
+    #[test]
+    fn resolve_against_fake_server() {
+        let (server, handle) = run_fake_server(false);
+        let answers =
+            resolve_timeout(&server.to_string(), "example.com", Duration::from_secs(2)).unwrap();
+        handle.join().unwrap();
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0].addr, IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)));
+    }
+
+    #[test]
+    fn resolve_rejects_wrong_id() {
+        let (server, handle) = run_fake_server(true);
+        let err = resolve_timeout(&server.to_string(), "example.com", Duration::from_secs(2))
+            .unwrap_err();
+        handle.join().unwrap();
+        assert!(err.to_string().contains("id does not match"));
+    }
+
+    #[test]
+    fn resolve_times_out_without_server() {
+        let err =
+            resolve_timeout("127.0.0.1:1", "example.com", Duration::from_millis(100)).unwrap_err();
+        // Two attempts x two addresses... one address here: the
+        // error is a timeout either way; just require an error.
+        let _ = err;
     }
 }

@@ -1,11 +1,12 @@
-//! DHCPv4 packet layer (Phase 5, M2 — RFC 2131/2132).
+//! DHCPv4 packet layer (Phase 5, M2 — RFC 2131/2132) + UDP client
+//! exchange (Phase 5, M4).
 //!
-//! Pure packet build/parse, no sockets: the UDP exchange (broadcast
-//! DISCOVER on port 68, unicast/broadcast replies on port 67) lives in
-//! M4's QEMU integration, which drives these functions over a real
-//! socket. Every parser here is length-checked against the input
-//! buffer — a malformed or hostile packet returns `Err`, never panics
-//! (see `tests/fuzz_parsers.rs`, which mutates valid seeds).
+//! Pure packet build/parse, no sockets, plus the exchange that drives
+//! them over a real socket: broadcast DISCOVER on port 68, unicast or
+//! broadcast replies on port 67, REQUEST then ACK, with retries. Every
+//! parser here is length-checked against the input buffer — a malformed
+//! or hostile packet returns `Err`, never panics (see
+//! `tests/fuzz_parsers.rs`, which mutates valid seeds).
 //!
 //! Packet layout (fixed header, 236 bytes):
 //! ```text
@@ -16,7 +17,8 @@
 //! The magic cookie is `99, 130, 83, 99`.
 
 use std::io;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::time::Duration;
 
 /// DHCP server port (client sends here).
 pub const DHCP_SERVER_PORT: u16 = 67;
@@ -306,6 +308,142 @@ pub fn parse_lease(buf: &[u8], xid: u32, want_type: u8) -> io::Result<DhcpLease>
     })
 }
 
+/// How the DHCP exchange runs. Production defaults: bind 0.0.0.0:68,
+/// broadcast DISCOVER/REQUEST to 255.255.255.255:67, 3 attempts per
+/// stage, 5 s per receive. Tests override `server`/`bind` to point at
+/// a loopback fake server and shorten the timeout.
+#[derive(Debug, Clone)]
+pub struct DhcpConfig {
+    /// Where DISCOVER/REQUEST go (production: 255.255.255.255:67).
+    pub server: SocketAddrV4,
+    /// Local bind (production: 0.0.0.0:68 — the DHCP client port).
+    pub bind: SocketAddrV4,
+    /// Set SO_BROADCAST on the socket (needed for the production
+    /// broadcast destination; off for loopback test servers).
+    pub broadcast: bool,
+    /// Sends per stage before giving up.
+    pub attempts: u32,
+    /// Receive timeout per attempt.
+    pub timeout: Duration,
+}
+
+impl Default for DhcpConfig {
+    fn default() -> Self {
+        DhcpConfig {
+            server: SocketAddrV4::new(Ipv4Addr::BROADCAST, DHCP_SERVER_PORT),
+            bind: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, DHCP_CLIENT_PORT),
+            broadcast: true,
+            attempts: 3,
+            timeout: Duration::from_secs(5),
+        }
+    }
+}
+
+/// One random transaction id, from /dev/urandom when available
+/// (time + pid mix as fallback — good enough for a client xid, and
+/// never a secret).
+pub fn random_xid() -> u32 {
+    use std::io::Read;
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        let mut b = [0u8; 4];
+        if f.read_exact(&mut b).is_ok() {
+            return u32::from_ne_bytes(b);
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let pid = std::process::id() as u64;
+    (nanos ^ (pid << 32) ^ (nanos >> 32)) as u32
+}
+
+/// Is `buf` a DHCPNAK? Checked on the parsed message, so a NAK
+/// fails the exchange at once instead of burning all retries.
+fn is_nak(buf: &[u8]) -> bool {
+    parse_message(buf)
+        .map(|m| m.message_type() == Some(DHCPNAK))
+        .unwrap_or(false)
+}
+
+/// One stage of the exchange: send `pkt`, wait for a reply that
+/// parses as a lease of `want_type` under `xid`, retrying up to
+/// `cfg.attempts` times. A NAK aborts immediately; a timeout or a
+/// packet that is not the expected reply is retried (a stray packet
+/// from another client is not fatal).
+fn exchange_stage(
+    sock: &UdpSocket,
+    cfg: &DhcpConfig,
+    pkt: &[u8],
+    xid: u32,
+    want_type: u8,
+) -> io::Result<DhcpLease> {
+    let server = SocketAddr::V4(cfg.server);
+    let mut buf = [0u8; 1024];
+    let mut last_err: Option<io::Error> = None;
+    for _ in 0..cfg.attempts.max(1) {
+        sock.send_to(pkt, server)?;
+        match sock.recv(&mut buf) {
+            Ok(n) => {
+                if is_nak(&buf[..n]) {
+                    return Err(err("DHCP server refused (NAK)"));
+                }
+                match parse_lease(&buf[..n], xid, want_type) {
+                    Ok(lease) => return Ok(lease),
+                    Err(e) => last_err = Some(e),
+                }
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    Err(last_err
+        .unwrap_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "no DHCP reply received")))
+}
+
+/// Run the full exchange for `chaddr` and return the lease:
+/// DISCOVER → OFFER, REQUEST → ACK, both under one transaction id.
+/// The socket is bound per `cfg` (production: 0.0.0.0:68, broadcast
+/// to 255.255.255.255:67). The caller applies the lease (address,
+/// route, DNS) — see `profile::apply`.
+pub fn exchange(chaddr: &[u8; 6], cfg: &DhcpConfig) -> io::Result<DhcpLease> {
+    let sock = UdpSocket::bind(SocketAddr::V4(cfg.bind))?;
+    sock.set_broadcast(cfg.broadcast)?;
+    sock.set_read_timeout(Some(cfg.timeout))?;
+    sock.set_write_timeout(Some(cfg.timeout))?;
+    let xid = random_xid();
+    let offer = exchange_stage(&sock, cfg, &build_discover(xid, chaddr), xid, DHCPOFFER)?;
+    let server_id = offer.server_id.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "DHCPOFFER has no server identifier",
+        )
+    })?;
+    let req = build_request(xid, chaddr, server_id, offer.address);
+    exchange_stage(&sock, cfg, &req, xid, DHCPACK)
+}
+
+/// Full client: look the interface's MAC up over netlink and run the
+/// exchange with production defaults. The link must already be up
+/// (the caller brings it up first — `profile::apply` does this).
+pub fn obtain(nl: &mut crate::Netlink, iface: &str) -> io::Result<DhcpLease> {
+    let links = nl.list_links()?;
+    let link = links.iter().find(|l| l.name == iface).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("no interface named {iface}"),
+        )
+    })?;
+    if link.hwaddr.len() != 6 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("interface {iface} has no 6-byte hardware address"),
+        ));
+    }
+    let mut chaddr = [0u8; 6];
+    chaddr.copy_from_slice(&link.hwaddr);
+    exchange(&chaddr, &DhcpConfig::default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,17 +487,22 @@ mod tests {
     /// Hand-built OFFER, as a server (QEMU user-net style) would send:
     /// yiaddr 10.0.2.15, mask /24, router + server 10.0.2.2, DNS
     /// 10.0.2.3, lease 86400 s, domain "dracos".
-    fn canned_offer() -> Vec<u8> {
+    fn canned_offer(xid: u32) -> Vec<u8> {
+        canned_reply(xid, DHCPOFFER)
+    }
+
+    /// Hand-built server reply of `msg_type` for `xid`.
+    fn canned_reply(xid: u32, msg_type: u8) -> Vec<u8> {
         let mut pkt = vec![0u8; DHCP_FIXED_LEN];
         pkt[0] = 2; // BOOTREPLY
         pkt[1] = 1;
         pkt[2] = 6;
-        pkt[4..8].copy_from_slice(&XID.to_be_bytes());
+        pkt[4..8].copy_from_slice(&xid.to_be_bytes());
         pkt[16..20].copy_from_slice(&[10, 0, 2, 15]); // yiaddr
         pkt[20..24].copy_from_slice(&[10, 0, 2, 2]); // siaddr
         pkt[28..34].copy_from_slice(&MAC);
         pkt.extend_from_slice(&DHCP_MAGIC_COOKIE);
-        push_option(&mut pkt, OPT_MESSAGE_TYPE, &[DHCPOFFER]);
+        push_option(&mut pkt, OPT_MESSAGE_TYPE, &[msg_type]);
         push_option(&mut pkt, OPT_SERVER_ID, &[10, 0, 2, 2]);
         push_option(&mut pkt, OPT_LEASE_TIME, &86400u32.to_be_bytes());
         push_option(&mut pkt, OPT_SUBNET_MASK, &[255, 255, 255, 0]);
@@ -372,7 +515,7 @@ mod tests {
 
     #[test]
     fn offer_parses_to_lease() {
-        let lease = parse_lease(&canned_offer(), XID, DHCPOFFER).unwrap();
+        let lease = parse_lease(&canned_offer(XID), XID, DHCPOFFER).unwrap();
         assert_eq!(lease.address, Ipv4Addr::new(10, 0, 2, 15));
         assert_eq!(lease.subnet_mask, Some(Ipv4Addr::new(255, 255, 255, 0)));
         assert_eq!(lease.router, Some(Ipv4Addr::new(10, 0, 2, 2)));
@@ -385,9 +528,9 @@ mod tests {
     #[test]
     fn lease_rejects_wrong_type_xid_and_nak() {
         // Wrong xid.
-        assert!(parse_lease(&canned_offer(), 0xdead_beef, DHCPOFFER).is_err());
+        assert!(parse_lease(&canned_offer(XID), 0xdead_beef, DHCPOFFER).is_err());
         // Asked for ACK, got OFFER.
-        assert!(parse_lease(&canned_offer(), XID, DHCPACK).is_err());
+        assert!(parse_lease(&canned_offer(XID), XID, DHCPACK).is_err());
         // A client REQUEST is not a reply.
         let req = build_request(
             XID,
@@ -397,7 +540,7 @@ mod tests {
         );
         assert!(parse_lease(&req, XID, DHCPOFFER).is_err());
         // NAK is always an error.
-        let mut nak = canned_offer();
+        let mut nak = canned_offer(XID);
         // option 53 is the first option after the cookie (offset 240).
         nak[242] = DHCPNAK;
         assert!(parse_lease(&nak, XID, DHCPACK).is_err());
@@ -467,5 +610,90 @@ mod tests {
         pkt.push(255);
         let lease = parse_lease(&pkt, XID, DHCPOFFER).unwrap();
         assert_eq!(lease.dns_servers, vec![Ipv4Addr::new(8, 8, 8, 8)]);
+    }
+
+    /// A fake DHCP server on loopback: answers DISCOVER with OFFER
+    /// and REQUEST with ACK, echoing the client's xid. Runs on its
+    /// own thread; the exchange under test points at it via
+    /// DhcpConfig (loopback bind, no broadcast).
+    fn run_fake_server(
+        nak_on_request: bool,
+    ) -> (std::net::SocketAddrV4, std::thread::JoinHandle<()>) {
+        use std::net::UdpSocket;
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let addr = match sock.local_addr().unwrap() {
+            std::net::SocketAddr::V4(a) => a,
+            _ => unreachable!(),
+        };
+        let handle = std::thread::spawn(move || {
+            let mut buf = [0u8; 1024];
+            // DISCOVER -> OFFER (echo the client's xid).
+            let (n, peer) = match sock.recv_from(&mut buf) {
+                Ok(r) => r,
+                Err(_) => return,
+            };
+            let xid = parse_message(&buf[..n]).map(|m| m.xid).unwrap_or(XID);
+            let offer = canned_reply(xid, DHCPOFFER);
+            if sock.send_to(&offer, peer).is_err() {
+                return;
+            }
+            // REQUEST -> ACK (or NAK).
+            let (n, peer) = match sock.recv_from(&mut buf) {
+                Ok(r) => r,
+                Err(_) => return,
+            };
+            let xid = parse_message(&buf[..n]).map(|m| m.xid).unwrap_or(XID);
+            let reply = canned_reply(xid, if nak_on_request { DHCPNAK } else { DHCPACK });
+            let _ = sock.send_to(&reply, peer);
+        });
+        (addr, handle)
+    }
+
+    fn loopback_cfg(server: std::net::SocketAddrV4) -> DhcpConfig {
+        DhcpConfig {
+            server,
+            bind: SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 0),
+            broadcast: false,
+            attempts: 3,
+            timeout: Duration::from_secs(2),
+        }
+    }
+
+    #[test]
+    fn exchange_against_fake_server() {
+        let (server, handle) = run_fake_server(false);
+        let lease = exchange(&MAC, &loopback_cfg(server)).unwrap();
+        handle.join().unwrap();
+        assert_eq!(lease.address, Ipv4Addr::new(10, 0, 2, 15));
+        assert_eq!(lease.subnet_mask, Some(Ipv4Addr::new(255, 255, 255, 0)));
+        assert_eq!(lease.router, Some(Ipv4Addr::new(10, 0, 2, 2)));
+        assert_eq!(lease.dns_servers, vec![Ipv4Addr::new(10, 0, 2, 3)]);
+        assert_eq!(lease.lease_secs, Some(86400));
+        assert_eq!(lease.server_id, Some(Ipv4Addr::new(10, 0, 2, 2)));
+        assert_eq!(lease.domain.as_deref(), Some("dracos"));
+    }
+
+    #[test]
+    fn exchange_nak_is_error() {
+        let (server, handle) = run_fake_server(true);
+        let err = exchange(&MAC, &loopback_cfg(server)).unwrap_err();
+        handle.join().unwrap();
+        assert!(err.to_string().contains("NAK"));
+    }
+
+    #[test]
+    fn exchange_times_out_without_server() {
+        // Nothing listens on this loopback port: the client must give
+        // up after its attempts, not hang.
+        let cfg = DhcpConfig {
+            server: SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 1),
+            bind: SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 0),
+            broadcast: false,
+            attempts: 2,
+            timeout: Duration::from_millis(100),
+        };
+        assert!(exchange(&MAC, &cfg).is_err());
     }
 }
