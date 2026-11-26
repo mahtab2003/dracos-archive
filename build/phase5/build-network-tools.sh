@@ -13,6 +13,8 @@
 #   dropbear        2026.94    (matt.ucc.asn.au + SHA256SUM.asc)
 #   mbedtls         3.6.8      (GitHub Mbed-TLS/mbedtls, tag mbedtls-3.6.8)
 #   openvpn         2.7.8      (swupdate.openvpn.org + Debian orig)
+#   libedit         20260512-3.1 (Debian orig + Ubuntu orig, .dsc pin;
+#                               nftables needs it — see below)
 #
 # Decisions (design doc M3): SSH = dropbear (no OpenSSL build — disk);
 # OpenVPN = 2.7.8 + mbedTLS 3.6.8; wpa_supplicant = internal TLS
@@ -34,16 +36,29 @@
 # binding constraint: ~3.5 GB free at M3b start).
 #
 # Order is load-bearing: libmnl first (libnftnl + nftables + iproute2
-# need it), then libnftnl, nftables, libnl, iproute2, wireguard-tools
-# (vendored mini-libmnl — no external dep, but built after libmnl
-# anyway), mbedtls, openvpn, dropbear, wpa_supplicant.
+# need it), then libnftnl, libedit (nftables needs it), nftables, libnl,
+# iproute2, wireguard-tools (vendored mini-libmnl — no external dep, but
+# built after libmnl anyway), mbedtls, openvpn, dropbear, wpa_supplicant.
 #
 # Known configure facts (verified against the extracted tarballs on the
 # VPS 2026-11-26 before writing this script):
 # - nftables: --with-mini-gmp (builtin mini-gmp, no external gmp needed),
 #   --without-xtables, --without-json (no libxtables/jansson in sysroot),
-#   --disable-man-doc (no asciidoc). readline is auto-detected and absent
-#   in the sysroot, so the interactive CLI is not built (nft -f/-c work).
+#   --disable-man-doc (no asciidoc). CORRECTION (M3b run 1, 2026-11-26):
+#   the CLI is NOT auto-disabled when no readline is found — configure
+#   HARD-FAILS with "No suitable version of libedit found". The nft
+#   binary IS the CLI, so --without-cli is not an option either; the
+#   chain builds libedit 20260512-3.1 into the sysroot first (its
+#   tgetent check lands on -ltinfo, the Phase 4 termlib; the sysroot
+#   has no plain libncurses, only libncursesw + libtinfo).
+# - iproute2: ./configure takes NO CC= argument (it prints usage and
+#   exits non-zero) — CC comes from the ENVIRONMENT, and configure
+#   records it in config.mk. BUT the top-level Makefile sets
+#   `CC := gcc` AFTER `-include config.mk`, so the recorded CC is lost
+#   for the build — `make` MUST be given CC="$WRAP" on the command
+#   line (and HOSTCC=gcc-12, so any build-time host tool is a host
+#   binary). --libbpf_force=off: no libbpf in the sysroot.
+#   libmnl is detected via pkg-config (HAVE_MNL=y).
 # - openvpn: --with-crypto-library=mbedtls, --disable-lzo --disable-lz4
 #   (neither in the sysroot), --enable-iproute2 (uses `ip`, disables DCO
 #   — no ovpn-dco module in the kernel). MBEDTLS_CFLAGS/MBEDTLS_LIBS are
@@ -56,14 +71,21 @@
 #   DELETED (no dbus in the sysroot) and CONFIG_TLS=internal +
 #   CONFIG_CRYPTO=internal + CONFIG_INTERNAL_LIBTOMMATH=y are appended
 #   (internal TLS bundles libtommath.c; -ltomcrypt/-ltfm belong to the
-#   CONFIG_CRYPTO=libtomcrypt branch, not ours). driver_nl80211 links
-#   -lnl-3 -lnl-genl-3 and uses the hardcoded -I/usr/include/libnl3,
-#   which the --sysroot wrapper remaps into the sysroot.
+#   CONFIG_CRYPTO=libtomcrypt branch, not ours). The internal backend
+#   has NO crypto_bignum_*/crypto_ec_* (only OpenSSL/wolfSSL provide
+#   them), so SAE (WPA3-Personal), EAP-PWD and DPP are DISABLED in the
+#   .config — they cannot link otherwise (M3b run 1). WPA2-Personal +
+#   EAP-TLS/PEAP/TTLS work; no SAE is a documented scope limit.
+#   driver_nl80211 links -lnl-3 -lnl-genl-3 and uses the hardcoded
+#   -I/usr/include/libnl3, which the --sysroot wrapper remaps into
+#   the sysroot.
 # - mbedtls: the top-level Makefile has no .pc install and `make install`
 #   would also copy demo programs into the sysroot; the libraries are
 #   installed MANUALLY here (libs to /usr/lib64, headers to
 #   /usr/include, plus a hand-written mbedtls.pc). `make lib` builds the
-#   libraries only.
+#   libraries only — and STATIC only: shared libs need SHARED=1
+#   (M3b run 1: `make lib` produced .a files only, so the manual
+#   install failed on the missing .so).
 # - wireguard-tools vendors a minimal libmnl in src/netlink.h — no
 #   external libmnl link.
 # - iproute2: ./configure detects libmnl via pkg-config (HAVE_MNL=y);
@@ -73,7 +95,7 @@
 #   hides host .pc files).
 #
 # Usage (runs on the VPS in ~/dracos/build/phase5):
-#   build-network-tools.sh fetch|libmnl|libnftnl|nftables|libnl|iproute2|wgtools|mbedtls|openvpn|dropbear|wpa|verify
+#   build-network-tools.sh fetch|libmnl|libnftnl|libedit|nftables|libnl|iproute2|wgtools|mbedtls|openvpn|dropbear|wpa|verify
 #   build-network-tools.sh all        fetch + all builds + verify
 set -uo pipefail
 cd ~/dracos/build/phase5
@@ -94,6 +116,7 @@ WGTOOLS_VER=1.0.20260223
 DROPBEAR_VER=2026.94
 MBEDTLS_VER=3.6.8
 OPENVPN_VER=2.7.8
+LIBEDIT_VER=20260512-3.1
 PIN_IPROUTE2=6ba520e1975e4c50dc931eeae91ea37c198b8a173744885f8895b84325f9d456
 PIN_LIBMNL=274b9b919ef3152bfb3da3a13c950dd60d6e2bcd54230ffeca298d03b40d0525
 PIN_LIBNFTNL=c97abc3409f8fa396b4462b2bb7f147a3a47a4ddc97cfa0b2f18890c9cfde8b0
@@ -104,6 +127,7 @@ PIN_WGTOOLS=af459827b80bfd31b83b08077f4b5843acb7d18ad9a33a2ef532d3090f291fbf
 PIN_DROPBEAR=e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81
 PIN_MBEDTLS=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
 PIN_OPENVPN=c070d1d2440b5a6fca6c2c68645c98cd492116ac36ef4f0946177115532c8e36
+PIN_LIBEDIT=432d5e7ea8b0116dd39f2eca7bc11d0eed77faa6b77ea526ace89907c23ea4a0
 export PATH="$HOME/.cargo/bin:$PATH"
 export PKG_CONFIG_PATH="$SYSROOT/usr/lib64/pkgconfig:$SYSROOT/usr/lib/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
@@ -170,7 +194,8 @@ step_fetch() {
   check_pin "openvpn-${OPENVPN_VER}.tar.gz" "$PIN_OPENVPN"
   check_pin "dropbear-${DROPBEAR_VER}.tar.bz2" "$PIN_DROPBEAR"
   check_pin "wpa_supplicant-${WPA_VER}.tar.gz" "$PIN_WPA"
-  echo "FETCH DONE: all 10 tarballs re-verified against M3a pins"
+  check_pin "libedit-${LIBEDIT_VER}.tar.gz" "$PIN_LIBEDIT"
+  echo "FETCH DONE: all 11 tarballs re-verified against M3a pins"
 }
 
 step_libmnl() {
@@ -196,8 +221,45 @@ step_libnftnl() {
   clean_src "libnftnl-${LIBNFTNL_VER}"
 }
 
+step_libedit() {
+  check_pin "libedit-${LIBEDIT_VER}.tar.gz" "$PIN_LIBEDIT"
+  unpack "libedit-${LIBEDIT_VER}.tar.gz" "libedit-${LIBEDIT_VER}"
+  # configure probes tgetent in -lncurses, -lcurses, -ltermcap, -ltinfo
+  # in that order; the sysroot holds only libncursesw + libtinfo, so it
+  # lands on -ltinfo (Phase 4 termlib). --disable-examples: the example
+  # programs are not shipped.
+  cross_configure "libedit-${LIBEDIT_VER}" --disable-static --disable-examples
+  ( cd "src/libedit-${LIBEDIT_VER}" && make -j2 ) || { echo "libedit make FAILED"; exit 1; }
+  ( cd "src/libedit-${LIBEDIT_VER}" && make DESTDIR="$SYSROOT" install ) || { echo "libedit install FAILED"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libedit.so.0" ] || { echo "libedit.so.0 not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/libedit.pc" ] || { echo "libedit.pc not installed"; exit 1; }
+  # Functional test: history_init() must return a live History handle,
+  # run under the sysroot loader. el_init needs a tty so it is not run
+  # here — the exported-symbol check below plus nftables' own -ledit
+  # configure probe cover it.
+  cat > /tmp/m3b-libedit-test.c <<'EOF'
+#include <stdio.h>
+#include <histedit.h>
+int main(void) {
+  History *h = history_init();
+  if (!h) { printf("history_init returned NULL\n"); return 1; }
+  history_end(h);
+  printf("libedit history test: OK\n");
+  return 0;
+}
+EOF
+  "$WRAP" -I"$SYSROOT/usr/include" /tmp/m3b-libedit-test.c -o /tmp/m3b-libedit-test \
+    -L"$SYSROOT/usr/lib64" -ledit -ltinfo || { echo "libedit functional test COMPILE FAILED"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" /tmp/m3b-libedit-test || { echo "libedit functional test FAILED"; exit 1; }
+  nm -D "$SYSROOT/usr/lib64/libedit.so.0" | grep -q " T el_init" || { echo "el_init not exported by libedit.so.0"; exit 1; }
+  rm -f /tmp/m3b-libedit-test /tmp/m3b-libedit-test.c
+  echo "LIBEDIT DONE"
+  clean_src "libedit-${LIBEDIT_VER}"
+}
+
 step_nftables() {
   [ -f "$SYSROOT/usr/lib64/pkgconfig/libnftnl.pc" ] || { echo "libnftnl.pc missing — run libnftnl first"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/libedit.pc" ] || { echo "libedit.pc missing — run libedit first"; exit 1; }
   unpack "nftables-${NFTABLES_VER}.tar.xz" "nftables-${NFTABLES_VER}"
   cross_configure "nftables-${NFTABLES_VER}" --disable-static --disable-man-doc \
     --without-xtables --without-json --with-mini-gmp
@@ -228,11 +290,15 @@ step_iproute2() {
   [ -f "$SYSROOT/usr/lib64/pkgconfig/libmnl.pc" ] || { echo "libmnl.pc missing — run libmnl first"; exit 1; }
   need flex; need bison
   unpack "iproute2-${IPROUTE2_VER}.tar.xz" "iproute2-${IPROUTE2_VER}"
-  ( cd "src/iproute2-${IPROUTE2_VER}" && ./configure CC="$WRAP" ) || { echo "iproute2 configure FAILED"; exit 1; }
+  # configure takes NO CC= argument (usage + exit 1); CC comes from the
+  # environment and is recorded in config.mk — but the Makefile sets
+  # `CC := gcc` after including config.mk, so make MUST be given
+  # CC="$WRAP" on the command line (HOSTCC=gcc-12 for build-time tools).
+  ( cd "src/iproute2-${IPROUTE2_VER}" && CC="$WRAP" ./configure --prefix=/usr --libdir=/usr/lib64 --libbpf_force=off ) || { echo "iproute2 configure FAILED"; exit 1; }
   grep -q "HAVE_MNL.*y" "src/iproute2-${IPROUTE2_VER}/config.mk" 2>/dev/null \
     || grep -q "HAVE_LIBMNL" "src/iproute2-${IPROUTE2_VER}/Config" 2>/dev/null \
     || { echo "NOTE: libmnl not detected by iproute2 configure (check Config)"; grep -i mnl "src/iproute2-${IPROUTE2_VER}/Config" || true; }
-  ( cd "src/iproute2-${IPROUTE2_VER}" && make -j2 ) || { echo "iproute2 make FAILED"; exit 1; }
+  ( cd "src/iproute2-${IPROUTE2_VER}" && make -j2 CC="$WRAP" HOSTCC=gcc-12 ) || { echo "iproute2 make FAILED"; exit 1; }
   mkdir -p "$STAGING"
   ( cd "src/iproute2-${IPROUTE2_VER}" && make DESTDIR="$STAGING" install ) || { echo "iproute2 install FAILED"; exit 1; }
   [ -x "$STAGING/sbin/ip" ] || { echo "ip not staged"; exit 1; }
@@ -259,7 +325,9 @@ step_wgtools() {
 
 step_mbedtls() {
   unpack "mbedtls-${MBEDTLS_VER}.tar.bz2" "mbedtls-${MBEDTLS_VER}"
-  ( cd "src/mbedtls-${MBEDTLS_VER}" && make -j2 lib CC="$WRAP" ) || { echo "mbedtls make lib FAILED"; exit 1; }
+  # SHARED=1: `make lib` alone builds static libs only — the manual
+  # install below needs the .so files.
+  ( cd "src/mbedtls-${MBEDTLS_VER}" && make -j2 lib SHARED=1 CC="$WRAP" ) || { echo "mbedtls make lib FAILED"; exit 1; }
   # Manual install (the Makefile's `make install` would also copy demo
   # programs into the sysroot and installs no .pc file).
   mkdir -p "$SYSROOT/usr/include/mbedtls" "$SYSROOT/usr/include/psa" \
@@ -349,7 +417,8 @@ step_dropbear() {
   "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/dropbearkey" \
     -t ed25519 -f /tmp/m3b-dropbear-testkey || { echo "dropbearkey FAILED under sysroot loader"; exit 1; }
   [ -s /tmp/m3b-dropbear-testkey ] || { echo "dropbearkey produced no key"; exit 1; }
-  head -1 /tmp/m3b-dropbear-testkey
+  # (Do NOT print the key: it is binary and would corrupt the build log.)
+  wc -c < /tmp/m3b-dropbear-testkey
   rm -f /tmp/m3b-dropbear-testkey
   echo "DROPBEAR DONE"
   clean_src "dropbear-${DROPBEAR_VER}"
@@ -364,6 +433,22 @@ step_wpa() {
   # for an empty definition) the dbus lines defconfig enables.
   sed -i '/^CONFIG_CTRL_IFACE_DBUS_NEW=y$/d;/^CONFIG_CTRL_IFACE_DBUS_INTRO=y$/d' "$wdir/.config"
   grep -q "CONFIG_CTRL_IFACE_DBUS" "$wdir/.config" && { echo "dbus lines still in .config"; exit 1; }
+  # Upstream gap (verified in source, not assumed): the internal crypto
+  # backend defines NO crypto_bignum_* / crypto_ec_* — only the OpenSSL
+  # and wolfSSL backends do (src/crypto/crypto_openssl.c,
+  # crypto_wolfssl.c; the internal backend provides only the lowercase
+  # bignum_* API and crypto_mod_exp/crypto_dh_*). The defconfig
+  # features that call them — SAE (WPA3-Personal), EAP-PWD and DPP —
+  # therefore cannot link against the internal backend (M3b run 1:
+  # undefined crypto_bignum_init/crypto_ec_get_prime/... from sae.c,
+  # dragonfly.c, dpp.c, ieee802_11.c). They are disabled here by
+  # commenting them out, so `ifdef` is false: no WPA3-SAE, no EAP-PWD,
+  # no DPP in this build. This is a documented scope limit of the
+  # internal-TLS decision (design doc M3 — WPA2-Personal +
+  # EAP-TLS/PEAP/TTLS all work), not a stub. SAE needs a real crypto
+  # backend (OpenSSL/wolfSSL) — future decision, Phase 5 debt.
+  sed -i 's/^CONFIG_SAE=y$/#CONFIG_SAE=y/;s/^CONFIG_EAP_PWD=y$/#CONFIG_EAP_PWD=y/;s/^CONFIG_DPP=y$/#CONFIG_DPP=y/;s/^CONFIG_DPP2=y$/#CONFIG_DPP2=y/' "$wdir/.config"
+  grep -q "^CONFIG_SAE=y\|^CONFIG_EAP_PWD=y\|^CONFIG_DPP=y\|^CONFIG_DPP2=y" "$wdir/.config" && { echo "SAE/EAP-PWD/DPP still enabled in .config"; exit 1; }
   cat >> "$wdir/.config" <<'EOF'
 CONFIG_TLS=internal
 CONFIG_CRYPTO=internal
@@ -408,6 +493,7 @@ case "${1:-all}" in
   fetch)      step_fetch ;;
   libmnl)     step_libmnl ;;
   libnftnl)   step_libnftnl ;;
+  libedit)    step_libedit ;;
   nftables)   step_nftables ;;
   libnl)      step_libnl ;;
   iproute2)   step_iproute2 ;;
@@ -421,6 +507,7 @@ case "${1:-all}" in
     step_fetch
     step_libmnl
     step_libnftnl
+    step_libedit
     step_nftables
     step_libnl
     step_iproute2
@@ -432,5 +519,5 @@ case "${1:-all}" in
     step_verify
     echo "M3B-ALL-EXIT=0"
     ;;
-  *) echo "usage: $0 fetch|libmnl|libnftnl|nftables|libnl|iproute2|wgtools|mbedtls|openvpn|dropbear|wpa|verify|all"; exit 1 ;;
+  *) echo "usage: $0 fetch|libmnl|libnftnl|libedit|nftables|libnl|iproute2|wgtools|mbedtls|openvpn|dropbear|wpa|verify|all"; exit 1 ;;
 esac

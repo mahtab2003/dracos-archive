@@ -126,11 +126,47 @@ incremental rebuild adds only new objects.
   | dropbear | 2026.94 | e098034a8436… | matt.ucc.asn.au + dropbear.nl + SHA256SUM.asc |
   | mbedtls | 3.6.8 | bc54b818e87f… | GitHub + MacPorts + tag (80f40171…) |
   | openvpn | 2.7.8 | c070d1d2440b… | swupdate.openvpn.org + Debian orig |
+  | libedit | 20260512-3.1 | 432d5e7ea8b0… | Debian orig + Ubuntu orig (byte-identical) + Debian .dsc published SHA256; upstream thrysoee.dk is bot-blocked for curl |
   Total 17.9 MB in `build/phase5/sources/`. Disk still 3.6 GB free
   (93%). Next: M3b build chain in screen (libmnl → libnftnl →
-  nftables → libnl → iproute2 → wireguard-tools → mbedtls →
+  libedit → nftables → libnl → iproute2 → wireguard-tools → mbedtls →
   openvpn → dropbear → wpa_supplicant), cleaning intermediates
   after each package.
+  **M3b run 1 EXIT=1 2026-11-26 00:39 UTC (screen `dracos-network-m3b`,
+  log `m3b-all.log`): libmnl, libnftnl, libnl, wgtools, dropbear DONE;
+  FIVE faults, all diagnosed + fixed this run (commit pending):**
+  (1) nftables configure hard-fails "No suitable version of libedit
+  found" — the CLI is NOT auto-disabled without a readline library
+  (the M3b header comment claimed otherwise — corrected). Fix: NEW
+  `step_libedit` builds libedit 20260512-3.1 into the sysroot
+  (tgetent lands on -ltinfo, the Phase 4 termlib; history_init run
+  test + `el_init` export check); nftables gains a libedit.pc
+  pre-check. Pin 432d5e7ea8b0… (Debian .dsc published hash; Debian
+  orig == Ubuntu orig byte-identical; thrysoee.dk bot-blocks curl).
+  (2) iproute2 configure rejects `CC=...` as an argument (usage +
+  exit 1). Fix: CC from the environment; AND `make` needs
+  `CC="$WRAP" HOSTCC=gcc-12` on the command line — the Makefile sets
+  `CC := gcc` after `-include config.mk`, so the configure-recorded
+  CC is lost for the build (silent host-gcc build otherwise).
+  `--libbpf_force=off` (no libbpf in the sysroot).
+  (3) mbedtls `make lib` builds STATIC libs only — the manual install
+  failed on the missing .so. Fix: `make lib SHARED=1`.
+  (4) openvpn: knock-on of (3) (mbedtls.pc missing) — no own fix.
+  (5) wpa_supplicant link fails: undefined `crypto_bignum_*` /
+  `crypto_ec_*` (sae.c, dragonfly.c, dpp.c, ieee802_11.c). Root cause
+  verified in source: the internal crypto backend defines NONE of
+  them — only OpenSSL/wolfSSL backends do. Fix: SAE (WPA3-Personal),
+  EAP-PWD and DPP/DPP2 are DISABLED in the .config (commented out).
+  Scope consequence, recorded as Phase 5 debt: **no WPA3-SAE** in
+  this build — WPA2-Personal + EAP-TLS/PEAP/TTLS work. SAE needs a
+  real crypto backend (OpenSSL/wolfSSL) — a future owner decision,
+  not a silent stub. Also fixed: the dropbear step printed the
+  generated host key (`head -1`, binary) into the build log — now
+  prints only its byte count.
+  **RESUME1 (M3B2) started 2026-11-26 ~00:5x UTC** in screen
+  `dracos-network-m3b2` (fetch-network-tools.sh first for the libedit
+  download, then `fetch libedit nftables iproute2 mbedtls openvpn wpa
+  verify`).
 - **M4 — QEMU integration:** QEMU user-net DHCP (built-in 10.0.2.0/24
   server), DNS via the host resolver, `dracwall` default-deny (inbound
   blocked, outbound + established allowed, loopback allowed), SSH login

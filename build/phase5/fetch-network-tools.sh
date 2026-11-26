@@ -35,6 +35,17 @@
 #   openvpn         2.7.8      (2026-10-07, current stable line; 2.6 is
 #                               winding down — 2.6.23 note. mbedTLS
 #                               3.6 backend; 2.7 dropped mbedtls 2.x)
+#   libedit         20260512-3.1 (2026-05-12, latest; thrysoee.dk.
+#                               REQUIRED by nftables: its configure
+#                               hard-fails without libedit/readline/
+#                               linenoise (found in M3b run 1). The
+#                               upstream host serves a bot-check page
+#                               to curl (verified from this VM and the
+#                               VPS, even with a browser UA), so the
+#                               tarball comes from the Debian orig
+#                               (primary) + Ubuntu orig (second mirror),
+#                               byte-identical, with the Debian .dsc
+#                               published SHA256 as the pin.)
 #
 # Decisions recorded in docs/PHASE5-DESIGN.md (M3):
 #   SSH = dropbear (lightweight; OpenSSH needs an OpenSSL build the
@@ -55,7 +66,7 @@
 # returns 503, so no Manifest cross-checks are used in this script.
 #
 # Usage (runs on the VPS in ~/dracos/build/phase5):
-#   fetch-network-tools.sh        fetch+verify all 10 tarballs
+#   fetch-network-tools.sh        fetch+verify all 11 tarballs
 set -uo pipefail
 cd ~/dracos/build/phase5
 LOG=$PWD/m3a-fetch.log
@@ -75,6 +86,7 @@ WGTOOLS_SIZE=100472
 DROPBEAR_VER=2026.94
 MBEDTLS_VER=3.6.8
 OPENVPN_VER=2.7.8
+LIBEDIT_VER=20260512-3.1
 
 # Verified SHA256 pins (M3a fetch 2026-11-26 00:10 UTC, all verified —
 # two mirrors agree, or published hash / tag check as noted above).
@@ -89,6 +101,7 @@ PIN_WGTOOLS=af459827b80bfd31b83b08077f4b5843acb7d18ad9a33a2ef532d3090f291fbf
 PIN_DROPBEAR=e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81
 PIN_MBEDTLS=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
 PIN_OPENVPN=c070d1d2440b5a6fca6c2c68645c98cd492116ac36ef4f0946177115532c8e36
+PIN_LIBEDIT=432d5e7ea8b0116dd39f2eca7bc11d0eed77faa6b77ea526ace89907c23ea4a0
 
 # fetch_two_mirrors $name $file $url1 $url2 — download from mirror 1,
 # re-download from mirror 2, require byte-identical SHA256 (same method
@@ -208,7 +221,29 @@ fetch_single() {
     "https://swupdate.openvpn.org/community/releases/openvpn-${OPENVPN_VER}.tar.gz" \
     "http://deb.debian.org/debian/pool/main/o/openvpn/openvpn_${OPENVPN_VER}.orig.tar.gz"
 
-  echo "FETCH DONE: all 10 tarballs verified"
+  # libedit: upstream (thrysoee.dk) is bot-blocked for curl, so the
+  # Debian orig tarball is the primary source and the Ubuntu pool copy
+  # the second mirror (verified byte-identical 2026-11-26). The Debian
+  # .dsc publishes the orig tarball's SHA256 — cross-check the pin.
+  fetch_two_mirrors "libedit-$LIBEDIT_VER" "libedit-${LIBEDIT_VER}.tar.gz" \
+    "http://deb.debian.org/debian/pool/main/libe/libedit/libedit_3.1-20260512.orig.tar.gz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/libe/libedit/libedit_3.1-20260512.orig.tar.gz"
+  le_dsc=$(curl -fsSL --max-time 120 "http://deb.debian.org/debian/pool/main/libe/libedit/libedit_3.1-20260512-1.dsc" 2>/dev/null) || {
+    echo "libedit WARNING: .dsc unreachable, skipping published-hash check"; le_dsc=""
+  }
+  if [ -n "$le_dsc" ]; then
+    # The .dsc has Sha1, Sha256 and Files sections all naming the same
+    # file — match only inside the Checksums-Sha256 section.
+    le_want=$(printf '%s\n' "$le_dsc" | awk '/^Checksums-Sha256:/{s=1;next} /^Files:/{s=0} s && $3=="libedit_3.1-20260512.orig.tar.gz" {print $1}')
+    [ -n "$le_want" ] || { echo "libedit WARNING: no orig entry in .dsc"; le_want=""; }
+    if [ -n "$le_want" ]; then
+      le_have=$(sha256sum "sources/libedit-${LIBEDIT_VER}.tar.gz" | awk '{print $1}')
+      [ "$le_have" = "$le_want" ] || { echo "libedit SHA256 MISMATCH vs Debian .dsc: $le_have vs $le_want"; exit 1; }
+      echo "libedit SHA256 OK vs Debian .dsc published hash"
+    fi
+  fi
+
+  echo "FETCH DONE: all 11 tarballs verified"
   # Re-verify every tarball against its recorded pin (guards a later
   # re-run against a changed file on disk).
   for spec in \
@@ -221,11 +256,12 @@ fetch_single() {
     "wireguard-tools-${WGTOOLS_VER}.tar.xz:$PIN_WGTOOLS" \
     "dropbear-${DROPBEAR_VER}.tar.bz2:$PIN_DROPBEAR" \
     "mbedtls-${MBEDTLS_VER}.tar.bz2:$PIN_MBEDTLS" \
-    "openvpn-${OPENVPN_VER}.tar.gz:$PIN_OPENVPN"; do
+    "openvpn-${OPENVPN_VER}.tar.gz:$PIN_OPENVPN" \
+    "libedit-${LIBEDIT_VER}.tar.gz:$PIN_LIBEDIT"; do
     f="${spec%%:*}"; want="${spec##*:}"
     have=$(sha256sum "sources/$f" | awk '{print $1}')
     [ "$have" = "$want" ] || { echo "PIN MISMATCH for $f: $have vs $want"; exit 1; }
   done
-  echo "PIN CHECK DONE: all 10 tarballs match recorded pins"
-  ls -l sources/ | grep -E "iproute2|libmnl|libnftnl|nftables|libnl|wpa_supplicant|wireguard-tools|dropbear|mbedtls|openvpn"
+  echo "PIN CHECK DONE: all 11 tarballs match recorded pins"
+  ls -l sources/ | grep -E "iproute2|libmnl|libnftnl|nftables|libnl|wpa_supplicant|wireguard-tools|dropbear|mbedtls|openvpn|libedit"
 } 2>&1 | tee "$LOG"
