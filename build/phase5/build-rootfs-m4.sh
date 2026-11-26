@@ -56,7 +56,10 @@ build() {
   echo "=== rootfs-p5m4 build started $(date -u +%FT%TZ) ===" | tee "$LOG"
 
   # Fresh staging copy (dracOS artefact; the M4c rootfs is untouched).
-  rm -rf "$DST"
+  # rm runs under sudo: a previous run leaves 0700 root-owned dirs
+  # (.ssh, /etc/dropbear) that an unprivileged rm cannot remove
+  # (found 2026-11-26 — the rebuild died on a poisoned stale tree).
+  sudo -n rm -rf "$DST"
   mkdir -p "$(dirname "$DST")"
   cp -a "$SRC" "$DST" || { echo "staging copy failed"; exit 1; }
   [ -x "$DST/bin/busybox" ] || { echo "staging copy incomplete (no busybox)"; exit 1; }
