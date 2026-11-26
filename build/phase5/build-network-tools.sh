@@ -146,6 +146,10 @@ SYSROOT=${DRACOS_SYSROOT:-$HOME/dracos/sysroot/x86_64}
 LOADER=$SYSROOT/lib64/ld-linux-x86-64.so.2
 LIBPATH=$SYSROOT/lib64:$SYSROOT/usr/lib64:$SYSROOT/usr/lib
 STAGING=$PWD/staging/network
+# Loader path for --version / functional-test runs: sysroot libs plus the
+# staging lib dir (nftables installs libnftables.so.1 there, not in the
+# sysroot — see assert_sysroot_only). Staging holds only our own libs.
+LOADPATH="$LIBPATH:$STAGING/usr/lib64:$STAGING/usr/lib"
 WRAP="$HOME/dracos/build/phase3/x86_64-dracos-gcc"
 WRAPXX="$HOME/dracos/build/phase3/x86_64-dracos-g++"
 LOG=$PWD/m3b-$1.log
@@ -191,13 +195,18 @@ need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1"; exit 1; }
 
 # assert_sysroot_only $binary — every NEEDED lib must resolve under
 # the sysroot (the Phase 3 M4c guard against silent host linkage).
+# The loader path also includes the STAGING lib dir: nftables installs
+# libnftables.so.1 into staging (not the sysroot), and without it the
+# loader falls through to Ubuntu's /lib/x86_64-linux-gnu/libnftables
+# (which drags in host libxtables/libjansson/libgmp — M3b run 3).
+# Staging holds only our own built libs, so it cannot mask host linkage.
 assert_sysroot_only() {
   local bin="$1"
   [ -x "$bin" ] || { echo "missing binary: $bin"; exit 1; }
-  "$LOADER" --library-path "$LIBPATH" --list "$bin" > /tmp/m3b-ldd.out 2>&1 \
+  "$LOADER" --library-path "$LOADPATH" --list "$bin" > /tmp/m3b-ldd.out 2>&1 \
     || { echo "sysroot-only ldd FAILED for $bin"; cat /tmp/m3b-ldd.out; exit 1; }
-  awk -v sysroot="$SYSROOT" '
-    /=>/ { p=$3; if (index(p, sysroot) != 1) { print "  HOST-RESOLVED: " $0; bad=1 } }
+  awk -v sysroot="$SYSROOT" -v staging="$STAGING" '
+    /=>/ { p=$3; if (index(p, sysroot) != 1 && index(p, staging) != 1) { print "  HOST-RESOLVED: " $0; bad=1 } }
     END { if (bad) exit 1 }
   ' /tmp/m3b-ldd.out || { echo "FAIL: $bin resolves a library outside the sysroot"; exit 1; }
   echo "  sysroot-only: $bin"
@@ -322,7 +331,7 @@ int main(void) {
 EOF
   "$WRAP" -I"$SYSROOT/usr/include" /tmp/m3b-libedit-test.c -o /tmp/m3b-libedit-test \
     -L"$SYSROOT/usr/lib64" -ledit -ltinfo || { echo "libedit functional test COMPILE FAILED"; exit 1; }
-  "$LOADER" --library-path "$LIBPATH" /tmp/m3b-libedit-test || { echo "libedit functional test FAILED"; exit 1; }
+  "$LOADER" --library-path "$LOADPATH" /tmp/m3b-libedit-test || { echo "libedit functional test FAILED"; exit 1; }
   nm -D "$SYSROOT/usr/lib64/libedit.so.0" | grep -q " T el_init" || { echo "el_init not exported by libedit.so.0"; exit 1; }
   rm -f /tmp/m3b-libedit-test /tmp/m3b-libedit-test.c
   fix_la
@@ -345,7 +354,7 @@ step_nftables() {
   ( cd "src/nftables-${NFTABLES_VER}" && make DESTDIR="$STAGING" install ) || { echo "nftables install FAILED"; exit 1; }
   [ -x "$STAGING/usr/sbin/nft" ] || { echo "nft not staged"; exit 1; }
   assert_sysroot_only "$STAGING/usr/sbin/nft"
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/nft" --version || { echo "nft --version FAILED under sysroot loader"; exit 1; }
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/sbin/nft" --version || { echo "nft --version FAILED under sysroot loader"; exit 1; }
   echo "NFTABLES DONE"
   clean_src "nftables-${NFTABLES_VER}"
 }
@@ -412,7 +421,7 @@ int main(void) {
 EOF
   "$WRAP" -I"$SYSROOT/usr/include" /tmp/m3b-elfutils-test.c -o /tmp/m3b-elfutils-test \
     -L"$SYSROOT/usr/lib64" -lelf || { echo "elfutils functional test COMPILE FAILED"; exit 1; }
-  "$LOADER" --library-path "$LIBPATH" /tmp/m3b-elfutils-test || { echo "elfutils functional test FAILED"; exit 1; }
+  "$LOADER" --library-path "$LOADPATH" /tmp/m3b-elfutils-test || { echo "elfutils functional test FAILED"; exit 1; }
   rm -f /tmp/m3b-elfutils-test /tmp/m3b-elfutils-test.c
   fix_la
   echo "ELFUTILS DONE"
@@ -438,7 +447,7 @@ step_iproute2() {
   [ -x "$STAGING/sbin/ip" ] || { echo "ip not staged"; exit 1; }
   assert_sysroot_only "$STAGING/sbin/ip"
   [ -x "$STAGING/sbin/tc" ] && assert_sysroot_only "$STAGING/sbin/tc"
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/ip" -V || { echo "ip -V FAILED under sysroot loader"; exit 1; }
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/sbin/ip" -V || { echo "ip -V FAILED under sysroot loader"; exit 1; }
   echo "IPROUTE2 DONE"
   clean_src "iproute2-${IPROUTE2_VER}"
 }
@@ -452,7 +461,7 @@ step_wgtools() {
     || { echo "wireguard-tools install FAILED"; exit 1; }
   [ -x "$STAGING/usr/bin/wg" ] || { echo "wg not staged"; exit 1; }
   assert_sysroot_only "$STAGING/usr/bin/wg"
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/wg" --version || { echo "wg --version FAILED under sysroot loader"; exit 1; }
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/bin/wg" --version || { echo "wg --version FAILED under sysroot loader"; exit 1; }
   echo "WGTOOLS DONE"
   clean_src "wireguard-tools-${WGTOOLS_VER}"
 }
@@ -510,7 +519,7 @@ int main(void) {
 EOF
   "$WRAP" -I"$SYSROOT/usr/include" /tmp/m3b-mbedtls-test.c -o /tmp/m3b-mbedtls-test \
     -L"$SYSROOT/usr/lib64" -lmbedcrypto || { echo "mbedtls functional test COMPILE FAILED"; exit 1; }
-  "$LOADER" --library-path "$LIBPATH" /tmp/m3b-mbedtls-test || { echo "mbedtls functional test FAILED"; exit 1; }
+  "$LOADER" --library-path "$LOADPATH" /tmp/m3b-mbedtls-test || { echo "mbedtls functional test FAILED"; exit 1; }
   rm -f /tmp/m3b-mbedtls-test /tmp/m3b-mbedtls-test.c
   echo "MBEDTLS DONE"
   clean_src "mbedtls-${MBEDTLS_VER}"
@@ -548,7 +557,7 @@ int main(void) {
 EOF
   "$WRAP" -I"$SYSROOT/usr/include" /tmp/m3b-libcapng-test.c -o /tmp/m3b-libcapng-test \
     -L"$SYSROOT/usr/lib64" -lcap-ng || { echo "libcap-ng functional test COMPILE FAILED"; exit 1; }
-  "$LOADER" --library-path "$LIBPATH" /tmp/m3b-libcapng-test || { echo "libcap-ng functional test FAILED"; exit 1; }
+  "$LOADER" --library-path "$LOADPATH" /tmp/m3b-libcapng-test || { echo "libcap-ng functional test FAILED"; exit 1; }
   rm -f /tmp/m3b-libcapng-test /tmp/m3b-libcapng-test.c
   fix_la
   echo "LIBCAPNG DONE"
@@ -572,7 +581,7 @@ step_openvpn() {
   ( cd "src/openvpn-${OPENVPN_VER}" && make DESTDIR="$STAGING" install ) || { echo "openvpn install FAILED"; exit 1; }
   [ -x "$STAGING/usr/sbin/openvpn" ] || { echo "openvpn not staged"; exit 1; }
   assert_sysroot_only "$STAGING/usr/sbin/openvpn"
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/openvpn" --version | head -2 \
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/sbin/openvpn" --version | head -2 \
     || { echo "openvpn --version FAILED under sysroot loader"; exit 1; }
   echo "OPENVPN DONE"
   clean_src "openvpn-${OPENVPN_VER}"
@@ -593,7 +602,7 @@ step_dropbear() {
   assert_sysroot_only "$STAGING/usr/bin/dbclient"
   # Functional test: generate an ed25519 host key under the sysroot loader.
   rm -f /tmp/m3b-dropbear-testkey
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/dropbearkey" \
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/bin/dropbearkey" \
     -t ed25519 -f /tmp/m3b-dropbear-testkey || { echo "dropbearkey FAILED under sysroot loader"; exit 1; }
   [ -s /tmp/m3b-dropbear-testkey ] || { echo "dropbearkey produced no key"; exit 1; }
   # (Do NOT print the key: it is binary and would corrupt the build log.)
@@ -642,9 +651,9 @@ EOF
     cp "$wdir/$b" "$STAGING/usr/sbin/$b"
     assert_sysroot_only "$STAGING/usr/sbin/$b"
   done
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/wpa_supplicant" -v \
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/sbin/wpa_supplicant" -v \
     || { echo "wpa_supplicant -v FAILED under sysroot loader"; exit 1; }
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/wpa_cli" -v \
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/sbin/wpa_cli" -v \
     || { echo "wpa_cli -v FAILED under sysroot loader"; exit 1; }
   echo "WPA DONE"
   clean_src "wpa_supplicant-${WPA_VER}"
@@ -661,11 +670,11 @@ step_verify() {
   done
   [ -x "$STAGING/sbin/tc" ] && assert_sysroot_only "$STAGING/sbin/tc"
   echo "--- versions (under sysroot loader) ---"
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/nft" --version
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/ip" -V
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/wg" --version
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/openvpn" --version | head -1
-  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/wpa_supplicant" -v
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/sbin/nft" --version
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/sbin/ip" -V
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/bin/wg" --version
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/sbin/openvpn" --version | head -1
+  "$LOADER" --library-path "$LOADPATH" "$STAGING/usr/sbin/wpa_supplicant" -v
   [ "$fail" = 0 ] || { echo "VERIFY FAILED"; exit 1; }
   echo "NETWORK VERIFY DONE"
 }
