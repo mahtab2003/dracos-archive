@@ -228,6 +228,12 @@ expect_ok "verify-installed clean after conflict round-trip" \
 # cannot be written, so the install must fail cleanly with no DB
 # record and no panic — the same code path a full disk hits.
 rm -rf "$ROOT" && mkdir -p "$ROOT"
+# NOTE: $STATE lives inside $ROOT, so the wipe above also deleted
+# the cached index — re-populate it before the bigfile installs,
+# or the ulimit failure below would be "no cached index" (a vacuous
+# pass) and the no-limit install would fail for the same reason.
+expect_ok "update (re-populate cache after root wipe)" \
+  "$BIN" update --pubkey "$PUB" --state-dir "$STATE"
 (
   trap '' XFSZ
   ulimit -f 512
