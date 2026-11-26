@@ -15,8 +15,12 @@
 //! and the stub resolver with reply-id checks. Profiles
 //! ([`profile`]), `dracwall` ([`wall`]) and `dractime` ([`time`])
 //! are implemented in this milestone; their live application (DHCP
-//! lease, `nft` apply, clock set) is exercised in M4.
+//! lease, `nft` apply, clock set) is exercised in M4. Wi-Fi
+//! ([`wifi`], M5) renders `wpa_supplicant.conf` and drives the
+//! daemon over its control interface; the radio itself is exercised
+//! in the M5 QEMU scenario.
 
+pub mod crypto;
 pub mod dhcp;
 pub mod dns;
 pub mod netlink;
@@ -24,6 +28,7 @@ pub mod profile;
 pub mod sys;
 pub mod time;
 pub mod wall;
+pub mod wifi;
 
 use std::ffi::c_int;
 use std::io;

@@ -381,6 +381,21 @@ incremental rebuild adds only new objects.
   handling and the wpa_supplicant control interface only; a real-radio
   test is owner-side debt (same class as the Pi real-hardware check,
   plan §12.5).
+  **Crate DONE 2026-11-26:** `crates/dracnet/src/crypto.rs` (SHA-1 +
+  HMAC-SHA1 + PBKDF2-HMAC-SHA1, pure Rust) and `src/wifi.rs`
+  (`WifiNetwork`, `wpa_supplicant.conf` rendering with the PSK
+  derived as hex — the passphrase is never stored or printed,
+  `WpaCtrl` Unix-datagram control-interface client, strict
+  `STATUS`/`SCAN_RESULTS`/`LIST_NETWORKS` parsers, `connect()`
+  add/set/enable flow). CLI `dracnet wifi
+  status|scan|scan-results|list|genconf|connect|disconnect`.
+  Verify `build/phase5/verify-dracnet-m5.sh` **23/23 ALL PASS**
+  (fake daemon `build/phase5/fake-wpa-supplicant.py` logs the exact
+  `SET_NETWORK psk=<hex>` + `ENABLE_NETWORK 0` sequence). dracnet
+  98/98 lib + 2/2 fuzz; workspace 399 passed / 0 failed / 4
+  ignored, 0 warnings. PSK vectors cross-checked with Python
+  hashlib and the M3-built `wpa_passphrase` (both agree). Next:
+  QEMU scenario against the real wpa_supplicant in the guest.
 - **M6 — VPN clients + profiles + captive-portal detection + offline
   mode:** `dracnet vpn up/down`, profile switching, captive-portal HTTP
   probe, offline mode (all interfaces down, firewall stays up).

@@ -1,4 +1,4 @@
-//! dracnet — dracOS network tool (Phase 5, M2/M4).
+//! dracnet — dracOS network tool (Phase 5, M2/M4/M5).
 //!
 //! Usage:
 //!   dracnet link
@@ -14,6 +14,8 @@
 //!   dracnet profile list|show <name>|apply <name>
 //!   dracnet wall show|apply [--tcp 22,80] [--udp 53] [--no-log]
 //!   dracnet time query <server>|set <server>
+//!   dracnet wifi status <if>|scan <if>|scan-results <if>|list <if>
+//!   dracnet wifi genconf <profile>|connect <if> <profile>|disconnect <if>
 //!
 //! Read operations need no privileges; `set`/`add`/`del`/`apply`
 //! need `CAP_NET_ADMIN` (root in the guest); `time set` needs
@@ -21,12 +23,15 @@
 //! `$DRACNET_PROFILE_DIR`. A profile apply (or `dracnet dhcp`)
 //! writes the DNS servers it learned to `/etc/resolv.conf` — or to
 //! `$DRACNET_RESOLV_CONF` when set, so host tests never touch the
-//! host's resolver config.
+//! host's resolver config. Wi-Fi talks to wpa_supplicant over its
+//! control socket in `/var/run/wpa_supplicant`, or
+//! `$DRACNET_WPA_CTRL_DIR` when set.
 
 use dracnet::dns;
 use dracnet::profile::{self, PROFILE_DIR};
 use dracnet::time;
 use dracnet::wall::{self, WallConfig};
+use dracnet::wifi;
 use dracnet::{parse_cidr, Addr, Link, Netlink, Route};
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -48,6 +53,8 @@ fn usage() -> ! {
     eprintln!("  dracnet profile list|show <name>|apply <name>");
     eprintln!("  dracnet wall show|apply [--tcp 22,80] [--udp 53] [--no-log]");
     eprintln!("  dracnet time query <server>|set <server>");
+    eprintln!("  dracnet wifi status <if>|scan <if>|scan-results <if>|list <if>");
+    eprintln!("  dracnet wifi genconf <profile>|connect <if> <profile>|disconnect <if>");
     std::process::exit(2);
 }
 
@@ -404,6 +411,98 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let target = time::now_unix() + s.offset_secs;
                     time::set_system_time(target)?;
                     println!("clock set: offset was {:+.6} s", s.offset_secs);
+                }
+                _ => usage(),
+            }
+            return Ok(());
+        }
+        "wifi" => {
+            match args.get(1).map(|s| s.as_str()) {
+                Some("status") => {
+                    let iface = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let ctrl = wifi::WpaCtrl::open(&wifi::WpaCtrl::ctrl_dir(), iface)?;
+                    if !ctrl.ping()? {
+                        return Err("wpa_supplicant did not answer PING".into());
+                    }
+                    let st = ctrl.status()?;
+                    for (k, v) in &st.fields {
+                        println!("{k}={v}");
+                    }
+                }
+                Some("scan") => {
+                    let iface = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let ctrl = wifi::WpaCtrl::open(&wifi::WpaCtrl::ctrl_dir(), iface)?;
+                    ctrl.scan()?;
+                    println!("scan requested on {iface}");
+                }
+                Some("scan-results") => {
+                    let iface = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let ctrl = wifi::WpaCtrl::open(&wifi::WpaCtrl::ctrl_dir(), iface)?;
+                    for ap in ctrl.scan_results()? {
+                        println!(
+                            "{:<20} {:>5} {:>5} {:<10} {}",
+                            ap.bssid_string(),
+                            ap.freq_mhz,
+                            ap.signal_dbm,
+                            ap.security().label(),
+                            ap.ssid
+                        );
+                    }
+                }
+                Some("list") => {
+                    let iface = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let ctrl = wifi::WpaCtrl::open(&wifi::WpaCtrl::ctrl_dir(), iface)?;
+                    for net in ctrl.list_networks()? {
+                        println!(
+                            "{:>3} {:<32} {:<18} {}",
+                            net.id, net.ssid, net.bssid, net.flags
+                        );
+                    }
+                }
+                Some("genconf") => {
+                    let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let prof = profile::load_profile(&profile_dir().join(format!("{name}.conf")))?;
+                    let net = match wifi::from_profile(&prof) {
+                        Some(Ok(net)) => net,
+                        Some(Err(e)) => return Err(e.into()),
+                        None => {
+                            return Err(format!(
+                                "profile '{name}' names no Wi-Fi network (no wifi-ssid)"
+                            )
+                            .into())
+                        }
+                    };
+                    print!(
+                        "{}",
+                        wifi::render_wpa_supplicant_conf(
+                            std::slice::from_ref(&net),
+                            wifi::WPA_CTRL_DIR
+                        )?
+                    );
+                }
+                Some("connect") => {
+                    let iface = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let name = args.get(3).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let prof = profile::load_profile(&profile_dir().join(format!("{name}.conf")))?;
+                    let net = match wifi::from_profile(&prof) {
+                        Some(Ok(net)) => net,
+                        Some(Err(e)) => return Err(e.into()),
+                        None => {
+                            return Err(format!(
+                                "profile '{name}' names no Wi-Fi network (no wifi-ssid)"
+                            )
+                            .into())
+                        }
+                    };
+                    let ctrl = wifi::WpaCtrl::open(&wifi::WpaCtrl::ctrl_dir(), iface)?;
+                    let id = wifi::connect(&ctrl, &net)?;
+                    println!("wifi: network {id} '{}' enabled on {iface}", net.ssid);
+                }
+                Some("disconnect") => {
+                    let iface = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let ctrl = wifi::WpaCtrl::open(&wifi::WpaCtrl::ctrl_dir(), iface)?;
+                    ctrl.disconnect()?;
+                    println!("wifi: disconnected on {iface}");
                 }
                 _ => usage(),
             }
