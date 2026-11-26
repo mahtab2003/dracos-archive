@@ -109,9 +109,13 @@ EOF
   # present in /lib64, copied from the sysroot — same fixed-point loop
   # as Phase 4 M6 (transitive deps are only found by rescanning the
   # libraries themselves until a pass adds nothing).
-  copy_lib() { # $1 = soname; searches sysroot dirs
+  copy_lib() { # $1 = soname; searches sysroot dirs, then staging
     local soname="$1" src=""
-    for d in "$SYSROOT/lib64" "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib"; do
+    # Staging last: libnftables.so.1 is installed into the staging
+    # tree, not the sysroot (M3B3 — nft links against the staging
+    # lib); everything else comes from the sysroot.
+    for d in "$SYSROOT/lib64" "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib" \
+             "$STAGE/usr/lib64" "$STAGE/usr/lib" "$STAGE/lib64"; do
       [ -e "$d/$soname" ] && { src="$d/$soname"; break; }
     done
     [ -n "$src" ] || { echo "MISSING runtime lib: $soname"; exit 1; }
