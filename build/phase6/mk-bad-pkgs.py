@@ -39,6 +39,7 @@ import os
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 ARCH = "x86_64"
 VERSION = "1.0.0"
@@ -125,10 +126,21 @@ def zstd_compress(data, level=3):
 
 
 def openssl_sign(key_path, data):
-    r = subprocess.run(
-        ["openssl", "pkeyutl", "-sign", "-inkey", key_path,
-         "-rawin", "-in", "/dev/stdin"],
-        input=data, capture_output=True)
+    # NOTE: `openssl pkeyutl -rawin -in /dev/stdin` fails on OpenSSL 3.0.2:
+    # pkeyutl sizes the input via fstat, a pipe reports st_size 0, and it
+    # aborts with "Could not allocate 0 bytes for oneshot sign/verify
+    # buffer" (verified on the VPS: pipe fails, regular file signs 64
+    # bytes). Sign via a real temp file instead.
+    with tempfile.NamedTemporaryFile(delete=False) as tf:
+        tf.write(data)
+        tmp = tf.name
+    try:
+        r = subprocess.run(
+            ["openssl", "pkeyutl", "-sign", "-inkey", key_path,
+             "-rawin", "-in", tmp],
+            capture_output=True)
+    finally:
+        os.unlink(tmp)
     if r.returncode != 0 or len(r.stdout) != 64:
         raise RuntimeError(
             f"openssl sign failed (rc={r.returncode}): "
