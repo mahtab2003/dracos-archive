@@ -93,6 +93,44 @@ incremental rebuild adds only new objects.
   candidate, OpenSSH the parity candidate), OpenVPN (OpenSSL or mbedTLS
   backend — decide in M3). `dractime` covers SNTP, so no chrony unless
   M2 shows a gap.
+  **Decisions (M3a, 2026-11-26):** SSH = **dropbear** — full SSH
+  server + client, bundles its own crypto, no OpenSSL build; the VPS
+  disk budget (3.6 GB free) cannot afford OpenSSL, and dropbear is a
+  legitimate upstream configuration, not a stub. OpenVPN = **2.7.8 +
+  mbedTLS 3.6.8** (2.7 is the current stable line; 2.6 is winding
+  down). wpa_supplicant = **internal TLS** (`CONFIG_TLS=internal`;
+  covers WPA2-Personal + EAP-TLS/PEAP/TTLS). **No OpenSSL anywhere
+  in M3** — nothing else needs it. These are recorded decisions, not
+  debt; revisit only if a build shows a real gap.
+  **M3a fetch DONE 2026-11-26 00:10 UTC** — `build/phase5/fetch-network-tools.sh`
+  (log `m3a-fetch.log`, FETCH-EXIT=0): all 10 tarballs verified.
+  Three fetch faults diagnosed + fixed this run: (1) MacPorts mirror
+  404s for libmnl/libnftnl → second mirrors are the Debian orig
+  tarballs; (2) Gentoo distfiles 404s for wpa_supplicant-2.12 and
+  Debian/Ubuntu pools have no 2.12 yet → single-source (w1.fi) +
+  tag check; (3) libnl tag is `libnl3_12_0`, not `libnl_3.12.0`
+  (found via the GitHub releases API; the release also ships a
+  `.sha256sum` asset, verified). Gentoo gitweb returns 503, so no
+  Manifest cross-checks are used. Pins (also recorded in the script,
+  re-verified on every re-run):
+
+  | Package | Version | SHA256 (first 12) | Verification |
+  |---|---|---|---|
+  | iproute2 | 6.18.0 | 6ba520e1975e… | kernel.org ×2 mirrors |
+  | libmnl | 1.0.5 | 274b9b919ef3… | netfilter.org + Debian orig |
+  | libnftnl | 1.3.2 | c97abc3409f8… | netfilter.org + Debian orig |
+  | nftables | 1.1.7 | a6fbf060d8d4… | netfilter.org + Ubuntu orig |
+  | libnl | 3.12.0 | fc51ca7196f1… | GitHub + tag libnl3_12_0 (17bb7d19…) + .sha256sum asset |
+  | wpa_supplicant | 2.12 | 08e23937e16d… | w1.fi + tag hostap_2_12 (02fe3bc6…) |
+  | wireguard-tools | 1.0.20260223 | af459827b80b… | zx2c4 + FreeBSD distinfo pin + size 100472 |
+  | dropbear | 2026.94 | e098034a8436… | matt.ucc.asn.au + dropbear.nl + SHA256SUM.asc |
+  | mbedtls | 3.6.8 | bc54b818e87f… | GitHub + MacPorts + tag (80f40171…) |
+  | openvpn | 2.7.8 | c070d1d2440b… | swupdate.openvpn.org + Debian orig |
+  Total 17.9 MB in `build/phase5/sources/`. Disk still 3.6 GB free
+  (93%). Next: M3b build chain in screen (libmnl → libnftnl →
+  nftables → libnl → iproute2 → wireguard-tools → mbedtls →
+  openvpn → dropbear → wpa_supplicant), cleaning intermediates
+  after each package.
 - **M4 — QEMU integration:** QEMU user-net DHCP (built-in 10.0.2.0/24
   server), DNS via the host resolver, `dracwall` default-deny (inbound
   blocked, outbound + established allowed, loopback allowed), SSH login
