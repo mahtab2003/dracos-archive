@@ -127,7 +127,9 @@ incremental rebuild adds only new objects.
   | mbedtls | 3.6.8 | bc54b818e87f… | GitHub + MacPorts + tag (80f40171…) |
   | openvpn | 2.7.8 | c070d1d2440b… | swupdate.openvpn.org + Debian orig |
   | libedit | 20260512-3.1 | 432d5e7ea8b0… | Debian orig + Ubuntu orig (byte-identical) + Debian .dsc published SHA256; upstream thrysoee.dk is bot-blocked for curl |
-  Total 17.9 MB in `build/phase5/sources/`. Disk still 3.6 GB free
+  | elfutils | 0.196 | fd5cc6b77ad6… | sourceware + Debian orig (byte-identical) + Debian .dsc 0.196-1 published SHA256; libelf only, for iproute2 BPF (added M3B2) |
+  | libcap-ng | 0.8.5 | e4be07fdd234… | Debian orig + GitHub tag v0.8.5 archive + Debian .dsc 0.8.5-4 (all agree); for openvpn configure (added M3B2). RedHat release tarball is a DIFFERENT file — not used |
+  Total 17.9 MB in `build/phase5/sources/` at M3a (now 13 tarballs, ~30 MB with elfutils + libcap-ng). Disk still 3.6 GB free
   (93%). Next: M3b build chain in screen (libmnl → libnftnl →
   libedit → nftables → libnl → iproute2 → wireguard-tools → mbedtls →
   openvpn → dropbear → wpa_supplicant), cleaning intermediates
@@ -167,6 +169,60 @@ incremental rebuild adds only new objects.
   `dracos-network-m3b2` (fetch-network-tools.sh first for the libedit
   download, then `fetch libedit nftables iproute2 mbedtls openvpn wpa
   verify`).
+  **M3B2 (run 2) EXIT=1 2026-11-26 ~01:05 UTC — FIVE faults, all
+  diagnosed from the logs + source this run (commit 2ffe74d):**
+  (1) nftables make fails in libtool: `/usr/lib64/libmnl.la is not a
+  valid libtool archive` — every sysroot install records
+  libdir='/usr/lib64' (the --prefix path, not the DESTDIR sysroot
+  path) in its .la, and libnftnl.la bakes '/usr/lib64/libmnl.la'
+  into dependency_libs. Fix: `fix_la()` rewrites the recorded paths
+  to the sysroot path after every install (idempotent) and at the
+  start of step_nftables (repairs already-installed libs).
+  (2) iproute2 make fails `bpf_legacy.c: fatal error: libelf.h` although
+  configure reported "ELF support: yes" — configure checks libelf via
+  pkg-config, and pkg-config ALSO searches its built-in default path,
+  so it found the HOST libelf.pc (PKG_CONFIG_SYSROOT_DIR only
+  prefixes output paths; it does not hide host .pc files). Fix:
+  the script now exports PKG_CONFIG_LIBDIR (replaces the default
+  path) instead of PKG_CONFIG_PATH, AND elfutils 0.196 is built into
+  the sysroot first (lib/ + libelf/ only — the full build pulls
+  libdw + eu-* tools and 0.196's eu-stackprof wants C++20).
+  (3) mbedtls functional test fails to COMPILE: `mbedtls_version_get_string()`
+  takes a `char *` buffer in 3.x (2.x returned a string). Fix: the
+  test program (library itself built fine).
+  (4) openvpn configure hard-fails "libcap-ng package not found".
+  Fix: libcap-ng 0.8.5 built into the sysroot first (step_libcapng).
+  (5) wpa_supplicant link fails with ONLY `crypto_ecdh_*` undefined
+  (15 refs, all OWE — rsn_supp/wpa.c + ap/ieee802_11.c +
+  ap/sta_info.c; the run-1 sae.o/dpp.o refs in the log are the
+  appended run-1 section, not run 2). Fix: CONFIG_OWE joins
+  SAE/EAP-PWD/DPP as disabled. Scope consequence, recorded as
+  Phase 5 debt: **no WPA3-SAE and no OWE** in this build — both need
+  a real crypto backend (OpenSSL/wolfSSL); WPA2-Personal +
+  EAP-TLS/PEAP/TTLS work.
+  New pins (also in the scripts): elfutils 0.196 fd5cc6b77ad6…
+  (sourceware + Debian orig agree byte-identical, Debian .dsc
+  0.196-1 cross-check); libcap-ng 0.8.5 e4be07fdd234…
+  (Debian orig + GitHub tag v0.8.5 archive + Debian .dsc 0.8.5-4
+  all agree). NOTE: the RedHat release tarball (460 KB, ships
+  generated configure) and the GitHub tag tarball / Debian orig
+  (59 KB, source only) are DIFFERENT files — the tag tarball is
+  used (triple-verified) and needs `autoreconf` (host
+  autoconf/automake/libtool installed on the VPS 2026-11-26) plus
+  an empty `NEWS` (automake requires it; the tag export has none).
+  0.9.6 exists in Ubuntu 2026-09 but its upstream release tarball
+  is unverified — 0.8.5 is what Debian 13 ships and satisfies
+  openvpn >= 0.6.6.
+  **RESUME2 (M3B3) started 2026-11-26 01:29:23 UTC** in screen
+  `dracos-network-m3b3` (`fetch libcapng elfutils nftables iproute2
+  mbedtls openvpn wpa verify`). First start 01:27 aborted: the VPS
+  `sources/` still held the RedHat libcap-ng tarball from the
+  investigation (hash 3ba5294d ≠ pin e4be07fd) — fetch + libcapng
+  failed on the pin; replaced with the verified tag tarball and
+  restarted. libcapng then failed at autoreconf (missing NEWS —
+  fixed commit fc80ffd, for the next resume). fetch DONE (13/13
+  pins); elfutils in flight at 01:31 UTC. libcapng + openvpn +
+  verify remain for the next resume (M3B4) after this run finishes.
 - **M4 — QEMU integration:** QEMU user-net DHCP (built-in 10.0.2.0/24
   server), DNS via the host resolver, `dracwall` default-deny (inbound
   blocked, outbound + established allowed, loopback allowed), SSH login
