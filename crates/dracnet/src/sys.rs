@@ -109,9 +109,27 @@ pub struct SockaddrNl {
     pub nl_groups: u32,
 }
 
+/// `SOL_SOCKET` — setsockopt level for socket options.
+pub const SOL_SOCKET: c_int = 1;
+/// `SO_BINDTODEVICE` — bind a socket to one interface (by name).
+/// A DHCP client needs this: with no address and no route on the
+/// interface yet, the kernel has no broadcast route for
+/// 255.255.255.255 and the DISCOVER send fails ENETUNREACH.
+/// Binding the socket to the interface lets the send go out that
+/// device without a route lookup. Needs `CAP_NET_RAW` (root in the
+/// guest); an unprivileged caller gets `EPERM`.
+pub const SO_BINDTODEVICE: c_int = 25;
+
 extern "C" {
     fn socket(domain: c_int, ty: c_int, protocol: c_int) -> c_int;
     fn bind(sockfd: c_int, addr: *const SockaddrNl, addrlen: socklen_t) -> c_int;
+    fn setsockopt(
+        sockfd: c_int,
+        level: c_int,
+        optname: c_int,
+        optval: *const c_void,
+        optlen: socklen_t,
+    ) -> c_int;
     fn send(sockfd: c_int, buf: *const c_void, len: usize, flags: c_int) -> isize;
     fn recv(sockfd: c_int, buf: *mut c_void, len: usize, flags: c_int) -> isize;
     fn close(fd: c_int) -> c_int;
@@ -138,6 +156,28 @@ pub fn set_time(secs: i64) -> io::Result<()> {
         tv_usec: 0,
     };
     let r = unsafe { settimeofday(&tv, std::ptr::null()) };
+    if r < 0 {
+        return Err(last_error());
+    }
+    Ok(())
+}
+
+/// Bind a socket to one interface by name (`SO_BINDTODEVICE`).
+/// The name is passed NUL-terminated, as the kernel expects.
+/// Needs `CAP_NET_RAW` — an unprivileged caller gets `EPERM`.
+pub fn bind_to_device(fd: c_int, iface: &str) -> io::Result<()> {
+    let name = std::ffi::CString::new(iface).map_err(|_| {
+        io::Error::new(io::ErrorKind::InvalidInput, "interface name has a NUL byte")
+    })?;
+    let r = unsafe {
+        setsockopt(
+            fd,
+            SOL_SOCKET,
+            SO_BINDTODEVICE,
+            name.as_ptr() as *const c_void,
+            (name.as_bytes().len() + 1) as socklen_t,
+        )
+    };
     if r < 0 {
         return Err(last_error());
     }

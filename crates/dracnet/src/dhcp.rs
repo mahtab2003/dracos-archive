@@ -309,15 +309,26 @@ pub fn parse_lease(buf: &[u8], xid: u32, want_type: u8) -> io::Result<DhcpLease>
 }
 
 /// How the DHCP exchange runs. Production defaults: bind 0.0.0.0:68,
-/// broadcast DISCOVER/REQUEST to 255.255.255.255:67, 3 attempts per
-/// stage, 5 s per receive. Tests override `server`/`bind` to point at
+/// bind the socket to the interface (see below), broadcast
+/// DISCOVER/REQUEST to 255.255.255.255:67, 3 attempts per stage,
+/// 5 s per receive. Tests override `server`/`bind` to point at
 /// a loopback fake server and shorten the timeout.
+///
+/// `bind_device` is load-bearing, not cosmetic: with no address and
+/// no route on the interface yet, the kernel has no broadcast route
+/// for 255.255.255.255 and the DISCOVER send fails ENETUNREACH
+/// (found 2026-11-26 in the first M4 QEMU run). Binding the socket
+/// to the interface with `SO_BINDTODEVICE` lets the broadcast go out
+/// that device without a route lookup — what every DHCP client does.
+/// Tests leave it unset (loopback needs no device binding).
 #[derive(Debug, Clone)]
 pub struct DhcpConfig {
     /// Where DISCOVER/REQUEST go (production: 255.255.255.255:67).
     pub server: SocketAddrV4,
     /// Local bind (production: 0.0.0.0:68 — the DHCP client port).
     pub bind: SocketAddrV4,
+    /// Interface to bind the socket to (`SO_BINDTODEVICE`), if any.
+    pub bind_device: Option<String>,
     /// Set SO_BROADCAST on the socket (needed for the production
     /// broadcast destination; off for loopback test servers).
     pub broadcast: bool,
@@ -332,6 +343,7 @@ impl Default for DhcpConfig {
         DhcpConfig {
             server: SocketAddrV4::new(Ipv4Addr::BROADCAST, DHCP_SERVER_PORT),
             bind: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, DHCP_CLIENT_PORT),
+            bind_device: None,
             broadcast: true,
             attempts: 3,
             timeout: Duration::from_secs(5),
@@ -408,6 +420,10 @@ fn exchange_stage(
 pub fn exchange(chaddr: &[u8; 6], cfg: &DhcpConfig) -> io::Result<DhcpLease> {
     let sock = UdpSocket::bind(SocketAddr::V4(cfg.bind))?;
     sock.set_broadcast(cfg.broadcast)?;
+    if let Some(dev) = &cfg.bind_device {
+        use std::os::fd::AsRawFd;
+        crate::sys::bind_to_device(sock.as_raw_fd(), dev)?;
+    }
     sock.set_read_timeout(Some(cfg.timeout))?;
     sock.set_write_timeout(Some(cfg.timeout))?;
     let xid = random_xid();
@@ -441,7 +457,11 @@ pub fn obtain(nl: &mut crate::Netlink, iface: &str) -> io::Result<DhcpLease> {
     }
     let mut chaddr = [0u8; 6];
     chaddr.copy_from_slice(&link.hwaddr);
-    exchange(&chaddr, &DhcpConfig::default())
+    let mut cfg = DhcpConfig::default();
+    // Bind the socket to the interface: without it the broadcast
+    // DISCOVER fails ENETUNREACH (no route yet — see DhcpConfig).
+    cfg.bind_device = Some(iface.to_string());
+    exchange(&chaddr, &cfg)
 }
 
 #[cfg(test)]
@@ -655,6 +675,7 @@ mod tests {
         DhcpConfig {
             server,
             bind: SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 0),
+            bind_device: None,
             broadcast: false,
             attempts: 3,
             timeout: Duration::from_secs(2),
@@ -690,10 +711,45 @@ mod tests {
         let cfg = DhcpConfig {
             server: SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 1),
             bind: SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 0),
+            bind_device: None,
             broadcast: false,
             attempts: 2,
             timeout: Duration::from_millis(100),
         };
         assert!(exchange(&MAC, &cfg).is_err());
+    }
+
+    /// `SO_BINDTODEVICE` needs `CAP_NET_RAW`: as root it succeeds,
+    /// as an unprivileged user it fails with EPERM — either way the
+    /// FFI call itself must behave, not crash or hang.
+    #[test]
+    fn bind_to_device_root_or_eperm() {
+        use std::os::fd::AsRawFd;
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let r = crate::sys::bind_to_device(sock.as_raw_fd(), "lo");
+        if crate::sys::is_root() {
+            assert!(r.is_ok());
+        } else {
+            let e = r.unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(1)); // EPERM
+        }
+    }
+
+    /// The full exchange with the socket bound to `lo` — the
+    /// production path (`obtain` binds the real interface). Needs
+    /// root (`CAP_NET_RAW`); unprivileged runs skip it (the QEMU
+    /// integration covers the bound path as root in the guest).
+    #[test]
+    fn exchange_bound_to_device() {
+        use std::net::UdpSocket;
+        if !crate::sys::is_root() {
+            return;
+        }
+        let (server, handle) = run_fake_server(false);
+        let mut cfg = loopback_cfg(server);
+        cfg.bind_device = Some("lo".to_string());
+        let lease = exchange(&MAC, &cfg).unwrap();
+        handle.join().unwrap();
+        assert_eq!(lease.address, Ipv4Addr::new(10, 0, 2, 15));
     }
 }

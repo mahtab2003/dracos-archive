@@ -31,6 +31,16 @@ cargo build --release -p dracnet 2>&1 | tail -3
 check "${PIPESTATUS[0]}" "cargo build -p dracnet"
 cargo test --release -p dracnet 2>&1 | tail -8
 check "${PIPESTATUS[0]}" "cargo test -p dracnet"
+# The SO_BINDTODEVICE exchange test skips itself when unprivileged —
+# run it under sudo so the bound path is actually exercised. A
+# separate CARGO_TARGET_DIR keeps root-owned files out of the
+# ubuntu-owned target/ tree.
+sudo -n env "PATH=$HOME/.cargo/bin:$PATH" \
+  CARGO_TARGET_DIR=/tmp/dracnet-sudo-target \
+  cargo test --release -p dracnet --lib exchange_bound_to_device \
+  2>&1 | tail -3
+check "${PIPESTATUS[0]}" "cargo test exchange_bound_to_device (sudo)"
+rm -rf /tmp/dracnet-sudo-target
 cargo fmt --check -p dracnet >/dev/null 2>&1
 check "$?" "cargo fmt --check -p dracnet"
 BIN=target/release/dracnet
