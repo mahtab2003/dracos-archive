@@ -89,7 +89,8 @@ chmod +x "$SHELL_MARKER"
 
 # Seed the account database with python crypt ($6$ hashes, known
 # passwords): root "rootpass99", drac "correct horse battery staple"
-# (the invoking uid), alice "alice password phrase", locked "!".
+# (the invoking uid), alice "alice password phrase", locked "!",
+# bob "!" (locked; only resolved by name for the dracpol allow check).
 # drac's home is the absolute scratch path (drackey uses it verbatim).
 python3 - "$ROOT" "$MYUID" "$SHELL_MARKER" <<'PYEOF'
 import crypt, sys
@@ -101,14 +102,16 @@ passwd = (
     f"drac:x:{uid}:{uid}:Drac:{root}/home/drac:{shell}\n"
     f"alice:x:60004:60004:Alice:/home/alice:{shell}\n"
     f"locked:x:60001:60001:Locked:/home/locked:{shell}\n"
+    f"bob:x:60002:60002:Bob:/home/bob:{shell}\n"
 )
 shadow = (
     f"root:{h('rootpass99')}:20000:0:99999:7:::\n"
     f"drac:{h('correct horse battery staple')}:20000:0:99999:7:::\n"
     f"alice:{h('alice password phrase')}:20000:0:99999:7:::\n"
     f"locked:!:20000:0:99999:7:::\n"
+    f"bob:!:20000:0:99999:7:::\n"
 )
-group = "root:x:0:\nwheel:x:60000:drac\nops:x:60001:alice\ndrac:x:" + uid + ":\n"
+group = "root:x:0:\nwheel:x:60000:drac\nops:x:60001:alice\ndrac:x:" + uid + ":\nbob:x:60002:\n"
 open(root + "/etc/passwd", "w").write(passwd)
 open(root + "/etc/shadow", "w").write(shadow)
 open(root + "/etc/group", "w").write(group)

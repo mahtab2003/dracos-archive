@@ -14,8 +14,8 @@
 //! ```
 //!
 //! Secrets are never passed on argv or in the environment: the vault
-//! password comes from /dev/tty (echo off) or, when there is no tty,
-//! from one stdin line; `set` reads its value the same way. When a
+//! password comes from /dev/tty (echo off) when stdin is a terminal,
+//! else from one stdin line; `set` reads its value the same way. When a
 //! session key file exists and decrypts the vault, commands use it
 //! and never prompt — that is what `unlock --login` at login time is
 //! for. Exit codes: 0 ok, 1 operational error, 2 usage error
@@ -69,11 +69,18 @@ fn audit_key(user: &User, event: &str) {
     }
 }
 
-/// Read a secret: /dev/tty with echo off when there is one, else one
-/// line from stdin. Used for passwords and for `set` values.
+/// Read a secret: /dev/tty with echo off when stdin is a terminal,
+/// else one line from stdin. The stdin check matters: when stdin is
+/// piped but a controlling terminal exists (e.g. under screen), the
+/// tty read would block forever waiting for typed input and ignore
+/// the piped password — that wedged the M5 e2e `drackey init` for 8+
+/// minutes. Used for passwords and for `set` values.
 fn read_secret(prompt: &str) -> Option<String> {
-    if let Some(s) = asys::read_password_tty(prompt) {
-        return Some(s);
+    use std::io::IsTerminal;
+    if std::io::stdin().is_terminal() {
+        if let Some(s) = asys::read_password_tty(prompt) {
+            return Some(s);
+        }
     }
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line).ok()?;
