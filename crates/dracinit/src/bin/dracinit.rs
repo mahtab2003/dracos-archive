@@ -1,6 +1,7 @@
 //! dracinit — dracOS PID 1 (Phase 2).
 //!
-//! Boot: mount /proc + /sys, read the kernel cmdline, load unit files from
+//! Boot: mount /proc + /sys + /dev/pts (devpts — Phase 5 M4, for pty
+//! allocation), read the kernel cmdline, load unit files from
 //! `/etc/dracinit/services/`, start the target's services in dependency
 //! order, then supervise them until a shutdown signal arrives.
 //!
@@ -630,6 +631,14 @@ fn main() -> ExitCode {
 
     mount_or_warn(&early, "proc", "/proc", "proc");
     mount_or_warn(&early, "sysfs", "/sys", "sysfs");
+    // /dev/pts: devpts for pty allocation (dropbear SSH sessions need
+    // it — Phase 5 M4). /dev is devtmpfs, so the directory must be
+    // created at runtime: it cannot ship in the initramfs, because the
+    // devtmpfs mount hides anything underneath it.
+    match std::fs::create_dir_all("/dev/pts") {
+        Ok(()) => mount_or_warn(&early, "devpts", "/dev/pts", "devpts"),
+        Err(e) => early.error("dracinit", &format!("cannot create /dev/pts: {e}")),
+    }
 
     let opts = read_cmdline();
     let log = match Logger::open(Path::new(LOG_FILE), true, opts.log_level) {

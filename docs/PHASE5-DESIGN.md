@@ -266,10 +266,11 @@ incremental rebuild adds only new objects.
   `/etc/resolv.conf` (or `$DRACNET_RESOLV_CONF` when set). VPS:
   dracnet 77/77 lib + 2/2 integration, 0 warnings, fmt clean
   (`build/phase5/verify-dracnet-m4a.sh` ALL PASS). **M4 prerequisite
-  found this run: the kernel has NO `CONFIG_DEVPTS_FS`** (only
-  `UNIX98_PTYS=y`) and nothing mounts `/dev/pts` — dropbear cannot
-  allocate ptys, so SSH login needs `CONFIG_DEVPTS_FS=y` + a devpts
-  mount (in dracdev) before the M4b QEMU driver can test it.
+  found this run: nothing mounts `/dev/pts` in the guest, so
+  dropbear cannot allocate ptys until dracinit mounts devpts at
+  boot.** (Correction: no kernel change is needed — 6.18 has no
+  `CONFIG_DEVPTS_FS` symbol; `fs/devpts/Makefile` builds devpts
+  whenever `CONFIG_UNIX98_PTYS=y`, which is already set.)
 - **M5 — Wi-Fi:** wpa_supplicant + `dracnet` wifi profiles. QEMU has
   no Wi-Fi radio, so this milestone verifies config parsing, profile
   handling and the wpa_supplicant control interface only; a real-radio
