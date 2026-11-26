@@ -107,9 +107,11 @@ fn valid_provides(name: &str) -> bool {
     valid_name(name)
 }
 
-fn valid_group(name: &str) -> bool {
-    // Groups are `drac-<word>` edition sets (plan §1).
-    name.starts_with("drac-")
+pub fn valid_group(name: &str) -> bool {
+    // Groups are `drac-<word>` edition sets (plan §1): at least
+    // one word character after the prefix.
+    name.len() > 5
+        && name.starts_with("drac-")
         && name.len() <= 32
         && name
             .bytes()

@@ -22,6 +22,7 @@
 
 use crate::crypto::sha256_hex;
 use crate::ed25519;
+use crate::groups::{self, Group};
 use crate::manifest::Arch;
 use crate::package;
 use crate::repo::{self, IndexPackage, RepoIndex};
@@ -668,6 +669,36 @@ pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Does a fetch error mean "no such file"? The three transports
+/// report absence differently — file:// as an OS error, http:// as
+/// a 404 status, curl as a 404 in its stderr — so the markers are
+/// matched here, in one place, and nowhere else. Used only for
+/// optional repo files (`groups.toml`): a repo without groups is
+/// legitimate, a repo with a tampered groups file is not.
+fn is_not_found_error(e: &str) -> bool {
+    e.contains("No such file or directory")
+        || e.contains("HTTP 404")
+        || e.contains("returned error: 404")
+}
+
+/// Fetch a URL that may legitimately be absent: `Ok(None)` when
+/// the server / filesystem says the file does not exist, `Ok(Some)`
+/// on success, `Err` on any other failure (a transport error is
+/// not absence, and must not silently drop a file the repo does
+/// publish).
+pub fn fetch_optional(url: &str) -> Result<Option<Vec<u8>>, String> {
+    match fetch(url) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) => {
+            if is_not_found_error(&e) {
+                Ok(None)
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
 /// Join a repo-relative path (always `pool/…` or `index.json`)
 /// onto a base URL without producing a double slash.
 fn join_url(base: &str, rel: &str) -> String {
@@ -799,6 +830,21 @@ impl RepoClient {
         format!("{}.sig", self.index_url())
     }
 
+    /// `<repo>/<channel>/<arch>/groups.toml`.
+    pub fn groups_url(&self) -> String {
+        format!(
+            "{}/{}/{}/groups.toml",
+            self.config.repo_base,
+            self.config.channel,
+            self.config.arch.as_str()
+        )
+    }
+
+    /// `<repo>/<channel>/<arch>/groups.toml.sig`.
+    pub fn groups_sig_url(&self) -> String {
+        format!("{}.sig", self.groups_url())
+    }
+
     /// Directory holding this channel/arch's cached index.
     pub fn cache_dir(&self) -> PathBuf {
         self.config.state_dir.join("indexes").join(format!(
@@ -819,6 +865,14 @@ impl RepoClient {
 
     pub fn cached_sig_path(&self) -> PathBuf {
         self.cache_dir().join("index.json.sig")
+    }
+
+    pub fn cached_groups_path(&self) -> PathBuf {
+        self.cache_dir().join("groups.toml")
+    }
+
+    pub fn cached_groups_sig_path(&self) -> PathBuf {
+        self.cache_dir().join("groups.toml.sig")
     }
 
     /// Fetch the index + signature, verify the signature over the
@@ -872,7 +926,99 @@ impl RepoClient {
         fs::create_dir_all(&dir).map_err(|e| format!("cannot create cache dir {dir:?}: {e}"))?;
         write_atomic(&self.cached_index_path(), &index_bytes)?;
         write_atomic(&self.cached_sig_path(), &sig_bytes)?;
+        self.update_groups(&index)?;
         Ok(index)
+    }
+
+    /// Fetch the repo's `groups.toml` (if it publishes one) and
+    /// cache it next to the index, signature-verified like the
+    /// index and with every member checked against the index just
+    /// fetched. A repo without a groups file is legitimate — any
+    /// stale cached groups are removed, so a group cannot survive
+    /// its repo dropping it. A present-but-unverifiable groups
+    /// file fails the update closed, and the previous groups cache
+    /// is left untouched (same posture as the index: a failed
+    /// update never poisons the cache).
+    fn update_groups(&self, index: &RepoIndex) -> Result<(), String> {
+        match fetch_optional(&self.groups_url())
+            .map_err(|e| format!("fetching groups {}: {e}", self.groups_url()))?
+        {
+            Some(groups_bytes) => {
+                if groups_bytes.len() as u64 > groups::MAX_GROUPS_BYTES {
+                    return Err(format!(
+                        "groups file is {} bytes, over the {}-byte cap",
+                        groups_bytes.len(),
+                        groups::MAX_GROUPS_BYTES
+                    ));
+                }
+                let sig_bytes = fetch(&self.groups_sig_url())
+                    .map_err(|e| format!("fetching groups signature: {e}"))?;
+                if sig_bytes.len() != 64 {
+                    return Err(format!(
+                        "groups signature is {} bytes, expected 64",
+                        sig_bytes.len()
+                    ));
+                }
+                let mut sig = [0u8; 64];
+                sig.copy_from_slice(&sig_bytes);
+                let parsed = groups::verify_groups_bytes(&groups_bytes, &sig, &self.config.pubkey)?;
+                for g in &parsed {
+                    for member in &g.packages {
+                        if !index.packages.iter().any(|p| &p.name == member) {
+                            return Err(format!(
+                                "group {:?} lists {member:?}, which is not in the index",
+                                g.name
+                            ));
+                        }
+                    }
+                }
+                write_atomic(&self.cached_groups_path(), &groups_bytes)?;
+                write_atomic(&self.cached_groups_sig_path(), &sig_bytes)?;
+                Ok(())
+            }
+            None => {
+                // No groups file on this repo: drop any stale cache.
+                let _ = fs::remove_file(self.cached_groups_path());
+                let _ = fs::remove_file(self.cached_groups_sig_path());
+                Ok(())
+            }
+        }
+    }
+
+    /// Load the cached groups file, verifying its signature before
+    /// trusting a byte of it. `Ok(None)` when the repo publishes
+    /// no groups (nothing cached); a present-but-bad cache is an
+    /// error, never a silent empty group set.
+    pub fn load_cached_groups(&self) -> Result<Option<Vec<Group>>, String> {
+        let path = self.cached_groups_path();
+        let bytes = match fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("cannot read cached groups {path:?}: {e}")),
+        };
+        if bytes.len() as u64 > groups::MAX_GROUPS_BYTES {
+            return Err(format!(
+                "cached groups file is {} bytes, over the {}-byte cap",
+                bytes.len(),
+                groups::MAX_GROUPS_BYTES
+            ));
+        }
+        let sig_path = self.cached_groups_sig_path();
+        let sig_bytes = fs::read(&sig_path)
+            .map_err(|e| format!("cannot read cached groups signature {sig_path:?}: {e}"))?;
+        if sig_bytes.len() != 64 {
+            return Err(format!(
+                "cached groups signature is {} bytes, expected 64",
+                sig_bytes.len()
+            ));
+        }
+        let mut sig = [0u8; 64];
+        sig.copy_from_slice(&sig_bytes);
+        Ok(Some(groups::verify_groups_bytes(
+            &bytes,
+            &sig,
+            &self.config.pubkey,
+        )?))
     }
 
     /// Load the cached index, verifying its signature and schema

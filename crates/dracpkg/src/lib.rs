@@ -13,10 +13,13 @@
 //! `remove` / `upgrade` / `list` / `verify-installed` (the
 //! installer + ownership DB). M5 scope: `sysupgrade` (transactional
 //! group upgrade + boot-counted rollback) — see `sysupgrade.rs`.
+//! M6 scope: `group install` / `group remove` / `group list` over
+//! signed repo `groups.toml` — see `groups.rs`.
 
 pub mod client;
 pub mod crypto;
 pub mod ed25519;
+pub mod groups;
 pub mod install;
 pub mod keyfile;
 pub mod manifest;

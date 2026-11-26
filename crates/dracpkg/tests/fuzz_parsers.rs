@@ -4,6 +4,7 @@
 //! may accept or reject, but it must not crash. Run on the VPS as
 //! part of the M7 gate; also runnable locally with `cargo test`.
 
+use dracpkg::groups;
 use dracpkg::manifest;
 use dracpkg::repo;
 use dracpkg::tar;
@@ -130,6 +131,23 @@ fn fuzz_index_json() {
         if let Ok(text) = std::str::from_utf8(&data) {
             let _ = repo::parse_json(text);
             let _ = repo::parse_index(text);
+        }
+    }
+}
+
+const GOOD_GROUPS: &str = "[drac-gui]\npackages = [\"hello-drac\"]\n\n[drac-tui]\npackages = [\"draclog\", \"hello-drac\"]\n";
+
+#[test]
+fn fuzz_groups_toml() {
+    // groups.toml comes from the network with the index, so its
+    // parser is attack surface too: mutated inputs must never
+    // panic, only accept/reject.
+    let mut rng = Prng(0xD9AC_0605);
+    for _ in 0..3000 {
+        let mut data = GOOD_GROUPS.as_bytes().to_vec();
+        mutate(&mut rng, &mut data);
+        if let Ok(text) = std::str::from_utf8(&data) {
+            let _ = groups::parse_groups(text);
         }
     }
 }

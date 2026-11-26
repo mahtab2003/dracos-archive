@@ -28,6 +28,15 @@ exercises the package manager end to end over the serial console:
              verify-installed clean, no marker; a clean sysupgrade
              to 0.3.0 afterwards still works (the rollback did not
              corrupt the package DB).
+  group      (M6 step 3) the v3 repo ships a signed groups.toml:
+             `drac-tui` = [draclog, hello-drac]. `group list` shows
+             it; `group install drac-tui` adds draclog only
+             (hello-drac is already at 0.3.0) and the installed
+             draclog binary runs; an unknown group fails; plain
+             `remove draclog` works (the driver never exercised
+             `remove` before step 3); re-install draclog, then
+             `group remove drac-tui` removes both members and the
+             DB is empty and clean again.
 
 The install root and the state dir both live on the persistent drive,
 so the power cut tests the real transaction machinery (file-level
@@ -348,6 +357,77 @@ def scenario_boot2(guest, chk):
     if ok:
         chk.record("confirm-boot confirms the 0.3.0 boot",
                    "sysupgrade boot confirmed" in out_since(guest, mark))
+
+    # --- group install/remove (M6 step 3) ----------------------------------
+    # The v3 repo (cached index + groups) ships groups.toml:
+    # drac-tui = [draclog, hello-drac]. hello-drac is already at
+    # 0.3.0, so the group install only adds draclog — the real
+    # workspace-crate binary packaged as a .drac.
+    ok, mark = run_rc(guest, chk,
+                      f"dracpkg group list {STATE_ONLY}",
+                      "dracpkg group list RC=0")
+    if ok:
+        chk.record("group list shows drac-tui with draclog + hello-drac",
+                   "drac-tui: draclog, hello-drac" in out_since(guest, mark))
+    ok, mark = run_rc(guest, chk,
+                      f"dracpkg group install drac-tui --repo {REPO_V3} {SFLAGS}",
+                      "group install drac-tui RC=0")
+    if ok:
+        chk.record("group install installed draclog 0.1.0",
+                   "installed draclog 0.1.0" in out_since(guest, mark))
+    run_rc(guest, chk,
+           "/mnt/persist/root/usr/bin/draclog --help",
+           "installed draclog binary runs (--help RC=0)")
+    ok, mark = run_rc(guest, chk, f"dracpkg list {SFLAGS}",
+                      "dracpkg list (group) RC=0")
+    if ok:
+        out = out_since(guest, mark)
+        chk.record("list shows draclog 0.1.0 + hello-drac 0.3.0",
+                   "draclog 0.1.0" in out and "hello-drac 0.3.0" in out)
+    run_rc(guest, chk, f"dracpkg verify-installed {SFLAGS}",
+           "verify-installed clean after group install")
+    run_rc_fail(guest, chk,
+                f"dracpkg group install drac-nope --repo {REPO_V3} {SFLAGS}",
+                "group install of an unknown group fails")
+    # Plain `remove` (never exercised by the driver before step 3).
+    run_rc(guest, chk, f"dracpkg remove draclog {SFLAGS}",
+           "dracpkg remove draclog RC=0")
+    run_rc_fail(guest, chk,
+                "test -f /mnt/persist/root/usr/bin/draclog",
+                "draclog file gone after remove")
+    ok, mark = run_rc(guest, chk, f"dracpkg list {SFLAGS}",
+                      "dracpkg list (after remove) RC=0")
+    if ok:
+        out = out_since(guest, mark)
+        chk.record("list shows only hello-drac 0.3.0 after remove",
+                   "hello-drac 0.3.0" in out and "draclog" not in out)
+    run_rc(guest, chk, f"dracpkg verify-installed {SFLAGS}",
+           "verify-installed clean after remove")
+    # Re-install draclog, then remove the whole group: both members
+    # go and the DB is empty and clean again.
+    run_rc(guest, chk,
+           f"dracpkg install draclog --repo {REPO_V3} {SFLAGS}",
+           "install draclog (plain) RC=0")
+    ok, mark = run_rc(guest, chk,
+                      f"dracpkg group remove drac-tui {SFLAGS}",
+                      "group remove drac-tui RC=0")
+    if ok:
+        chk.record("group remove removed 2 packages",
+                   "group drac-tui removed (2 package(s))"
+                   in out_since(guest, mark))
+    run_rc_fail(guest, chk,
+                "test -f /mnt/persist/root/usr/bin/hello-drac",
+                "hello-drac file gone after group remove")
+    run_rc_fail(guest, chk,
+                "test -f /mnt/persist/root/usr/bin/draclog",
+                "draclog file gone after group remove")
+    ok, mark = run_rc(guest, chk, f"dracpkg list {SFLAGS}",
+                      "dracpkg list (after group remove) RC=0")
+    if ok:
+        chk.record("list empty after group remove",
+                   "no packages installed" in out_since(guest, mark))
+    run_rc(guest, chk, f"dracpkg verify-installed {SFLAGS}",
+           "verify-installed clean after group remove")
     poweroff(guest, chk)
 
 

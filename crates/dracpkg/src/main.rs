@@ -16,6 +16,10 @@
 //!   dracpkg upgrade [name] [--allow-downgrade] [--root R] [client options]
 //!   dracpkg list [--root R] [--state-dir D]
 //!   dracpkg verify-installed [--root R] [--state-dir D]
+//!   dracpkg group install <name> [--allow-downgrade] [--root R] [client options]
+//!   dracpkg group remove <name> [--root R] [client options]
+//!   dracpkg group list [client options]
+//!   dracpkg verify-groups <groups.toml> --pubkey <pub.pem>
 //!   dracpkg sysupgrade [--dry-run] [--allow-downgrade] [--root R] [client options]
 //!   dracpkg sysupgrade --rollback | --confirm-boot | --boot-check | --status [--root R] [--state-dir D]
 //!
@@ -100,6 +104,10 @@ fn usage() -> ! {
     eprintln!("  dracpkg upgrade [name] [--allow-downgrade] [--root R] [client options]");
     eprintln!("  dracpkg list [--root R] [--state-dir D]");
     eprintln!("  dracpkg verify-installed [--root R] [--state-dir D]");
+    eprintln!("  dracpkg group install <name> [--allow-downgrade] [--root R] [client options]");
+    eprintln!("  dracpkg group remove <name> [--root R] [client options]");
+    eprintln!("  dracpkg group list [client options]");
+    eprintln!("  dracpkg verify-groups <groups.toml> --pubkey <pub.pem>");
     eprintln!("  dracpkg sysupgrade [--dry-run] [--allow-downgrade] [--root R] [client options]");
     eprintln!("  dracpkg sysupgrade --rollback | --confirm-boot | --boot-check | --status [--root R] [--state-dir D]");
     std::process::exit(2);
@@ -126,6 +134,8 @@ fn main() -> ExitCode {
         "upgrade" => cmd_upgrade(&argv[2..]),
         "list" => cmd_list(&argv[2..]),
         "verify-installed" => cmd_verify_installed(&argv[2..]),
+        "group" => cmd_group(&argv[2..]),
+        "verify-groups" => cmd_verify_groups(&argv[2..]),
         "sysupgrade" => cmd_sysupgrade(&argv[2..]),
         _ => usage(),
     }
@@ -463,6 +473,25 @@ fn cmd_repo_index(args: &[String]) -> ExitCode {
         }
     };
     let result = repo::build_index(&dir, &channel, &generated, &seed);
+    let groups_sig = match &result {
+        Ok((index_bytes, _)) => {
+            let text = std::str::from_utf8(index_bytes).unwrap_or("");
+            match repo::parse_index(text) {
+                Ok(index) => match repo::sign_groups_file(&dir, &index, &seed) {
+                    Ok(sig) => sig,
+                    Err(e) => {
+                        eprintln!("dracpkg repo-index: {e}");
+                        return ExitCode::from(1);
+                    }
+                },
+                Err(e) => {
+                    eprintln!("dracpkg repo-index: {e}");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        Err(_) => None,
+    };
     zero_seed(&mut seed);
     match result {
         Ok((index_bytes, sig)) => {
@@ -485,6 +514,19 @@ fn cmd_repo_index(args: &[String]) -> ExitCode {
                 index_bytes.len(),
                 index_path.display()
             );
+            if let Some(gsig) = groups_sig {
+                let groups_path = dir.join("groups.toml");
+                let groups_sig_path = dracpkg::groups::groups_sig_path(&groups_path);
+                if let Err(e) = write_atomic(&groups_sig_path, &gsig) {
+                    eprintln!("dracpkg repo-index: {e}");
+                    return ExitCode::from(1);
+                }
+                println!(
+                    "groups {}: signed {}",
+                    groups_path.display(),
+                    groups_sig_path.display()
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -1204,6 +1246,341 @@ fn cmd_verify_installed(args: &[String]) -> ExitCode {
         }
         Err(e) => {
             eprintln!("dracpkg verify-installed: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Group commands (M6 step 3 — design decision 8: groups are signed
+// repo data, `groups.toml` next to the index; the cached groups file
+// is signature-verified on every use, like the cached index)
+// ---------------------------------------------------------------------------
+
+fn cmd_group(args: &[String]) -> ExitCode {
+    if args.is_empty() {
+        usage();
+    }
+    match args[0].as_str() {
+        "install" => cmd_group_install(&args[1..]),
+        "remove" => cmd_group_remove(&args[1..]),
+        "list" => cmd_group_list(&args[1..]),
+        _ => usage(),
+    }
+}
+
+/// Shared setup for the group commands: resolve the install root +
+/// client config, load the cached index + groups, find the named
+/// group. Returns (install_root, client, index, group) or None
+/// with the error already printed. Callers strip their own flags
+/// (`--allow-downgrade` for install) before calling this.
+fn group_setup(
+    args: &[String],
+) -> Option<(
+    InstallRoot,
+    RepoClient,
+    repo::RepoIndex,
+    dracpkg::groups::Group,
+)> {
+    let (root_arg, rest) = parse_root_opts(args);
+    let root_path = root_arg.unwrap_or_else(|| {
+        std::env::var("DRACPKG_ROOT")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"))
+    });
+    let state_default = root_path.join("var/lib/dracpkg");
+    let (config, positional) = parse_client_opts(&rest, Some(state_default));
+    if positional.len() != 1 {
+        usage();
+    }
+    let name = positional[0].clone();
+    if !dracpkg::manifest::valid_group(&name) {
+        eprintln!("dracpkg group: bad group name {name:?} (groups are drac-<word>)");
+        std::process::exit(2);
+    }
+    let install_root = InstallRoot {
+        root: root_path,
+        state_dir: config.state_dir.clone(),
+    };
+    let client = RepoClient::new(config);
+    let index = match client.load_cached() {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("dracpkg group: {e}");
+            return None;
+        }
+    };
+    let groups = match client.load_cached_groups() {
+        Ok(Some(g)) => g,
+        Ok(None) => {
+            eprintln!(
+                "dracpkg group: no groups file cached for {}/{} — run `dracpkg update` first (this repo may not publish groups)",
+                index.channel,
+                index.arch.as_str()
+            );
+            return None;
+        }
+        Err(e) => {
+            eprintln!("dracpkg group: {e}");
+            return None;
+        }
+    };
+    let group = match dracpkg::groups::Group::find(&groups, &name) {
+        Some(g) => g.clone(),
+        None => {
+            let available: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
+            eprintln!(
+                "dracpkg group: unknown group {name:?} (available: {})",
+                available.join(", ")
+            );
+            return None;
+        }
+    };
+    Some((install_root, client, index, group))
+}
+
+fn cmd_group_install(args: &[String]) -> ExitCode {
+    let mut allow_downgrade = false;
+    let mut rest: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--allow-downgrade" => allow_downgrade = true,
+            other => rest.push(other.to_string()),
+        }
+        i += 1;
+    }
+    let Some((install_root, client, index, group)) = group_setup(&rest) else {
+        return ExitCode::from(1);
+    };
+    let name = group.name.clone();
+    // Every member must exist in the index — `repo-index` guarantees
+    // this at publish time, but the cached index may be from another
+    // repo generation; fail closed rather than solving a half-group.
+    let source = install::RepoSource {
+        client: &client,
+        index: &index,
+    };
+    for member in &group.packages {
+        if source.candidates(member, client.config.arch).is_empty() {
+            eprintln!(
+                "dracpkg group install: member {member:?} of group {name:?} is not in the index"
+            );
+            return ExitCode::from(1);
+        }
+    }
+    let installed = match install::list_installed(&install_root) {
+        Ok(list) => list,
+        Err(e) => {
+            eprintln!("dracpkg group install: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let roots: Vec<dracpkg::version::Constraint> = group
+        .packages
+        .iter()
+        .map(|m| dracpkg::version::Constraint {
+            name: m.clone(),
+            op: None,
+        })
+        .collect();
+    match install::solve(
+        &source,
+        client.config.arch,
+        installed,
+        &roots,
+        allow_downgrade,
+    ) {
+        Ok(plan) => {
+            if plan.is_empty() {
+                println!("group {name} is already installed");
+                return ExitCode::SUCCESS;
+            }
+            match install::apply_plan(&install_root, &plan) {
+                Ok(rep) => report_install(&rep),
+                Err(e) => {
+                    eprintln!("dracpkg group install: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("dracpkg group install: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_group_remove(args: &[String]) -> ExitCode {
+    let Some((install_root, _client, _index, group)) = group_setup(args) else {
+        return ExitCode::from(1);
+    };
+    let name = group.name.clone();
+    let installed = match install::list_installed(&install_root) {
+        Ok(list) => list,
+        Err(e) => {
+            eprintln!("dracpkg group remove: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let mut remaining: Vec<String> = group
+        .packages
+        .iter()
+        .filter(|m| installed.iter().any(|p| &p.name == *m))
+        .cloned()
+        .collect();
+    if remaining.is_empty() {
+        println!("group {name} is not installed");
+        return ExitCode::SUCCESS;
+    }
+    // Pre-check, before removing anything: no installed package
+    // OUTSIDE the removal set may depend on a member. A blocked
+    // group remove removes nothing.
+    for m in &remaining {
+        let inst = installed.iter().find(|p| &p.name == m).unwrap();
+        for other in &installed {
+            if remaining.contains(&other.name) {
+                continue;
+            }
+            for dep in &other.depends {
+                if dep.name == *m || inst.provides.iter().any(|p| p == &dep.name) {
+                    eprintln!(
+                        "dracpkg group remove: cannot remove {m:?}: still required by {:?}",
+                        other.name
+                    );
+                    return ExitCode::from(1);
+                }
+            }
+        }
+    }
+    // Remove dependents first: each pass removes a member no
+    // still-remaining member depends on. `remove_package` re-checks
+    // the live installed set, so this ordering is defence in depth,
+    // not the only guard.
+    let mut removed: Vec<String> = Vec::new();
+    while !remaining.is_empty() {
+        let mut progress = false;
+        let mut i = 0;
+        while i < remaining.len() {
+            let m = remaining[i].clone();
+            let inst = installed.iter().find(|p| p.name == m).unwrap();
+            let blocked = remaining.iter().any(|other| {
+                other != &m
+                    && installed
+                        .iter()
+                        .find(|p| &p.name == other)
+                        .is_some_and(|o| {
+                            o.depends
+                                .iter()
+                                .any(|d| d.name == m || inst.provides.iter().any(|p| p == &d.name))
+                        })
+            });
+            if blocked {
+                i += 1;
+                continue;
+            }
+            match install::remove_package(&install_root, &m) {
+                Ok(r) => {
+                    println!(
+                        "removed {} {} ({} file(s))",
+                        r.name,
+                        r.version,
+                        r.files.len()
+                    );
+                    removed.push(m);
+                    remaining.remove(i);
+                    progress = true;
+                }
+                Err(e) => {
+                    eprintln!("dracpkg group remove: {e}");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        if !progress {
+            eprintln!(
+                "dracpkg group remove: dependency cycle among group members: {}",
+                remaining.join(", ")
+            );
+            return ExitCode::from(1);
+        }
+    }
+    println!("group {name} removed ({} package(s))", removed.len());
+    ExitCode::SUCCESS
+}
+
+fn cmd_group_list(args: &[String]) -> ExitCode {
+    let (config, positional) = parse_client_opts(args, None);
+    if !positional.is_empty() {
+        usage();
+    }
+    let client = RepoClient::new(config);
+    let groups = match client.load_cached_groups() {
+        Ok(Some(g)) => g,
+        Ok(None) => {
+            eprintln!(
+                "dracpkg group list: no groups file cached for {}/{} — run `dracpkg update` first (this repo may not publish groups)",
+                client.config.channel,
+                client.config.arch.as_str()
+            );
+            return ExitCode::from(1);
+        }
+        Err(e) => {
+            eprintln!("dracpkg group list: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    if groups.is_empty() {
+        println!("no groups defined in this repo");
+        return ExitCode::SUCCESS;
+    }
+    for g in &groups {
+        println!("{}: {}", g.name, g.packages.join(", "));
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_verify_groups(args: &[String]) -> ExitCode {
+    let mut file: Option<PathBuf> = None;
+    let mut pubkey_path: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--pubkey" => {
+                i += 1;
+                pubkey_path = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            other if !other.starts_with('-') && file.is_none() => {
+                file = Some(PathBuf::from(other));
+            }
+            _ => usage(),
+        }
+        i += 1;
+    }
+    let file = file.unwrap_or_else(|| usage());
+    let pubkey_path = pubkey_path.unwrap_or_else(|| usage());
+    let pubkey = match package::load_pubkey(&pubkey_path) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("dracpkg verify-groups: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    match dracpkg::groups::verify_groups_file(&file, &pubkey) {
+        Ok(gs) => {
+            let members: usize = gs.iter().map(|g| g.packages.len()).sum();
+            println!(
+                "OK: {} group(s), {} member(s), signature valid (key {}…)",
+                gs.len(),
+                members,
+                repo::pubkey_fingerprint(&pubkey)
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("FAIL: {e}");
             ExitCode::from(1)
         }
     }

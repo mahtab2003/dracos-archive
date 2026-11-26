@@ -371,11 +371,34 @@ whose sha256/size does not match the index is never installed.
   (`install.rs`, `sysupgrade.rs`). Run 3 triage: its single FAIL
   was a driver timeout, not a code bug — the 4,000-file apply
   takes >60 s with per-file fsyncs, so the boot2 0.3.0 sysupgrade
-  now runs with timeout=300. **Step 3 (M6 scope remainder):**
-  `group install drac-tui` has no CLI yet (`group` is only a
-  manifest field) and the guest driver never exercises `remove` —
-  implement `dracpkg group install/remove`, extend the driver,
-  re-run.
+  now runs with timeout=300. **Step 3 DONE 2026-11-26 ~15:55 UTC
+  (this run):** `dracpkg group install/remove/list` over signed
+  repo `groups.toml` (new `crates/dracpkg/src/groups.rs`: strict
+  parser, canonical render, Ed25519 sign/verify over exact bytes;
+  `repo-index` signs a present `groups.toml` and refuses a member
+  missing from the index; `update` fetches + verifies it, drops a
+  stale cache when the repo publishes none, fails closed on a bad
+  signature; `group install` solves all members as roots,
+  `group remove` pre-checks outside dependents and removes
+  dependents first, `group list` prints the cached groups).
+  `valid_group` tightened: `drac-` (empty word) is now rejected.
+  VPS: full workspace 509 passed / 0 failed / 4 ignored (dracpkg
+  lib 75, incl. 4 new groups unit tests; fuzz 5/5 incl. the new
+  groups parser fuzz, 3,000 inputs), fmt clean, M4 CLI e2e 24/24 +
+  M5 CLI e2e 32/32 regression clean, new M6 group CLI e2e
+  `build/phase6/m6-group-e2e.sh` 29/29 (blocked remove, tampered
+  groups, unknown group, groups-less repo). Rootfs rebuilt
+  (643 entries, 70M, initramfs 30M; draclog 0.1.0 — a real
+  workspace-crate binary, 207,314-byte .drac — in both test repos;
+  groups.toml signed + verified in both; chroot smoke incl.
+  `group list`). QEMU `test-m6-boot.py` (screen
+  `dracos-p6m6s3-test`, M6-TEST-EXIT=0): boot1 45/45, boot2 50/50
+  (was 28/28 — the 22 new group checks all pass: group list,
+  group install adds draclog only, installed draclog runs, unknown
+  group fails, plain `remove draclog`, re-install, group remove
+  takes both members, DB empty + clean). Disk 2.5 GB free (95%).
+  WireGuard verified untouched: wg0 + wg1 UP. **M6 DONE.**
+  Next: Phase 6 M7 (gate) via watchdog.
 - **M7 — gate (same shape as Phase 5 M7):** workspace tests →
   fmt → fuzz (manifest + tar + version parsers) → sysroot
   build+verify → rootfs repack → breakit (corrupt package,

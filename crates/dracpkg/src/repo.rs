@@ -804,6 +804,39 @@ pub fn build_index(
     Ok((bytes, sig))
 }
 
+/// Sign the arch directory's `groups.toml` (if one exists) with the
+/// repo key: parse + validate it, check every member exists in the
+/// index, and return the signature over the exact authored bytes —
+/// the maintainer's file is signed as written (comments kept), it
+/// is never rewritten. Returns `None` when the arch dir has no
+/// `groups.toml`. The caller writes the returned signature to
+/// `groups.toml.sig` next to the file.
+pub fn sign_groups_file(
+    arch_dir: &Path,
+    index: &RepoIndex,
+    seed: &[u8; 32],
+) -> Result<Option<[u8; 64]>, String> {
+    let path = arch_dir.join("groups.toml");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let bytes = fs::read(&path).map_err(|e| format!("cannot read {path:?}: {e}"))?;
+    let text =
+        std::str::from_utf8(&bytes).map_err(|_| "groups.toml is not valid UTF-8".to_string())?;
+    let groups = crate::groups::parse_groups(text).map_err(|e| format!("groups.toml: {e}"))?;
+    for g in &groups {
+        for member in &g.packages {
+            if !index.packages.iter().any(|p| &p.name == member) {
+                return Err(format!(
+                    "group {:?} lists {member:?}, which is not in the index",
+                    g.name
+                ));
+            }
+        }
+    }
+    Ok(Some(crate::groups::sign_groups(&bytes, seed)))
+}
+
 /// Today's UTC date as YYYY-MM-DD (Howard Hinnant's civil-from-days
 /// algorithm; days since the Unix epoch).
 pub fn today_utc() -> String {

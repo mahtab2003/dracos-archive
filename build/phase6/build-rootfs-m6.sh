@@ -10,13 +10,15 @@
 #   - the repo signing pubkey at /usr/share/dracpkg/dracos-repo-signing.pub
 #     (dracpkg's default --pubkey path; install/update refuse without it)
 #   - two signed test repos under /opt: dracpkg-test-repo-v2 (hello-drac
-#     0.1.0 + 0.2.0) and dracpkg-test-repo-v3 (adds hello-drac 0.3.0, a
-#     4,000-file package whose apply takes tens of seconds — the
-#     power-cut target; 1,200 files was too quick for the driver
-#     poll to catch mid-apply, m6 run 2). Both are built + indexed on the VPS with the real repo
-#     key (the private key never leaves the VPS and never enters git);
-#     the driver switches repos with --repo, so no re-signing is needed
-#     inside the guest.
+#     0.1.0 + 0.2.0, draclog 0.1.0) and dracpkg-test-repo-v3 (adds
+#     hello-drac 0.3.0, a 4,000-file package whose apply takes tens of
+#     seconds — the power-cut target; 1,200 files was too quick for
+#     the driver poll to catch mid-apply, m6 run 2). Both are built +
+#     indexed on the VPS with the real repo key (the private key never
+#     leaves the VPS and never enters git); each also ships a signed
+#     groups.toml (`drac-tui` = [draclog, hello-drac]) so the driver
+#     can exercise `dracpkg group install/remove`. The driver switches
+#     repos with --repo, so no re-signing is needed inside the guest.
 #
 # Shared libraries come from the sysroot via the readelf NEEDED loop,
 # exactly as in Phase 4 M6 / Phase 5 M6 (libgcc_s falls back to the host
@@ -41,6 +43,7 @@ build() {
   [ -d "$SRC" ] || { echo "p5m6 rootfs missing ($SRC)"; exit 1; }
   [ -x "$BIN/dracpkg" ] || { echo "sysroot dracpkg missing ($BIN/dracpkg — run build-sysroot.sh build)"; exit 1; }
   [ -x "$BIN/dracdisk" ] || { echo "sysroot dracdisk missing ($BIN/dracdisk — run build-sysroot.sh build)"; exit 1; }
+  [ -x "$BIN/draclog" ] || { echo "sysroot draclog missing ($BIN/draclog — run build-sysroot.sh build)"; exit 1; }
   [ -x "$SYSROOT/usr/bin/zstd" ] || { echo "sysroot zstd missing ($SYSROOT/usr/bin/zstd — run build-zstd-cli.sh)"; exit 1; }
   [ -f "$KEY" ] || { echo "repo key missing ($KEY)"; exit 1; }
   [ -f "$PUB" ] || { echo "repo pubkey missing ($PUB)"; exit 1; }
@@ -132,26 +135,59 @@ PYEOF
     echo "built $name $ver: $(stat -c %s "$WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
     rm -rf "$dir"
   }
+  mkpkg_bin() { # mkpkg_bin <name> <version> <binary> — a real package
+    # built from a workspace crate (the sysroot binary), not a text
+    # fixture: the payload is the compiled binary itself.
+    local name="$1" ver="$2" bin="$3"
+    local dir="$WORK/src-$name-$ver"
+    rm -rf "$dir"; mkdir -p "$dir/usr/bin" "$dir/usr/share/doc/$name"
+    {
+      echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
+      echo "description = \"Phase 6 M6 QEMU fixture (real workspace-crate binary)\""
+      echo "license = \"GPL-3.0-or-later\""
+    } > "$dir/manifest.toml"
+    cp "$bin" "$dir/usr/bin/$name"
+    chmod 755 "$dir/usr/bin/$name"
+    printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
+    $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
+      -o "$WORK/${name}_${ver}_x86_64.drac" \
+      > "$WORK/build-$name-$ver.log" 2>&1 || { echo "dracpkg build failed for $name $ver:"; cat "$WORK/build-$name-$ver.log"; exit 1; }
+    echo "built $name $ver: $(stat -c %s "$WORK/${name}_${ver}_x86_64.drac") bytes (real binary: $(stat -c %s "$bin") bytes)" | tee -a "$LOG"
+    rm -rf "$dir"
+  }
   mkpkg hello-drac 0.1.0 0
   mkpkg hello-drac 0.2.0 0
   mkpkg hello-drac 0.3.0 1
+  mkpkg_bin draclog 0.1.0 "$BIN/draclog"
   cp "$WORK/hello-drac_0.1.0_x86_64.drac" "$WORK/hello-drac_0.2.0_x86_64.drac" \
-    "$WORK/repo-v2/stable/x86_64/pool/"
+    "$WORK/draclog_0.1.0_x86_64.drac" "$WORK/repo-v2/stable/x86_64/pool/"
   cp "$WORK/hello-drac_0.1.0_x86_64.drac" "$WORK/hello-drac_0.2.0_x86_64.drac" \
-    "$WORK/hello-drac_0.3.0_x86_64.drac" "$WORK/repo-v3/stable/x86_64/pool/"
+    "$WORK/hello-drac_0.3.0_x86_64.drac" "$WORK/draclog_0.1.0_x86_64.drac" \
+    "$WORK/repo-v3/stable/x86_64/pool/"
   for v in v2 v3; do
+    # groups.toml is repo data: the same test group in both repos
+    # (drac-tui = [draclog, hello-drac]); repo-index signs it and
+    # refuses a member that is not in the index.
+    cat > "$WORK/repo-$v/stable/x86_64/groups.toml" <<'EOF'
+# dracOS package groups — Phase 6 M6 test fixture.
+[drac-tui]
+packages = ["draclog", "hello-drac"]
+EOF
     $DRACPKG_RUN repo-index "$WORK/repo-$v/stable/x86_64" --key "$KEY" \
       --channel stable --generated 2026-11-26 \
       > "$WORK/repo-index-$v.log" 2>&1 || { echo "repo-index failed for $v:"; cat "$WORK/repo-index-$v.log"; exit 1; }
+    grep -q "groups.*signed" "$WORK/repo-index-$v.log" || { echo "repo-index did not sign groups.toml for $v:"; cat "$WORK/repo-index-$v.log"; exit 1; }
     $DRACPKG_RUN verify-index "$WORK/repo-$v/stable/x86_64/index.json" --pubkey "$PUB" \
       > "$WORK/verify-index-$v.log" 2>&1 || { echo "verify-index failed for $v:"; cat "$WORK/verify-index-$v.log"; exit 1; }
-    echo "repo-$v index signed + verified: $(python3 -c "import json;print(len(json.load(open('$WORK/repo-$v/stable/x86_64/index.json'))['packages']))") packages" | tee -a "$LOG"
+    $DRACPKG_RUN verify-groups "$WORK/repo-$v/stable/x86_64/groups.toml" --pubkey "$PUB" \
+      > "$WORK/verify-groups-$v.log" 2>&1 || { echo "verify-groups failed for $v:"; cat "$WORK/verify-groups-$v.log"; exit 1; }
+    echo "repo-$v index signed + verified: $(python3 -c "import json;print(len(json.load(open('$WORK/repo-$v/stable/x86_64/index.json'))['packages']))") packages, groups.toml signed + verified" | tee -a "$LOG"
   done
 
   mkdir -p "$DST/opt"
   cp -a "$WORK/repo-v2" "$DST/opt/dracpkg-test-repo-v2"
   cp -a "$WORK/repo-v3" "$DST/opt/dracpkg-test-repo-v3"
-  echo "test repos installed: /opt/dracpkg-test-repo-v2 (0.1.0+0.2.0), /opt/dracpkg-test-repo-v3 (+0.3.0, 4000 files)" | tee -a "$LOG"
+  echo "test repos installed: /opt/dracpkg-test-repo-v2 (0.1.0+0.2.0+draclog), /opt/dracpkg-test-repo-v3 (+0.3.0, 4000 files), both with signed groups.toml (drac-tui)" | tee -a "$LOG"
 
   # Runtime libs: every NEEDED entry of every new binary must be
   # present in /lib64, copied from the sysroot — same fixed-point
@@ -181,6 +217,10 @@ PYEOF
   for b in /usr/bin/dracpkg /usr/bin/dracdisk /usr/bin/zstd; do
     copy_needed_of "$DST$b" >/dev/null
   done
+  # The packaged draclog binary runs from the installed root in the
+  # guest, so its NEEDED libs must be in the base image's /lib64 too
+  # (it is not itself in the image, so the loop above never sees it).
+  copy_needed_of "$BIN/draclog" >/dev/null
   while true; do
     added_any=0
     for libfile in "$DST/lib64/"*.so*; do
@@ -227,13 +267,19 @@ PYEOF
     /usr/bin/dracpkg search hello-drac --state-dir /tmp/p6m6-smoke-state \
     >"$LOG.search" 2>&1 || SMOKE_RC=1
   grep -q "hello-drac" "$LOG.search" || SMOKE_RC=1
+  # The update above also fetched the signed groups.toml; group list
+  # must show the test group from the cached groups file.
+  sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+    /usr/bin/dracpkg group list --state-dir /tmp/p6m6-smoke-state \
+    >"$LOG.group" 2>&1 || SMOKE_RC=1
+  grep -q "drac-tui: draclog, hello-drac" "$LOG.group" || SMOKE_RC=1
   sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
     /usr/bin/dracdisk >"$LOG.dracdisk" 2>&1
   grep -q "dracdisk 0.1.0" "$LOG.dracdisk" || SMOKE_RC=1
   sudo -n rm -rf "$DST/tmp/p6m6-smoke-state"
   sudo -n umount "$DST/proc" "$DST/dev" || { echo "WARNING: could not unmount chroot /proc + /dev" | tee -a "$LOG"; SMOKE_RC=1; }
-  [ "$SMOKE_RC" = "0" ] || { echo "chroot dracpkg/zstd/dracdisk smoke failed:"; cat "$LOG.zstd" "$LOG.info" "$LOG.update" "$LOG.search" "$LOG.dracdisk"; exit 1; }
-  echo "chroot smoke: zstd 1.5.7 + dracpkg info (hello-drac 0.2.0, zstd) + update/search (file:// repo, default pubkey) + dracdisk banner all run" | tee -a "$LOG"
+  [ "$SMOKE_RC" = "0" ] || { echo "chroot dracpkg/zstd/dracdisk smoke failed:"; cat "$LOG.zstd" "$LOG.info" "$LOG.update" "$LOG.search" "$LOG.group" "$LOG.dracdisk"; exit 1; }
+  echo "chroot smoke: zstd 1.5.7 + dracpkg info (hello-drac 0.2.0, zstd) + update/search (file:// repo, default pubkey) + group list (drac-tui) + dracdisk banner all run" | tee -a "$LOG"
 
   # Pack the initramfs. find|cpio runs under sudo: the .ssh and
   # /etc/dropbear dirs are 0700 root-owned (dropbear requires it),
@@ -261,13 +307,19 @@ PYEOF
       usr/share/dracpkg/dracos-repo-signing.pub \
       opt/dracpkg-test-repo-v2/stable/x86_64/index.json \
       opt/dracpkg-test-repo-v3/stable/x86_64/index.json \
+      opt/dracpkg-test-repo-v2/stable/x86_64/groups.toml \
+      opt/dracpkg-test-repo-v2/stable/x86_64/groups.toml.sig \
+      opt/dracpkg-test-repo-v3/stable/x86_64/groups.toml \
+      opt/dracpkg-test-repo-v3/stable/x86_64/groups.toml.sig \
       opt/dracpkg-test-repo-v2/stable/x86_64/pool/hello-drac_0.2.0_x86_64.drac \
-      opt/dracpkg-test-repo-v3/stable/x86_64/pool/hello-drac_0.3.0_x86_64.drac; do
+      opt/dracpkg-test-repo-v2/stable/x86_64/pool/draclog_0.1.0_x86_64.drac \
+      opt/dracpkg-test-repo-v3/stable/x86_64/pool/hello-drac_0.3.0_x86_64.drac \
+      opt/dracpkg-test-repo-v3/stable/x86_64/pool/draclog_0.1.0_x86_64.drac; do
     n=$(zcat "$OUT/initramfs-p6m6-6.18.65-dracos.cpio.gz" | cpio -t 2>/dev/null | grep -F -x -c "$entry")
     [ "${n:-0}" -ge 1 ] \
       || { echo "FATAL: $entry missing from packed initramfs" | tee -a "$LOG"; exit 1; }
   done
-  echo "packed initramfs contains dracpkg + dracdisk + zstd + pubkey + both test repos" | tee -a "$LOG"
+  echo "packed initramfs contains dracpkg + dracdisk + zstd + pubkey + both test repos (incl. draclog package + signed groups.toml)" | tee -a "$LOG"
   echo "initramfs-p6m6: $(du -h "$OUT/initramfs-p6m6-6.18.65-dracos.cpio.gz" | cut -f1)" | tee -a "$LOG"
   echo "=== rootfs-p6m6 build finished $(date -u +%FT%TZ) ===" | tee -a "$LOG"
 }
