@@ -1,0 +1,59 @@
++ cd /home/ubuntu/dracos
++ df -h /
++ tail -1
+/dev/sda1        45G   43G  2.3G  95% /
+++ date -u +%FT%TZ
++ echo 'CLEANUP-START 2026-11-26T18:37:54Z'
+CLEANUP-START 2026-11-26T18:37:54Z
++ rm -rf target
++ make -C build/phase1/src/linux-6.18.65 clean
+make: Entering directory '/home/ubuntu/dracos/build/phase1/src/linux-6.18.65'
+  CLEAN   arch/x86/boot/compressed
+  CLEAN   arch/x86/boot
+  CLEAN   arch/x86/entry/vdso
+  CLEAN   arch/x86/kernel/cpu
+  CLEAN   arch/x86/kernel
+  CLEAN   arch/x86/realmode/rm
+  CLEAN   arch/x86/tools
+  CLEAN   arch/x86/lib
+  CLEAN   certs
+  CLEAN   drivers/firmware/efi/libstub
+  CLEAN   drivers/scsi
+  CLEAN   drivers/tty/vt
+  CLEAN   init
+  CLEAN   kernel
+  CLEAN   lib/crc
+  CLEAN   lib/crypto
+  CLEAN   lib/raid6
+  CLEAN   lib
+  CLEAN   net/wireless
+  CLEAN   security/selinux
+  CLEAN   usr/include
+  CLEAN   usr
+  CLEAN   .
+  CLEAN   modules.builtin modules.builtin.modinfo vmlinux.unstripped .vmlinux.export.c
+make: Leaving directory '/home/ubuntu/dracos/build/phase1/src/linux-6.18.65'
++ make -C build/phase1/src/busybox-1.36.1 clean
+make: Entering directory '/home/ubuntu/dracos/build/phase1/src/busybox-1.36.1'
+  CLEAN   applets
+  CLEAN   .tmp_versions
+  CLEAN   busybox busybox_unstripped busybox_unstripped.map busybox_unstripped.out busybox.links .kernelrelease
+make: Leaving directory '/home/ubuntu/dracos/build/phase1/src/busybox-1.36.1'
++ rm -f images/x86_64/bzImage-6.18.65-dracos-p3 images/x86_64/bzImage-6.18.65-dracos-p4
++ rm -f images/x86_64/initramfs-m3b-6.18.65-dracos.cpio.gz images/x86_64/initramfs-m3c-6.18.65-dracos.cpio.gz images/x86_64/initramfs-m4-6.18.65-dracos.cpio.gz images/x86_64/initramfs-m4b-6.18.65-dracos.cpio.gz images/x86_64/initramfs-m4c-6.18.65-dracos.cpio.gz images/x86_64/initramfs-m5-6.18.65-dracos.cpio.gz images/x86_64/initramfs-m6-6.18.65-dracos.cpio.gz images/x86_64/initramfs-p5m4-6.18.65-dracos.cpio.gz images/x86_64/initramfs-p5m6-6.18.65-dracos.cpio.gz
++ rm -rf rootfs-m3b rootfs-m3c rootfs-m4 rootfs-m4b rootfs-m4c rootfs-m5 rootfs-m6 rootfs-p5m4
+rm: cannot remove 'rootfs-p5m4/x86_64/home/drac/.ssh': Permission denied
+rm: cannot remove 'rootfs-p5m4/x86_64/root': Permission denied
+rm: cannot remove 'rootfs-p5m4/x86_64/etc/dropbear': Permission denied
++ rm -rf build/phase3/staging build/phase4/staging build/phase5/staging
++ rm -f build/phase4/m6-test-drive.img build/phase6/m6-test-drive.img build/phase6/m7-test-drive.img
++ rm -f build/phase1/corrupt-bzImage
++ gzip -f build/phase1/glibc-x86_64.log.make
+++ date -u +%FT%TZ
++ echo 'CLEANUP-END 2026-11-26T18:38:25Z'
+CLEANUP-END 2026-11-26T18:38:25Z
++ df -h /
++ tail -1
+/dev/sda1        45G   40G  5.6G  88% /
++ echo CLEANUP-EXIT=0
+CLEANUP-EXIT=0
