@@ -409,6 +409,13 @@ incremental rebuild adds only new objects.
   `wpa_cli` cross-check, disconnect/connect cycle, genconf 64-hex
   PSK check. No association expected (no AP in the simulated
   medium) — the control-interface path is what is proven.
+  **Health check 2026-11-26 06:02 UTC (this run):** rebuild still in
+  the final link stage — objtool on vmlinux.o since 05:48, CPU time
+  only 0:56 after 13:34 elapsed (D state, RAM pressure: 73 MB free,
+  259 MB available) — progressing, not stalled; make log tail still
+  `LD vmlinux.o`, 0 errors; screen `dracos-kernel-p5wifi` detached
+  and alive; disk 3.4 GB free (93%). Next run: check completion →
+  stage bzImage → run test-m5-boot.py.
 - **M6 — VPN clients + profiles + captive-portal detection + offline
   mode:** `dracnet vpn up/down`, profile switching, captive-portal HTTP
   probe, offline mode (all interfaces down, firewall stays up).
