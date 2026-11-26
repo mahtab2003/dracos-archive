@@ -28,6 +28,11 @@ DRIVER="$(readlink -f build/phase7/m2-pty-driver.py)"
 ROOT="$(mktemp -d /tmp/drac-m5-e2e.XXXXXX)"
 export DRAC_ACCOUNT_ROOT="$ROOT"
 export ROOT
+# login_run is exported as a function and runs under `bash -c`, so the
+# driver + login paths must be exported too (M2 pattern): without this,
+# $DRIVER expands empty inside the child and python3 fails with
+# "can't find '__main__' module in '<cwd>'" (verify2 §F).
+export DRIVER LOGIN
 PASS=0; FAIL=0
 log() { echo "m5-e2e: $*"; }
 check() { # check <desc> <cmd...>
@@ -249,6 +254,11 @@ check_rc "sudo passwd -l newuser" 0 sudo -n env DRAC_ACCOUNT_ROOT="$ROOT" DRAC_A
 check_out "audit has account.passwd lock for newuser" "$AUDIT_C" "account.passwd|newuser|ok|lock"
 check_rc "sudo userdel newuser" 0 sudo -n env DRAC_ACCOUNT_ROOT="$ROOT" DRAC_AUDIT_LOG="$AUDIT_C" "$CU" userdel -r newuser
 check_out "audit has account.userdel newuser" "$AUDIT_C" "account.userdel|newuser|ok"
+# The sudo steps above saved the DB as root (.pwd.lock + shadow +
+# passwd/group root-owned), so hand the tree back to the invoking user
+# afterwards — the non-root passwd self-change below must be able to
+# lock the DB (M2 pattern; verify2 §C failed EACCES on .pwd.lock).
+check "tree handed back to invoking user" sudo -n chown -R "$(id -u):$(id -g)" "$ROOT"
 # Self-change via pty (invoking user, no sudo): current + new + retype.
 check_rc "passwd self-change via pty" 0 python3 "$DRIVER" "correct horse battery staple" "brand new password phrase" "brand new password phrase" -- "$CU" passwd
 check_out "audit has account.passwd change for drac" "$AUDIT_C" "account.passwd|drac|ok|change"
