@@ -262,7 +262,26 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   the `key_file_roundtrip` unit test wrote for uid 60001 as uid
   1001. Fixes committed 13c5973 (`setsid --wait`, sudo stat, polled
   grace, test uid); full re-verify in screen `dracos-p7m4-verify2`,
-  log `build/phase7/m4-verify2.log`.
+  log `build/phase7/m4-verify2.log`. Verify2 2026-11-26 ~22:15 UTC:
+  M4-E2E-EXIT=1 (62/4) — the race fix worked; the 4 failures were
+  one script bug + cascades: the "change-password back" check ran
+  via `run_key` (uid 1001) but expected session-key auth, and the
+  key file is 0600/uid 60001, so it fell back to the password
+  prompt and read the new password as the current one. Fix 3d2b0b7
+  (`run_key_sudo` for that check). Verify3 ~22:26 UTC: M4-E2E-EXIT=1
+  (63/3) — change-password back passes; the 3 failures were one
+  harness bug + cascades: root-run `write_vault` chowns the vault
+  dir + file to the fixture uid 60001 by design, so the invoking
+  user (1001) could no longer read the vault (interop.py
+  PermissionError, `cp` EACCES) — proven by probe. Fix a6e6b23
+  (`sudo chown -R` the `.drackey` dir back after the sudo step, the
+  M2 e2e's established pattern). **Verify4 2026-11-26 ~22:36 UTC
+  (screen `dracos-p7m4-verify4`, log `build/phase7/m4-verify4.log`):
+  M4-E2E-EXIT=0 — 66/66, incl. two-way Python interop (Python
+  decrypts the Rust vault, Rust decrypts a Python-built vault);
+  fmt EXIT=0; workspace 571 passed / 0 failed (57 suites);
+  M3 regression 45/45; M2 regression 23/23; sysroot build+verify
+  EXIT=0. M4 DONE.**
   Next: Phase 7 M5 (audit + `dracpol`) via watchdog.
 - **M5 — Audit + `dracpol`.** `draclog` audit facility (hash chain,
   `/var/log/dracaudit.log`); `dracpol` crate + `/etc/dracpol.conf`;
