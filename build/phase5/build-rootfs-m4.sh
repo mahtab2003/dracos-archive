@@ -74,7 +74,12 @@ build() {
   echo "dracinit: $OLD_INIT_SIZE -> $(stat -c %s "$DST/sbin/dracinit") bytes" | tee -a "$LOG"
   echo "dracnet: $(stat -c %s "$DST/usr/bin/dracnet") bytes" | tee -a "$LOG"
   # The new dracinit must contain the devpts mount (not the M4c one).
-  strings "$DST/sbin/dracinit" | grep -q "/dev/pts" || { echo "dracinit lacks /dev/pts (stale sysroot build?)"; exit 1; }
+  # NOTE: `strings ... | grep -q` is WRONG under `set -o pipefail` —
+  # grep -q exits on the first match, strings then dies on SIGPIPE
+  # (exit 141) and pipefail reports the pipeline as failed even
+  # though the string is present (found 2026-11-26, first p5m4 run).
+  # grep directly on the binary instead: no pipe, no SIGPIPE.
+  grep -qa "/dev/pts" "$DST/sbin/dracinit" || { echo "dracinit lacks /dev/pts (stale sysroot build?)"; exit 1; }
   echo "dracinit contains /dev/pts" | tee -a "$LOG"
 
   # Network tools (--remove-destination: /bin/ip etc. may be busybox
