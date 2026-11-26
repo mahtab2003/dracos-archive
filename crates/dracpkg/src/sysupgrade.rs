@@ -761,7 +761,12 @@ fn restore_backup(root: &InstallRoot, marker: &Marker) -> Result<RestoreReport, 
         //    power-cut case where the DB still describes the old
         //    version but new files are already placed).
         let mut to_delete: Vec<String> = Vec::new();
-        if let Ok(Some(current)) = load_installed(root, name) {
+        // The record currently on disk (if any): a power cut
+        // between placement and the DB write leaves the old record
+        // in place, so this may be the OLD version — the newfiles
+        // list below covers what the new version added.
+        let current = load_installed(root, name)?;
+        if let Some(current) = &current {
             for f in &current.files {
                 if !to_delete.contains(&f.path) {
                     to_delete.push(f.path.clone());
@@ -876,10 +881,15 @@ fn restore_backup(root: &InstallRoot, marker: &Marker) -> Result<RestoreReport, 
             }
             None => {
                 // Newly installed by the upgrade: files are gone,
-                // drop the DB record.
-                if let Err(e) = drop_installed(root, name) {
-                    failures.push(format!("{name}: cannot drop DB record: {e}"));
-                    continue;
+                // drop the DB record — but only if one was ever
+                // written. A new install that failed before its DB
+                // write has no record, and that is not a rollback
+                // failure.
+                if current.is_some() {
+                    if let Err(e) = drop_installed(root, name) {
+                        failures.push(format!("{name}: cannot drop DB record: {e}"));
+                        continue;
+                    }
                 }
                 report.removed.push(name.clone());
             }
@@ -1540,6 +1550,48 @@ mod tests {
         assert_eq!(content(&root, "usr/bin/appfoo"), "appfoo 1.0.0\n");
         assert_eq!(installed_version(&root, "libfoo"), "1.0.0");
         assert_eq!(installed_version(&root, "appfoo"), "1.0.0");
+        assert!(load_marker(&root).unwrap().is_none());
+        assert!(!backup_path(&root).exists());
+        assert!(verify_installed(&root).unwrap().is_empty());
+    }
+
+    #[test]
+    fn sysupgrade_failed_new_dep_rolls_back() {
+        if !zstd_present() {
+            eprintln!("SKIP: zstd CLI is not installed on this host (VPS is the arbiter)");
+            return;
+        }
+        let root = fake_root("failnewdep");
+        let bad_v1 = build_fixture("failnewdep", "badpkg", "1.0.0", &[], &[]);
+        let other = build_fixture("failnewdep", "other", "1.0.0", &[], &[]);
+        install_all(&root, vec![bad_v1, other]);
+        // badpkg 2.0.0 pulls in newdep 1.0.0 — but newdep ships
+        // usr/bin/other, which `other` already owns, so the new
+        // install fails preflight BEFORE its DB record is written.
+        // The rollback must not trip on the missing record.
+        let bad_v2 = build_fixture("failnewdep", "badpkg", "2.0.0", &["newdep (>= 1.0.0)"], &[]);
+        let newdep = build_fixture(
+            "failnewdep",
+            "newdep",
+            "1.0.0",
+            &[],
+            &[("usr/bin/other", "newdep 1.0.0 squats here")],
+        );
+        let source = MemSource::new(vec![bad_v2, newdep]);
+        let installed = list_installed(&root).unwrap();
+        let plan = plan_sysupgrade(&source, Arch::X86_64, installed, false).unwrap();
+        assert_eq!(plan.items.len(), 2);
+        let err = apply_sysupgrade(&root, &plan).unwrap_err();
+        assert!(err.contains("rolled back"), "unexpected error: {err}");
+        assert!(
+            !err.contains("ROLLBACK FAILED"),
+            "rollback itself failed: {err}"
+        );
+        assert_eq!(installed_version(&root, "newdep"), "NOT-INSTALLED");
+        assert!(!root.dest("usr/bin/newdep").exists());
+        assert_eq!(content(&root, "usr/bin/badpkg"), "badpkg 1.0.0\n");
+        assert_eq!(content(&root, "usr/bin/other"), "other 1.0.0\n");
+        assert_eq!(installed_version(&root, "badpkg"), "1.0.0");
         assert!(load_marker(&root).unwrap().is_none());
         assert!(!backup_path(&root).exists());
         assert!(verify_installed(&root).unwrap().is_empty());
