@@ -1,0 +1,13 @@
+[package]
+name = "dracpam"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS PAM-compatible auth stack (Rust-native, no libpam, no dlopen)"
+
+[dependencies]
+dracaccount = { path = "../dracaccount" }
+
+[lib]
+name = "dracpam"
+path = "src/lib.rs"

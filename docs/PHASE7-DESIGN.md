@@ -83,6 +83,12 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
    (configurable in `/etc/dracpam.conf`), must differ from the
    username, empty passwords rejected at set time. Password *history*
    is NOT in v1 (needs a storage design) — recorded as debt.
+   M2 implementation notes: a *missing* `/etc/dracpam.conf` falls back
+   to the built-in default stack (the same file the M6 rootfs installs
+   — the fallback IS the shipped config, not a weaker one); only a
+   present-but-malformed file denies. `pam_unix` auth rejects empty
+   (passwordless) hashes — no `nullok` in v1, so Phase 2 test images
+   must set a real password for the login user (M6 rootfs does).
 5. **`dracdo`: client + root daemon, NO setuid anywhere (M3).**
    Plan §5D says "no setuid C"; the design goes further — no setuid/
    setgid file of any kind in the image (Phase 5 gate asserted 0

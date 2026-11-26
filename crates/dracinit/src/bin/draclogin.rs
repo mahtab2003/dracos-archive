@@ -1,21 +1,24 @@
-//! draclogin — authenticate a user and start their session (Phase 2).
+//! draclogin — authenticate a user and start their session (Phase 2,
+//! migrated to the dracpam `login` service in Phase 7 M2).
 //!
 //! Usage: `draclogin <username>` (exec'd by `dracgetty`).
 //!
-//! Reads `/etc/passwd` and `/etc/shadow` directly (no NSS in Core).
-//! Passwords are verified with glibc `crypt(3)` against the shadow hash
-//! using a constant-time comparison; the password itself is never logged.
-//! Locked accounts (`!`/`*`) are refused. Accounts with an empty password
-//! field log in without a prompt — Phase 2 test images create the `drac`
-//! user this way; Phase 7 (PAM) replaces this with real policy.
+//! Authentication runs through dracpam: the `login` service's auth
+//! facility verifies the password (glibc `crypt(3)` against the
+//! shadow hash, constant-time compare), the account facility checks
+//! locked / expired / `/etc/nologin`, and the session facility opens
+//! the session. A missing `/etc/dracpam.conf` falls back to the
+//! built-in default stack; a malformed config denies (fail closed).
+//! The password itself is never logged. Locked accounts are refused.
+//! Accounts with an empty password field CANNOT log in any more —
+//! there is no `nullok` in v1 (Phase 2 test images used passwordless
+//! accounts; Phase 7 M6 sets a real password for the guest user).
 //!
 //! On success: `initgroups` + `setgid` + `setuid`, `chdir($HOME)`, set
 //! `USER`/`HOME`/`SHELL`/`PATH`, exec the user's shell as a login shell
 //! (argv[0] `-<basename>`). Three failed attempts → 5 s delay, exit 1.
 
-use dracaccount::{
-    constant_time_eq, crypt_password, parse_group, parse_passwd, parse_shadow, supplementary_gids,
-};
+use dracaccount::{parse_group, parse_passwd, supplementary_gids};
 use dracinit::sys::*;
 use draclog::{Level, Logger};
 use std::io::Write;
@@ -74,6 +77,17 @@ fn main() -> ExitCode {
     };
     let log = log();
 
+    // The PAM stack. A malformed /etc/dracpam.conf fails closed:
+    // deny every login rather than authenticate without a policy.
+    let pam = match dracpam::Pam::system() {
+        Ok(p) => p,
+        Err(e) => {
+            log.error("draclogin", &format!("dracpam unavailable: {e}"));
+            eprintln!("draclogin: authentication unavailable — see log");
+            return ExitCode::FAILURE;
+        }
+    };
+
     let passwd_text = match std::fs::read_to_string("/etc/passwd") {
         Ok(t) => t,
         Err(e) => {
@@ -81,22 +95,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let shadow_text = match std::fs::read_to_string("/etc/shadow") {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("draclogin: cannot read /etc/shadow: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
     let passwd = match parse_passwd(&passwd_text) {
-        Ok(m) => m,
-        Err(e) => {
-            log.error("draclogin", &format!("{e}"));
-            eprintln!("draclogin: account database error — see log");
-            return ExitCode::FAILURE;
-        }
-    };
-    let shadow = match parse_shadow(&shadow_text) {
         Ok(m) => m,
         Err(e) => {
             log.error("draclogin", &format!("{e}"));
@@ -115,59 +114,55 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let shadow_entry = match shadow.iter().find(|e| e.name == user) {
-        Some(e) => e.clone(),
-        None => {
-            log.error(
-                "draclogin",
-                &format!("no shadow entry for '{user}' — refusing login"),
-            );
-            eprintln!("Login incorrect");
-            return ExitCode::FAILURE;
-        }
-    };
 
-    // Locked accounts.
-    if shadow_entry.hash == "!" || shadow_entry.hash == "*" {
-        log.warn(
-            "draclogin",
-            &format!("login failed: account '{user}' is locked"),
-        );
-        eprintln!("Login incorrect");
-        return ExitCode::FAILURE;
-    }
-
-    // Password check. Empty hash = passwordless account (Phase 2 test
-    // images only; Phase 7 PAM enforces policy).
-    let mut authenticated = shadow_entry.hash.is_empty();
-    if !authenticated {
-        let mut attempts = 0;
-        while attempts < MAX_ATTEMPTS {
-            attempts += 1;
-            let Some(password) = read_password("Password: ") else {
+    // Auth facility (dracpam `login` service): pam_unix verifies the
+    // password; locked / passwordless accounts fail here.
+    let mut authenticated = false;
+    let mut attempts = 0;
+    while attempts < MAX_ATTEMPTS {
+        attempts += 1;
+        let Some(mut password) = read_password("Password: ") else {
+            break;
+        };
+        match pam.authenticate("login", &user, &password) {
+            Ok(()) => {
+                authenticated = true;
+                dracaccount::sys::zeroize_string(&mut password);
                 break;
-            };
-            match crypt_password(&password, &shadow_entry.hash) {
-                Ok(computed) if constant_time_eq(&computed, &shadow_entry.hash) => {
-                    authenticated = true;
-                    break;
-                }
-                Ok(_) => {
-                    log.warn(
-                        "draclogin",
-                        &format!("login failed: wrong password for '{user}' (attempt {attempts}/{MAX_ATTEMPTS})"),
-                    );
-                    eprintln!("Login incorrect");
-                }
-                Err(e) => {
-                    log.error("draclogin", &format!("crypt(3) failed for '{user}': {e}"));
-                    eprintln!("Login incorrect");
-                }
+            }
+            Err(e) => {
+                log.warn(
+                    "draclogin",
+                    &format!("login failed for '{user}' (attempt {attempts}/{MAX_ATTEMPTS}): {e}"),
+                );
+                dracaccount::sys::zeroize_string(&mut password);
+                eprintln!("Login incorrect");
             }
         }
     }
     if !authenticated {
         std::thread::sleep(std::time::Duration::from_secs(5));
+        return ExitCode::FAILURE;
+    }
+
+    // Account facility: locked / expired / /etc/nologin.
+    if let Err(e) = pam.acct_mgmt("login", &user) {
+        log.warn(
+            "draclogin",
+            &format!("login refused for '{user}' by account facility: {e}"),
+        );
+        eprintln!("Login incorrect");
+        return ExitCode::FAILURE;
+    }
+
+    // Session facility (pam_unix is a no-op here; M4/M5 wire the
+    // keychain unlock and the audit log into it).
+    if let Err(e) = pam.open_session("login", &user) {
+        log.warn(
+            "draclogin",
+            &format!("login refused for '{user}' by session facility: {e}"),
+        );
+        eprintln!("Login incorrect");
         return ExitCode::FAILURE;
     }
 

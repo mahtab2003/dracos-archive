@@ -690,72 +690,82 @@ pub fn passwd(argv: &[String]) -> i32 {
             Err(rc) => rc,
         };
     }
-    // Change the password.
+    // Change the password through the dracpam `passwd` service
+    // (Phase 7 M2): the auth facility proves the current password
+    // for a non-root self-change, and the password facility checks
+    // policy (minlen= from /etc/dracpam.conf) and writes the new
+    // hash. dracpam opens the account database itself (and holds its
+    // lock), so drop ours first.
     if !is_self && !is_root {
         err("passwd", "you may only change your own password");
         return 1;
     }
+    let mut old: Option<String> = None;
     if !is_root {
-        // Verify the current password first (no oracle: the check
-        // runs the same way for locked and unlocked accounts).
-        let Some(cur) = db.find_shadow(&target).cloned() else {
-            err("passwd", &format!("no shadow entry for '{target}'"));
-            return 1;
-        };
-        if cur.hash.is_empty() {
-            // Passwordless account: no current password to check.
-        } else {
-            let Some(mut old) = sys::read_password_tty("Current password: ") else {
-                err("passwd", "no controlling terminal");
-                return 1;
-            };
-            let ok = dracaccount::verify_password(&old, &cur.hash).unwrap_or(false);
-            sys::zeroize_string(&mut old);
-            if !ok {
-                err("passwd", "incorrect password");
-                return 1;
+        // Passwordless account: no current password to check.
+        let passwordless = db
+            .find_shadow(&target)
+            .map(|s| s.hash.is_empty())
+            .unwrap_or(false);
+        if !passwordless {
+            match sys::read_password_tty("Current password: ") {
+                Some(p) => old = Some(p),
+                None => {
+                    err("passwd", "no controlling terminal");
+                    return 1;
+                }
             }
         }
     }
+    drop(db);
     let Some(mut new1) = sys::read_password_tty("New password: ") else {
+        if let Some(mut o) = old {
+            sys::zeroize_string(&mut o);
+        }
         err("passwd", "no controlling terminal");
         return 1;
     };
     let Some(mut new2) = sys::read_password_tty("Retype new password: ") else {
         sys::zeroize_string(&mut new1);
+        if let Some(mut o) = old {
+            sys::zeroize_string(&mut o);
+        }
         err("passwd", "no controlling terminal");
         return 1;
     };
     if new1 != new2 {
         sys::zeroize_string(&mut new1);
         sys::zeroize_string(&mut new2);
+        if let Some(mut o) = old {
+            sys::zeroize_string(&mut o);
+        }
         err("passwd", "passwords do not match");
         return 1;
     }
-    if let Err(e) = dracaccount::check_password_policy(&new1, &target) {
-        sys::zeroize_string(&mut new1);
-        sys::zeroize_string(&mut new2);
-        err("passwd", &e);
-        return 1;
-    }
-    let hash = match dracaccount::hash_password(&new1) {
-        Ok(h) => h,
+    let pam = match dracpam::Pam::open(&db_root()) {
+        Ok(p) => p,
         Err(e) => {
             sys::zeroize_string(&mut new1);
             sys::zeroize_string(&mut new2);
-            err("passwd", &format!("cannot hash password: {e}"));
+            if let Some(mut o) = old {
+                sys::zeroize_string(&mut o);
+            }
+            err("passwd", &e);
             return 1;
         }
     };
+    let r = pam.change_password("passwd", &target, old.as_deref(), &new1);
     sys::zeroize_string(&mut new1);
     sys::zeroize_string(&mut new2);
-    if let Err(e) = db.set_password(&target, &hash) {
-        err("passwd", &e);
-        return 1;
+    if let Some(mut o) = old {
+        sys::zeroize_string(&mut o);
     }
-    match save_db("passwd", &db) {
+    match r {
         Ok(()) => 0,
-        Err(rc) => rc,
+        Err(e) => {
+            err("passwd", &e);
+            1
+        }
     }
 }
 

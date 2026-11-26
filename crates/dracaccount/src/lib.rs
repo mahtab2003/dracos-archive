@@ -320,13 +320,24 @@ pub fn validate_name(name: &str) -> Result<(), String> {
 /// least [`MIN_PASSWORD_LEN`] characters, not equal to the username.
 /// Password *history* is not in v1 (design-doc debt).
 pub fn check_password_policy(password: &str, username: &str) -> Result<(), String> {
+    check_password_policy_len(password, username, MIN_PASSWORD_LEN)
+}
+
+/// Password policy with an explicit minimum length. `dracpam` reads
+/// `minlen=` from `/etc/dracpam.conf` and calls this; the default is
+/// [`MIN_PASSWORD_LEN`]. The rules are the same as
+/// [`check_password_policy`]: non-empty, at least `min_len`
+/// characters, not equal to the username.
+pub fn check_password_policy_len(
+    password: &str,
+    username: &str,
+    min_len: usize,
+) -> Result<(), String> {
     if password.is_empty() {
         return Err("empty password not allowed".to_string());
     }
-    if password.chars().count() < MIN_PASSWORD_LEN {
-        return Err(format!(
-            "password must be at least {MIN_PASSWORD_LEN} characters"
-        ));
+    if password.chars().count() < min_len {
+        return Err(format!("password must be at least {min_len} characters"));
     }
     if password == username {
         return Err("password must not be the username".to_string());
@@ -936,6 +947,17 @@ mod tests {
         assert!(check_password_policy("short", "drac").is_err());
         assert!(check_password_policy("drac", "drac").is_err());
         assert!(check_password_policy("12345678", "drac").is_ok());
+    }
+
+    #[test]
+    fn password_policy_custom_minlen() {
+        // M2: dracpam reads minlen= from /etc/dracpam.conf.
+        assert!(check_password_policy_len("ten_chars!", "drac", 12).is_err());
+        assert!(check_password_policy_len("twelve_chars", "drac", 12).is_ok());
+        assert!(check_password_policy_len("twelve_chars", "twelve_chars", 12).is_err());
+        assert!(check_password_policy_len("", "drac", 1).is_err());
+        // minlen 1 still requires non-empty and not-the-username.
+        assert!(check_password_policy_len("x", "drac", 1).is_ok());
     }
 
     #[test]
