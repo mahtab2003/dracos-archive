@@ -396,6 +396,19 @@ incremental rebuild adds only new objects.
   ignored, 0 warnings. PSK vectors cross-checked with Python
   hashlib and the M3-built `wpa_passphrase` (both agree). Next:
   QEMU scenario against the real wpa_supplicant in the guest.
+  **QEMU scenario IN PROGRESS 2026-11-26:** `MAC80211_HWSIM` verified
+  in `drivers/net/wireless/virtual/Kconfig` (depends only on
+  `MAC80211=y`); `config-kernel-wifi.sh` + `build-kernel-wifi.sh`
+  (commit f6ef24d); config applied on the VPS (`.config.p5` backup,
+  M1 options re-verified); incremental rebuild started 05:47 UTC in
+  screen `dracos-kernel-p5wifi` (hwsim.o built 05:48, objtool pass
+  running 05:55 — slow under VPS RAM pressure, not stalled).
+  Driver `build/phase5/test-m5-boot.py` (commit 5b1d99e, synced):
+  boots the p5m4 image with `mac80211_hwsim.radios=2`, real
+  wpa_supplicant + `dracnet wifi status/list/scan/scan-results`,
+  `wpa_cli` cross-check, disconnect/connect cycle, genconf 64-hex
+  PSK check. No association expected (no AP in the simulated
+  medium) — the control-interface path is what is proven.
 - **M6 — VPN clients + profiles + captive-portal detection + offline
   mode:** `dracnet vpn up/down`, profile switching, captive-portal HTTP
   probe, offline mode (all interfaces down, firewall stays up).
