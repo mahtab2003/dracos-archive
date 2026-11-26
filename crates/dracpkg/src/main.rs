@@ -1,9 +1,12 @@
-//! dracpkg — dracOS package tool (Phase 6, M1).
+//! dracpkg — dracOS package tool (Phase 6, M1–M2).
 //!
 //! Usage:
 //!   dracpkg build <src-dir> [--key <openssh-key|seed>] [--level N] [-o <out.drac>]
 //!   dracpkg info <file.drac>
 //!   dracpkg verify <file.drac> --pubkey <pub.pem>
+//!   dracpkg sign <file.drac> --key <private-key> [--level N] [-o <out.drac>]
+//!   dracpkg repo-index <arch-dir> --key <private-key> [--channel C] [--generated YYYY-MM-DD]
+//!   dracpkg verify-index <index.json> --pubkey <pub.pem> [--allow-missing-pool]
 //!
 //! `build` reads `<src-dir>/manifest.toml` (without payload fields —
 //! they are computed) plus the payload tree, and writes a signed
@@ -12,9 +15,19 @@
 //! packages only, never for the repo. `verify` checks framing, tar
 //! rules, manifest schema + filename, payload digest and the Ed25519
 //! signature, and exits non-zero on any failure.
+//!
+//! `sign` re-signs a package's manifest with a real key (the key
+//! file must be owner-private, mode 600 or stricter; key material
+//! is never printed). `repo-index` regenerates an arch directory's
+//! `index.json` + `index.json.sig` from its `pool/` and signs the
+//! index. `verify-index` checks an index's signature, schema and
+//! pool hashes. Signing runs on the build host only; the private
+//! key is never copied to a guest image.
 
 use dracpkg::package::{self, BuildInput};
-use std::path::PathBuf;
+use dracpkg::repo;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn usage() -> ! {
@@ -22,6 +35,9 @@ fn usage() -> ! {
     eprintln!("  dracpkg build <src-dir> [--key <openssh-key|seed>] [--level N] [-o <out.drac>]");
     eprintln!("  dracpkg info <file.drac>");
     eprintln!("  dracpkg verify <file.drac> --pubkey <pub.pem>");
+    eprintln!("  dracpkg sign <file.drac> --key <private-key> [--level N] [-o <out.drac>]");
+    eprintln!("  dracpkg repo-index <arch-dir> --key <private-key> [--channel C] [--generated YYYY-MM-DD]");
+    eprintln!("  dracpkg verify-index <index.json> --pubkey <pub.pem> [--allow-missing-pool]");
     std::process::exit(2);
 }
 
@@ -34,8 +50,38 @@ fn main() -> ExitCode {
         "build" => cmd_build(&argv[2..]),
         "info" => cmd_info(&argv[2..]),
         "verify" => cmd_verify(&argv[2..]),
+        "sign" => cmd_sign(&argv[2..]),
+        "repo-index" => cmd_repo_index(&argv[2..]),
+        "verify-index" => cmd_verify_index(&argv[2..]),
         _ => usage(),
     }
+}
+
+/// Write a file atomically: temp file in the same directory, then
+/// rename, so a crash mid-write never leaves a half-written
+/// package or index behind.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let tmp = parent.join(format!(".dracpkg-tmp-{}", std::process::id()));
+    fs::write(&tmp, bytes).map_err(|e| format!("cannot write {tmp:?}: {e}"))?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("cannot write {path:?}: {e}")
+    })?;
+    Ok(())
+}
+
+/// Zero a seed in place. Best effort only (no `zeroize` crate in
+/// the workspace); callers invoke it before returning from any
+/// command that loaded a signing key.
+fn zero_seed(seed: &mut [u8; 32]) {
+    for b in seed.iter_mut() {
+        *b = 0;
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
 fn cmd_build(args: &[String]) -> ExitCode {
@@ -229,6 +275,195 @@ fn cmd_verify(args: &[String]) -> ExitCode {
                 pkg.manifest.arch.as_str(),
                 pkg.entries.len().saturating_sub(2),
                 pkg.manifest.payload_size
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("FAIL: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_sign(args: &[String]) -> ExitCode {
+    let mut file: Option<PathBuf> = None;
+    let mut key: Option<PathBuf> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut level = package::ZSTD_LEVEL_RELEASE;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--key" => {
+                i += 1;
+                key = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            "--level" => {
+                i += 1;
+                level = args
+                    .get(i)
+                    .unwrap_or_else(|| usage())
+                    .parse::<u32>()
+                    .unwrap_or_else(|_| {
+                        eprintln!("bad --level");
+                        std::process::exit(2);
+                    });
+                if !(1..=22).contains(&level) {
+                    eprintln!("--level must be 1..22");
+                    return ExitCode::from(2);
+                }
+            }
+            "-o" => {
+                i += 1;
+                out = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            other if !other.starts_with('-') && file.is_none() => {
+                file = Some(PathBuf::from(other));
+            }
+            _ => usage(),
+        }
+        i += 1;
+    }
+    let file = file.unwrap_or_else(|| usage());
+    let key = key.unwrap_or_else(|| usage());
+    let mut seed = match package::load_signing_seed_checked(&key) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("dracpkg sign: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let result = package::resign_package(&file, &seed, level);
+    zero_seed(&mut seed);
+    match result {
+        Ok(bytes) => {
+            let out_path = out.unwrap_or_else(|| file.clone());
+            if let Err(e) = write_atomic(&out_path, &bytes) {
+                eprintln!("dracpkg sign: {e}");
+                return ExitCode::from(1);
+            }
+            println!("signed {} ({} bytes)", out_path.display(), bytes.len());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("dracpkg sign: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_repo_index(args: &[String]) -> ExitCode {
+    let mut dir: Option<PathBuf> = None;
+    let mut key: Option<PathBuf> = None;
+    let mut channel = "stable".to_string();
+    let mut generated: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--key" => {
+                i += 1;
+                key = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            "--channel" => {
+                i += 1;
+                channel = args.get(i).unwrap_or_else(|| usage()).clone();
+            }
+            "--generated" => {
+                i += 1;
+                generated = Some(args.get(i).unwrap_or_else(|| usage()).clone());
+            }
+            other if !other.starts_with('-') && dir.is_none() => {
+                dir = Some(PathBuf::from(other));
+            }
+            _ => usage(),
+        }
+        i += 1;
+    }
+    let dir = dir.unwrap_or_else(|| usage());
+    let key = key.unwrap_or_else(|| usage());
+    let generated = generated.unwrap_or_else(repo::today_utc);
+    let mut seed = match package::load_signing_seed_checked(&key) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("dracpkg repo-index: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let result = repo::build_index(&dir, &channel, &generated, &seed);
+    zero_seed(&mut seed);
+    match result {
+        Ok((index_bytes, sig)) => {
+            let index_path = dir.join("index.json");
+            let sig_path = repo::index_sig_path(&index_path);
+            if let Err(e) =
+                write_atomic(&index_path, &index_bytes).and_then(|()| write_atomic(&sig_path, &sig))
+            {
+                eprintln!("dracpkg repo-index: {e}");
+                return ExitCode::from(1);
+            }
+            let count = repo::parse_index(std::str::from_utf8(&index_bytes).unwrap_or(""))
+                .map(|idx| idx.packages.len())
+                .unwrap_or(0);
+            println!(
+                "index {} ({}): {} packages, {} bytes, signed {}",
+                dir.display(),
+                channel,
+                count,
+                index_bytes.len(),
+                index_path.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("dracpkg repo-index: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_verify_index(args: &[String]) -> ExitCode {
+    let mut file: Option<PathBuf> = None;
+    let mut pubkey_path: Option<PathBuf> = None;
+    let mut allow_missing_pool = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--pubkey" => {
+                i += 1;
+                pubkey_path = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            "--allow-missing-pool" => {
+                allow_missing_pool = true;
+            }
+            other if !other.starts_with('-') && file.is_none() => {
+                file = Some(PathBuf::from(other));
+            }
+            _ => usage(),
+        }
+        i += 1;
+    }
+    let file = file.unwrap_or_else(|| usage());
+    let pubkey_path = pubkey_path.unwrap_or_else(|| usage());
+    let pubkey = match package::load_pubkey(&pubkey_path) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("dracpkg verify-index: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    match repo::verify_index(&file, &pubkey, allow_missing_pool) {
+        Ok(index) => {
+            println!(
+                "OK: index {} / {} (generated {}), {} packages, signature valid (key {}…), pool {}",
+                index.channel,
+                index.arch.as_str(),
+                index.generated,
+                index.packages.len(),
+                repo::pubkey_fingerprint(&pubkey),
+                if allow_missing_pool {
+                    "not checked"
+                } else {
+                    "hashes match"
+                }
             );
             ExitCode::SUCCESS
         }

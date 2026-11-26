@@ -51,12 +51,11 @@ the signed Vercel repo live; groups/editions working; atomic sysupgrade
    `index.json` bytes (Phase 0 scheme, unchanged). Per-package
    signatures are `manifest.toml.sig` (raw 64 bytes) over the exact
    `manifest.toml` bytes, stored as the second tar entry.
-   **Open question carried from Phase 0:** the tool that produced
-   the Phase 0 `.sig` files was never recorded. M2 verifies them
-   with the new Rust verifier; if they do not verify as raw
-   Ed25519-over-bytes, they are re-signed canonically with
-   `dracpkg sign` and the finding is recorded — the repo contents
-   are unchanged, only the signature bytes.
+   **Open question carried from Phase 0 — ANSWERED in M2
+   (2026-11-26):** all four Phase 0 `index.json.sig` files verify
+   with the new Rust verifier as raw Ed25519 over the exact index
+   bytes, so no re-signing was needed and the producing tool no
+   longer matters. The repo contents are unchanged.
 4. **No arbitrary scriptlets in v1.** Plan §5H says "scriptlet
    sandboxing". A shell scriptlet that runs as root at install time
    is the largest attack surface in any package manager, and a
@@ -134,7 +133,10 @@ Rules enforced by the parser (all failures are hard errors):
   mismatch means the package is corrupt or tampered with — never
   installed.
 - `name`/`version`/`arch` must match the filename
-  `<name>_<version>_<arch>.drac`.
+  `<name>_<version>_<arch>.drac`. **Parser note (M2):** the
+  filename is split left-to-right — names/versions never contain
+  `_`, but `x86_64` does, so a right-split reads the arch as
+  `64`.
 - Tar validation on read (all hard errors): first entry is
   `manifest.toml`, second is `manifest.toml.sig`; entry count
   ≤ 100,000; total uncompressed size ≤ 2 GiB; no absolute paths;
@@ -192,6 +194,14 @@ whose sha256/size does not match the index is never installed.
   canonically if they do not verify (see decision 3). Key hygiene:
   signing runs on the build VPS only; the private key is never
   copied to the guest image.
+  **DONE 2026-11-26 (commit pending):** all three commands land in
+  `crates/dracpkg/src/repo.rs` (+ `resign_package` in `package.rs`).
+  Outcome: all 4 Phase 0 `.sig` files VERIFY — no re-signing
+  needed (see decision 3). `repo-index` reproduces the Phase 0
+  x86_64 `index.json` byte for byte on a scratch copy. New debt:
+  `dracpkg info | head` panics on EPIPE (M1 behaviour); `build
+  --key` does not enforce 600 perms (only `sign`/`repo-index`
+  do) — both M7 hardening items.
 - **M3 — repo client + migration:** `dracpkg update` (fetch +
   verify index per arch/channel; file:// + http:// native,
   https:// via `curl`), `dracpkg search <term>`, `dracpkg show

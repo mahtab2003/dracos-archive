@@ -5,6 +5,7 @@
 //! part of the M7 gate; also runnable locally with `cargo test`.
 
 use dracpkg::manifest;
+use dracpkg::repo;
 use dracpkg::tar;
 use dracpkg::version::{Constraint, Version};
 
@@ -112,6 +113,23 @@ fn fuzz_version_and_constraints() {
         if let Ok(text) = std::str::from_utf8(&data) {
             let _ = Version::parse(text);
             let _ = Constraint::parse(text);
+        }
+    }
+}
+
+const GOOD_INDEX: &str = "{\n  \"repo\": \"dracos\",\n  \"channel\": \"stable\",\n  \"arch\": \"x86_64\",\n  \"generated\": \"2026-11-24\",\n  \"packages\": [\n    {\n      \"name\": \"hello-drac\",\n      \"version\": \"0.1.0\",\n      \"arch\": \"x86_64\",\n      \"file\": \"pool/hello-drac_0.1.0_x86_64.drac\",\n      \"sha256\": \"7ff855fb0b5c087018fed3acd2c7eed5345b47f4cbce42973c8db9d9f900e33d\",\n      \"size\": 352\n    }\n  ]\n}\n";
+
+#[test]
+fn fuzz_index_json() {
+    // The index comes from the network, so its parser is attack
+    // surface: mutated inputs must never panic, only accept/reject.
+    let mut rng = Prng(0xD9AC_0604);
+    for _ in 0..3000 {
+        let mut data = GOOD_INDEX.as_bytes().to_vec();
+        mutate(&mut rng, &mut data);
+        if let Ok(text) = std::str::from_utf8(&data) {
+            let _ = repo::parse_json(text);
+            let _ = repo::parse_index(text);
         }
     }
 }

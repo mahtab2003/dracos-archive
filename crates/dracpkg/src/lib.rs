@@ -1,4 +1,4 @@
-//! dracpkg — dracOS package manager (Phase 6, M1).
+//! dracpkg — dracOS package manager (Phase 6, M1–M2).
 //!
 //! The `.drac` format (tar+zstd, signed manifest) plus the tools to
 //! build and verify packages. No external crates: the manifest
@@ -7,7 +7,8 @@
 //! (design decision 2); the trust boundary is the validation in
 //! this crate, not the codec.
 //!
-//! M1 scope: `build` / `info` / `verify`. Install, repo client and
+//! M1 scope: `build` / `info` / `verify`. M2 scope: `sign` /
+//! `repo-index` / `verify-index`. Install, repo client and
 //! sysupgrade land in M3–M5.
 
 pub mod crypto;
@@ -15,5 +16,6 @@ pub mod ed25519;
 pub mod keyfile;
 pub mod manifest;
 pub mod package;
+pub mod repo;
 pub mod tar;
 pub mod version;

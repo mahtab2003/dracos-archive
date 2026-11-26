@@ -391,6 +391,73 @@ pub fn load_pubkey(path: &Path) -> Result<[u8; 32], String> {
     keyfile::parse_spki_pem(&text)
 }
 
+/// Check that a signing-key file is private to its owner: no group
+/// or other access bits. Refuses loudly — a repo signing key that
+/// other users on the build host can read is a compromised key.
+/// (Unix only; on other platforms this is a no-op.)
+pub fn check_key_permissions(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let md = fs::metadata(path).map_err(|e| format!("cannot stat {path:?}: {e}"))?;
+        let mode = md.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Err(format!(
+                "signing key {path:?} has mode {mode:03o}: remove group/other access (chmod 600)"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Load a signing key with the permission check enforced. This is
+/// the entry point for repo signing (`sign`, `repo-index`); the
+/// dev-oriented `build` command keeps the unchecked loader so a
+/// throwaway test key in /tmp still works.
+pub fn load_signing_seed_checked(path: &Path) -> Result<[u8; 32], String> {
+    check_key_permissions(path)?;
+    load_signing_seed(path)
+}
+
+/// Re-sign a `.drac` package: replace (or insert, if the package
+/// has none yet — the Phase 0 dummy is unsigned) the
+/// `manifest.toml.sig` entry with a fresh Ed25519 signature over
+/// the manifest bytes, and re-compress with zstd. The manifest
+/// bytes themselves are untouched, so the payload digest still
+/// matches; the package is NOT re-validated here — signing a
+/// package does not make it valid, and `verify` still has to pass
+/// before it is published. Output is always zstd framing, never
+/// gzip (read-only legacy path).
+pub fn resign_package(path: &Path, seed: &[u8; 32], zstd_level: u32) -> Result<Vec<u8>, String> {
+    let compressed = fs::read(path).map_err(|e| format!("cannot read {path:?}: {e}"))?;
+    let tar_bytes = decompress_drac(&compressed)?;
+    let mut entries = tar::read_tar(&tar_bytes)?;
+    if entries.is_empty()
+        || entries[0].path != "manifest.toml"
+        || entries[0].kind != EntryKind::File
+    {
+        return Err("first tar entry must be manifest.toml".to_string());
+    }
+    let signature = ed25519::sign(seed, &entries[0].data);
+    let sig_entry = Entry {
+        path: "manifest.toml.sig".to_string(),
+        kind: EntryKind::File,
+        mode: 0o644,
+        size: 64,
+        data: signature.to_vec(),
+    };
+    if entries.len() > 1
+        && entries[1].path == "manifest.toml.sig"
+        && entries[1].kind == EntryKind::File
+    {
+        entries[1] = sig_entry;
+    } else {
+        entries.insert(1, sig_entry);
+    }
+    let tar_out = tar::write_tar(&entries)?;
+    zstd_compress(&tar_out, zstd_level)
+}
+
 /// Verify the sha256 of raw bytes (helper for tests/CLI).
 pub fn sha256_of(data: &[u8]) -> [u8; 32] {
     sha256(data)
@@ -529,5 +596,57 @@ mod tests {
         assert_eq!(entries[0].path, "manifest.toml");
         let text = std::str::from_utf8(&entries[0].data).unwrap();
         assert!(text.contains("hello-drac"));
+    }
+
+    #[test]
+    fn resign_roundtrip_and_new_key() {
+        if !zstd_present() {
+            eprintln!("SKIP: zstd CLI is not installed on this host (VPS is the arbiter)");
+            return;
+        }
+        let dir = fixture_dir();
+        let bytes = build_package(&BuildInput {
+            src_dir: dir.clone(),
+            seed: test_seed(),
+            zstd_level: 19,
+        })
+        .unwrap();
+        let out = std::env::temp_dir().join("hello-drac_0.2.0_x86_64.drac");
+        fs::write(&out, &bytes).unwrap();
+        // Same key + same level: re-signing is byte-identical
+        // (deterministic tar + deterministic zstd).
+        let resigned = resign_package(&out, &test_seed(), 19).unwrap();
+        assert_eq!(resigned, bytes);
+        assert!(verify_package(&out, &test_pubkey()).is_ok());
+        // A different key: old pubkey fails, new pubkey passes.
+        let mut other = [0u8; 32];
+        other[31] = 7;
+        let resigned2 = resign_package(&out, &other, 19).unwrap();
+        assert_ne!(resigned2, bytes);
+        fs::write(&out, &resigned2).unwrap();
+        assert!(verify_package(&out, &test_pubkey()).is_err());
+        assert!(verify_package(&out, &ed25519::public_key(&other)).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_file(&out);
+    }
+
+    #[test]
+    fn key_permission_check() {
+        let key_path = std::env::temp_dir().join("dracpkg-m2-key.pem");
+        fs::write(
+            &key_path,
+            b"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&key_path, fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(check_key_permissions(&key_path).is_err());
+            assert!(load_signing_seed_checked(&key_path).is_err());
+            fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(check_key_permissions(&key_path).is_ok());
+        }
+        let _ = fs::remove_file(&key_path);
     }
 }
