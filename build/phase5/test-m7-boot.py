@@ -96,11 +96,17 @@ ETH0_DHCP = (
 )
 # 44-char base64 of 32 zero bytes: syntactically valid WireGuard key.
 KEY44 = "A" * 43 + "="
+# A DIFFERENT valid key for the peer: the fixture must NOT reuse
+# KEY44 for peer-public-key — `vpn show` legitimately prints the
+# peer public key (labelled `peer`, see vpn.rs `describe()`), so
+# aliasing the two keys made "never prints the private key" fail
+# whenever the peer line survived the echo filter (M7 gate run 3).
+PEER44 = "B" * 43 + "="
 VPN_GOOD = (
     "interface = wg0\\n"
     f"private-key = {KEY44}\\n"
     "address = 10.99.0.2/24\\n"
-    f"peer-public-key = {KEY44}\\n"
+    f"peer-public-key = {PEER44}\\n"
     "endpoint = 10.0.2.2:51899\\n"
     "allowed-ips = 10.99.0.0/24\\n"
     "persistent-keepalive = 25\\n"
@@ -236,6 +242,11 @@ def scenario_corrupt_profiles(guest, chk):
         real = "\n".join(l for l in out.split("\n") if "\x1b[K" not in l)
         chk.record("good vpn show never prints the private key",
                    KEY44 not in real)
+        # The peer public key IS shown (labelled `peer`); asserting
+        # it appears proves the check above is distinguishing the
+        # two keys rather than the output being empty.
+        chk.record("good vpn show prints the peer public key",
+                   PEER44 in real)
 
 
 def scenario_killed_dracnet(guest, chk):
