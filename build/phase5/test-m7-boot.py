@@ -303,9 +303,13 @@ def scenario_firewall_bypass(guest, chk):
     run_rc(guest, chk,
            "bash -c 'test $(nft list ruleset | grep -c \"udp .* accept\") -eq 1'",
            "exactly one UDP accept line (the DHCP rule, nothing broad)")
+    # NOTE (M7 gate run 1): nft lists a limit rule with its implicit
+    # burst — `limit rate 5/minute burst 5 packets accept` — so the
+    # rendered string `... 5/minute accept` never appears verbatim
+    # in `nft list` output. Match up to the rate, not the verdict.
     run_rc(guest, chk,
            "nft list ruleset | grep -q "
-           "'tcp dport 22 ct state new limit rate 5/minute accept'",
+           "'tcp dport 22 ct state new limit rate 5/minute'",
            "SSH is rate-limited to 5/minute")
     # An attacker rule inserted directly must not survive a re-apply
     # (the M4b flush fix): apply restores the closed ruleset.
@@ -321,14 +325,19 @@ def scenario_firewall_bypass(guest, chk):
            "! nft list ruleset | grep -q 31337",
            "re-apply flushes the attacker hole")
     # A widened config still keeps the DHCP rule and the SSH limit.
-    ok, mark = run_rc(guest, chk, "dracnet wall show --tcp 80",
-                      "wall show --tcp 80 RC=0")
+    # NOTE (M7 gate run 1): `--tcp` REPLACES the allow list (M4:
+    # `wall apply --tcp 80` must block SSH), so 22 has to be named
+    # explicitly to keep SSH — `--tcp 80` alone drops it by design.
+    ok, mark = run_rc(guest, chk, "dracnet wall show --tcp 22,80",
+                      "wall show --tcp 22,80 RC=0")
     if ok:
         out = guest.buf[mark:].decode(errors="replace")
         chk.record("widened ruleset still has the DHCP rule",
                    "udp sport 67 udp dport 68 accept" in out)
         chk.record("widened ruleset still rate-limits SSH",
                    "tcp dport 22 ct state new limit rate 5/minute accept" in out)
+        chk.record("widened ruleset opens TCP 80",
+                   "tcp dport { 80 } accept" in out)
     run_rc(guest, chk, "dracnet wall apply",
            "restore the default wall RC=0")
 

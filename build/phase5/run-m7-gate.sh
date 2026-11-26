@@ -34,7 +34,7 @@ step() {
 }
 
 step workspace cargo test --release --workspace
-step fmt cargo fmt --check --workspace
+step fmt cargo fmt --all --check
 step fuzz-m2 cargo test -p dracnet --release --test fuzz_parsers -- --nocapture
 step fuzz-m7 cargo test -p dracnet --release --test fuzz_parsers_m7 -- --nocapture
 step sysroot-build build/phase3/build-sysroot.sh build
