@@ -255,7 +255,13 @@ check_rc "password unchanged after failed change-password" 0 run_key "$IN" get w
 feed "$IN" "$NEWPW"
 check_rc "unlock --login with new password" 0 run_key_sudo "$IN" unlock --login drac
 feed "$IN" "$PW" "$PW"
-check_rc "change-password back to the first password" 0 run_key "$IN" change-password
+# run_key_sudo, not run_key: change-password authenticates via the
+# session key (obtain_key tries the key file first), and the key file
+# is 0600 owned by the fixture uid 60001 — the invoking user (1001)
+# cannot read it, so run_key falls back to the password prompt, reads
+# the first fed line as the CURRENT password, and fails. Every other
+# session-key check already uses run_key_sudo for the same reason.
+check_rc "change-password back to the first password" 0 run_key_sudo "$IN" change-password
 check_rc "session key refreshed after change-password" 0 run_key_sudo /dev/null get wifi-home
 check_rc "lock --login at the end" 0 run_key_sudo /dev/null lock --login drac
 
