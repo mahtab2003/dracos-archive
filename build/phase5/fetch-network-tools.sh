@@ -46,6 +46,28 @@
 #                               (primary) + Ubuntu orig (second mirror),
 #                               byte-identical, with the Debian .dsc
 #                               published SHA256 as the pin.)
+#   elfutils        0.196      (latest stable 2026-11-26, sourceware
+#                               NEWS; provides libelf, REQUIRED by
+#                               iproute2's BPF build — found in M3b
+#                               run 2. Only lib/ + libelf/ are built;
+#                               the full build pulls libdw + eu-*
+#                               tools and 0.196's eu-stackprof wants
+#                               C++20. Debian orig + sourceware agree
+#                               byte-identical, Debian .dsc cross-check.)
+#   libcap-ng       0.8.5      (upstream latest per people.redhat.com;
+#                               0.9.6 exists in Ubuntu 2026-09 but the
+#                               upstream release tarball for it is
+#                               unverified — 0.8.5 is what Debian 13
+#                               ships and satisfies openvpn >= 0.6.6.
+#                               REQUIRED by openvpn configure — found
+#                               in M3b run 2. NOTE: the RedHat release
+#                               tarball (460 KB, ships generated
+#                               configure) and the GitHub tag tarball /
+#                               Debian orig (59 KB, source only, needs
+#                               autoreconf) DIFFER — the tag tarball is
+#                               used: Debian .dsc + GitHub v0.8.5
+#                               archive + Debian orig all agree on
+#                               e4be07fd.)
 #
 # Decisions recorded in docs/PHASE5-DESIGN.md (M3):
 #   SSH = dropbear (lightweight; OpenSSH needs an OpenSSL build the
@@ -66,7 +88,7 @@
 # returns 503, so no Manifest cross-checks are used in this script.
 #
 # Usage (runs on the VPS in ~/dracos/build/phase5):
-#   fetch-network-tools.sh        fetch+verify all 11 tarballs
+#   fetch-network-tools.sh        fetch+verify all 13 tarballs
 set -uo pipefail
 cd ~/dracos/build/phase5
 LOG=$PWD/m3a-fetch.log
@@ -87,6 +109,8 @@ DROPBEAR_VER=2026.94
 MBEDTLS_VER=3.6.8
 OPENVPN_VER=2.7.8
 LIBEDIT_VER=20260512-3.1
+ELFUTILS_VER=0.196
+LIBCAPNG_VER=0.8.5
 
 # Verified SHA256 pins (M3a fetch 2026-11-26 00:10 UTC, all verified —
 # two mirrors agree, or published hash / tag check as noted above).
@@ -102,6 +126,8 @@ PIN_DROPBEAR=e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81
 PIN_MBEDTLS=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
 PIN_OPENVPN=c070d1d2440b5a6fca6c2c68645c98cd492116ac36ef4f0946177115532c8e36
 PIN_LIBEDIT=432d5e7ea8b0116dd39f2eca7bc11d0eed77faa6b77ea526ace89907c23ea4a0
+PIN_ELFUTILS=fd5cc6b77ad6773cac93cb3f415f9318ac3b3455eecf801f6b4a742c4f6c7209
+PIN_LIBCAPNG=e4be07fdd234f10b866433f224d183626003c65634ed0552b02e654a380244c2
 
 # fetch_two_mirrors $name $file $url1 $url2 — download from mirror 1,
 # re-download from mirror 2, require byte-identical SHA256 (same method
@@ -243,7 +269,47 @@ fetch_single() {
     fi
   fi
 
-  echo "FETCH DONE: all 11 tarballs verified"
+  # elfutils: sourceware (primary) + Debian orig (second mirror),
+  # byte-identical 2026-11-26. The Debian .dsc publishes the orig
+  # tarball's SHA256 — cross-check the pin.
+  fetch_two_mirrors "elfutils-$ELFUTILS_VER" "elfutils-${ELFUTILS_VER}.tar.bz2" \
+    "https://sourceware.org/elfutils/ftp/${ELFUTILS_VER}/elfutils-${ELFUTILS_VER}.tar.bz2" \
+    "http://deb.debian.org/debian/pool/main/e/elfutils/elfutils_${ELFUTILS_VER}.orig.tar.bz2"
+  eu_dsc=$(curl -fsSL --max-time 120 "http://deb.debian.org/debian/pool/main/e/elfutils/elfutils_${ELFUTILS_VER}-1.dsc" 2>/dev/null) || {
+    echo "elfutils WARNING: .dsc unreachable, skipping published-hash check"; eu_dsc=""
+  }
+  if [ -n "$eu_dsc" ]; then
+    eu_want=$(printf '%s\n' "$eu_dsc" | awk '/^Checksums-Sha256:/{s=1;next} /^Files:/{s=0} s && $3=="elfutils_'"${ELFUTILS_VER}"'.orig.tar.bz2" {print $1}')
+    [ -n "$eu_want" ] || { echo "elfutils WARNING: no orig entry in .dsc"; eu_want=""; }
+    if [ -n "$eu_want" ]; then
+      eu_have=$(sha256sum "sources/elfutils-${ELFUTILS_VER}.tar.bz2" | awk '{print $1}')
+      [ "$eu_have" = "$eu_want" ] || { echo "elfutils SHA256 MISMATCH vs Debian .dsc: $eu_have vs $eu_want"; exit 1; }
+      echo "elfutils SHA256 OK vs Debian .dsc published hash"
+    fi
+  fi
+
+  # libcap-ng: the Debian orig tarball is the primary source and the
+  # GitHub tag archive (v0.8.5) the second mirror — verified
+  # byte-identical 2026-11-26. Do NOT use the RedHat release tarball:
+  # it is a different file (460 KB, ships generated configure) with no
+  # second mirror. The Debian .dsc publishes the orig tarball's SHA256.
+  fetch_two_mirrors "libcap-ng-$LIBCAPNG_VER" "libcap-ng-${LIBCAPNG_VER}.tar.gz" \
+    "http://deb.debian.org/debian/pool/main/libc/libcap-ng/libcap-ng_${LIBCAPNG_VER}.orig.tar.gz" \
+    "https://github.com/stevegrubb/libcap-ng/archive/refs/tags/v${LIBCAPNG_VER}.tar.gz"
+  cn_dsc=$(curl -fsSL --max-time 120 "http://deb.debian.org/debian/pool/main/libc/libcap-ng/libcap-ng_${LIBCAPNG_VER}-4.dsc" 2>/dev/null) || {
+    echo "libcap-ng WARNING: .dsc unreachable, skipping published-hash check"; cn_dsc=""
+  }
+  if [ -n "$cn_dsc" ]; then
+    cn_want=$(printf '%s\n' "$cn_dsc" | awk '/^Checksums-Sha256:/{s=1;next} /^Files:/{s=0} s && $3=="libcap-ng_'"${LIBCAPNG_VER}"'.orig.tar.gz" {print $1}')
+    [ -n "$cn_want" ] || { echo "libcap-ng WARNING: no orig entry in .dsc"; cn_want=""; }
+    if [ -n "$cn_want" ]; then
+      cn_have=$(sha256sum "sources/libcap-ng-${LIBCAPNG_VER}.tar.gz" | awk '{print $1}')
+      [ "$cn_have" = "$cn_want" ] || { echo "libcap-ng SHA256 MISMATCH vs Debian .dsc: $cn_have vs $cn_want"; exit 1; }
+      echo "libcap-ng SHA256 OK vs Debian .dsc published hash"
+    fi
+  fi
+
+  echo "FETCH DONE: all 13 tarballs verified"
   # Re-verify every tarball against its recorded pin (guards a later
   # re-run against a changed file on disk).
   for spec in \
@@ -257,11 +323,13 @@ fetch_single() {
     "dropbear-${DROPBEAR_VER}.tar.bz2:$PIN_DROPBEAR" \
     "mbedtls-${MBEDTLS_VER}.tar.bz2:$PIN_MBEDTLS" \
     "openvpn-${OPENVPN_VER}.tar.gz:$PIN_OPENVPN" \
-    "libedit-${LIBEDIT_VER}.tar.gz:$PIN_LIBEDIT"; do
+    "libedit-${LIBEDIT_VER}.tar.gz:$PIN_LIBEDIT" \
+    "elfutils-${ELFUTILS_VER}.tar.bz2:$PIN_ELFUTILS" \
+    "libcap-ng-${LIBCAPNG_VER}.tar.gz:$PIN_LIBCAPNG"; do
     f="${spec%%:*}"; want="${spec##*:}"
     have=$(sha256sum "sources/$f" | awk '{print $1}')
     [ "$have" = "$want" ] || { echo "PIN MISMATCH for $f: $have vs $want"; exit 1; }
   done
-  echo "PIN CHECK DONE: all 11 tarballs match recorded pins"
-  ls -l sources/ | grep -E "iproute2|libmnl|libnftnl|nftables|libnl|wpa_supplicant|wireguard-tools|dropbear|mbedtls|openvpn|libedit"
+  echo "PIN CHECK DONE: all 13 tarballs match recorded pins"
+  ls -l sources/ | grep -E "iproute2|libmnl|libnftnl|nftables|libnl|wpa_supplicant|wireguard-tools|dropbear|mbedtls|openvpn|libedit|elfutils|libcap-ng"
 } 2>&1 | tee "$LOG"

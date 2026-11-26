@@ -3,7 +3,8 @@
 # in order, continuing past individual failures, then prints a staged
 # tools inventory. Appends everything to m3b-all.log. Run in a named
 # screen session:
-#   screen -dmS dracos-network-m3b ./run-m3b.sh M3B fetch libmnl libnftnl nftables libnl iproute2 wgtools mbedtls openvpn dropbear wpa verify
+#   screen -dmS dracos-network-m3b ./run-m3b.sh M3B fetch libmnl libnftnl libedit nftables libnl elfutils iproute2 wgtools mbedtls libcapng openvpn dropbear wpa verify
+# (Steps already DONE in an earlier run are omitted from the resume list.)
 set -u
 cd ~/dracos/build/phase5
 TAG="$1"; shift
