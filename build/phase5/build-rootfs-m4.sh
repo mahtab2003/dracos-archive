@@ -1,0 +1,220 @@
+#!/bin/bash
+# dracOS Phase 5 M4b — assemble the network Core rootfs for QEMU
+# integration testing.
+#
+# Base is the Phase 3 M4c rootfs staging (~/dracos/rootfs-m4c/x86_64,
+# untouched). On top of it this installs:
+#   - the NEW sysroot dracinit (with the /dev/pts devpts mount) at
+#     /sbin/dracinit, and the NEW sysroot dracnet at /usr/bin/dracnet
+#   - the M3 network tools from ~/dracos/build/phase5/staging/network
+#     (iproute2, nftables, wireguard-tools, dropbear, openvpn,
+#     wpa_supplicant) — curated, no man pages/docs/locales/headers
+#   - /etc/dracnet/eth0.conf (DHCP profile for QEMU user-net)
+#   - dropbear host keys (generated at build time with dropbearkey
+#     in a chroot — TEST IMAGE ONLY; production must generate them
+#     at first boot, recorded as debt in the design doc)
+#   - an SSH test keypair (generated on the VPS at
+#     build/phase5/ssh-test-key if absent — private key NEVER leaves
+#     the VPS, never committed) whose public key goes into
+#     /root/.ssh/authorized_keys and /home/drac/.ssh/authorized_keys
+#
+# Shared libraries come from the sysroot via the readelf NEEDED loop,
+# exactly as in Phase 4 M6, so every binary resolves under the sysroot
+# loader. Output: ~/dracos/images/x86_64/initramfs-p5m4-6.18.65-dracos.cpio.gz
+#
+# Usage: build-rootfs-m4.sh build   (foreground, light; ~1-2 min)
+set -uo pipefail
+cd ~/dracos/build/phase5
+SRC=~/dracos/rootfs-m4c/x86_64
+DST=~/dracos/rootfs-p5m4/x86_64
+OUT=~/dracos/images/x86_64
+BIN=~/dracos/target-sysroot/release
+SYSROOT=~/dracos/sysroot/x86_64
+STAGE=$PWD/staging/network
+LOG=$PWD/rootfs-p5m4-x86_64.log
+
+# Curated tool list (relative to the staging tree). Kept to what the
+# M4 QEMU driver uses; the full staging tree stays on the VPS.
+TOOLS="
+sbin/ip sbin/tc sbin/ss sbin/bridge
+usr/sbin/nft usr/sbin/dropbear usr/sbin/openvpn
+usr/sbin/wpa_supplicant usr/sbin/wpa_cli usr/sbin/wpa_passphrase
+usr/bin/wg usr/bin/wg-quick usr/bin/dbclient
+usr/bin/dropbearkey usr/bin/dropbearconvert
+"
+
+build() {
+  [ -d "$SRC" ] || { echo "M4c rootfs missing ($SRC)"; exit 1; }
+  [ -x "$BIN/dracnet" ] || { echo "sysroot dracnet missing ($BIN/dracnet — run build-sysroot.sh build)"; exit 1; }
+  [ -x "$BIN/dracinit" ] || { echo "sysroot dracinit missing ($BIN/dracinit — run build-sysroot.sh build)"; exit 1; }
+  [ -d "$STAGE" ] || { echo "network staging missing ($STAGE — run build-network-tools.sh)"; exit 1; }
+  for t in $TOOLS; do
+    [ -e "$STAGE/$t" ] || { echo "staged tool missing: $STAGE/$t"; exit 1; }
+  done
+  which cpio gzip python3 readelf ssh-keygen >/dev/null 2>&1 || { echo "cpio/gzip/python3/readelf/ssh-keygen missing"; exit 1; }
+
+  echo "=== rootfs-p5m4 build started $(date -u +%FT%TZ) ===" | tee "$LOG"
+
+  # Fresh staging copy (dracOS artefact; the M4c rootfs is untouched).
+  rm -rf "$DST"
+  mkdir -p "$(dirname "$DST")"
+  cp -a "$SRC" "$DST" || { echo "staging copy failed"; exit 1; }
+  [ -x "$DST/bin/busybox" ] || { echo "staging copy incomplete (no busybox)"; exit 1; }
+  echo "staging copied from M4c rootfs: $(find "$DST" | wc -l) entries" | tee -a "$LOG"
+
+  # Guard for the cp-dereference bug (found 2026-11-25 in Phase 4):
+  # plain `cp -a` FOLLOWS a destination symlink and overwrites the
+  # target file. Record busybox's size now and verify it after.
+  BUSYBOX_SIZE=$(stat -c %s "$DST/bin/busybox")
+  OLD_INIT_SIZE=$(stat -c %s "$DST/sbin/dracinit")
+
+  # New dracinit (devpts mount) + dracnet (DHCP/DNS client).
+  cp --remove-destination "$BIN/dracinit" "$DST/sbin/dracinit"
+  cp "$BIN/dracnet" "$DST/usr/bin/dracnet"
+  echo "dracinit: $OLD_INIT_SIZE -> $(stat -c %s "$DST/sbin/dracinit") bytes" | tee -a "$LOG"
+  echo "dracnet: $(stat -c %s "$DST/usr/bin/dracnet") bytes" | tee -a "$LOG"
+  # The new dracinit must contain the devpts mount (not the M4c one).
+  strings "$DST/sbin/dracinit" | grep -q "/dev/pts" || { echo "dracinit lacks /dev/pts (stale sysroot build?)"; exit 1; }
+  echo "dracinit contains /dev/pts" | tee -a "$LOG"
+
+  # Network tools (--remove-destination: /bin/ip etc. may be busybox
+  # symlinks in the base image; the symlink itself must be replaced).
+  N=0
+  for t in $TOOLS; do
+    mkdir -p "$DST/$(dirname "$t")"
+    cp -a --remove-destination "$STAGE/$t" "$DST/$t" || { echo "copy failed: $t"; exit 1; }
+    N=$((N+1))
+  done
+  echo "network tools installed: $N" | tee -a "$LOG"
+  [ "$(stat -c %s "$DST/bin/busybox")" = "$BUSYBOX_SIZE" ] || { echo "BUSYBOX CORRUPTED by tools copy (size changed)"; exit 1; }
+  echo "busybox intact: $BUSYBOX_SIZE bytes" | tee -a "$LOG"
+
+  # /etc/dracnet/eth0.conf — DHCP profile for QEMU user-net
+  # (10.0.2.0/24: guest .15, gateway .2, DNS .3).
+  mkdir -p "$DST/etc/dracnet"
+  cat > "$DST/etc/dracnet/eth0.conf" <<'EOF'
+# QEMU user-net wired profile — dracnet DHCP (Phase 5 M4).
+interface = eth0
+mode = dhcp
+dns = 10.0.2.3
+EOF
+  echo "profile: /etc/dracnet/eth0.conf (dhcp)" | tee -a "$LOG"
+
+  # Runtime libs: every NEEDED entry of every installed binary must be
+  # present in /lib64, copied from the sysroot — same fixed-point loop
+  # as Phase 4 M6 (transitive deps are only found by rescanning the
+  # libraries themselves until a pass adds nothing).
+  copy_lib() { # $1 = soname; searches sysroot dirs
+    local soname="$1" src=""
+    for d in "$SYSROOT/lib64" "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib"; do
+      [ -e "$d/$soname" ] && { src="$d/$soname"; break; }
+    done
+    [ -n "$src" ] || { echo "MISSING runtime lib: $soname"; exit 1; }
+    cp -L "$src" "$DST/lib64/"
+    echo "  lib $soname <- $src" >> "$LOG"
+  }
+  copy_needed_of() { # $1 = file; copies each missing NEEDED lib; prints 1 if any copied
+    local f="$1" added=0
+    for lib in $(readelf -d "$f" 2>/dev/null | awk '/NEEDED/ {gsub(/[][]/, "", $5); print $5}'); do
+      [ "$lib" = "ld-linux-x86-64.so.2" ] && continue
+      if [ ! -e "$DST/lib64/$lib" ]; then
+        copy_lib "$lib"
+        added=1
+      fi
+    done
+    echo "$added"
+  }
+  for t in $TOOLS; do
+    copy_needed_of "$DST/$t" >/dev/null
+  done
+  copy_needed_of "$DST/usr/bin/dracnet" >/dev/null
+  copy_needed_of "$DST/sbin/dracinit" >/dev/null
+  while true; do
+    added_any=0
+    for libfile in "$DST/lib64/"*.so*; do
+      [ -f "$libfile" ] || continue
+      if [ "$(copy_needed_of "$libfile")" = "1" ]; then
+        added_any=1
+      fi
+    done
+    [ "$added_any" = "0" ] && break
+  done
+  echo "runtime libs in /lib64: $(ls "$DST/lib64" | tr '\n' ' ')" | tee -a "$LOG"
+
+  # Sanity: every new binary resolves under the sysroot loader with NO
+  # --library-path, in exactly the guest's conditions (chroot).
+  NEWBINS="dracnet ip tc ss nft dropbear openvpn wpa_supplicant wpa_cli wg dbclient dropbearkey"
+  for b in $NEWBINS; do
+    case "$b" in
+      dracnet) p="/usr/bin/dracnet";;
+      ip|tc|ss|bridge) p="/sbin/$b";;
+      nft|dropbear|openvpn|wpa_supplicant|wpa_cli|wpa_passphrase) p="/usr/sbin/$b";;
+      wg|wg-quick|dbclient|dropbearkey|dropbearconvert) p="/usr/bin/$b";;
+    esac
+    sudo -n chroot "$DST" /lib64/ld-linux-x86-64.so.2 --list "$p" >/dev/null 2>"$LOG.ldd" || { echo "chroot loader check failed for $b:"; cat "$LOG.ldd"; exit 1; }
+  done
+  echo "chroot loader check: all $(echo $NEWBINS | wc -w) new binaries resolve with no --library-path" | tee -a "$LOG"
+
+  # Functional smoke (chroot, host netns — read-only where it matters).
+  sudo -n chroot "$DST" /usr/bin/dracnet link >"$LOG.dracnet" 2>&1
+  grep -q "lo" "$LOG.dracnet" || { echo "chroot dracnet link smoke failed:"; cat "$LOG.dracnet"; exit 1; }
+  sudo -n chroot "$DST" /usr/sbin/nft --version >"$LOG.nft" 2>&1
+  grep -q "nftables v1.1.7" "$LOG.nft" || { echo "chroot nft smoke failed:"; cat "$LOG.nft"; exit 1; }
+  sudo -n chroot "$DST" /sbin/ip -V >"$LOG.ip" 2>&1
+  grep -q "iproute2" "$LOG.ip" || { echo "chroot ip smoke failed:"; cat "$LOG.ip"; exit 1; }
+  sudo -n chroot "$DST" /usr/bin/wg --version >"$LOG.wg" 2>&1
+  grep -q "wireguard-tools" "$LOG.wg" || { echo "chroot wg smoke failed:"; cat "$LOG.wg"; exit 1; }
+  sudo -n chroot "$DST" /usr/sbin/openvpn --version >"$LOG.ovpn" 2>&1
+  grep -q "OpenVPN 2.7.8" "$LOG.ovpn" || { echo "chroot openvpn smoke failed:"; cat "$LOG.ovpn"; exit 1; }
+  sudo -n chroot "$DST" /usr/sbin/wpa_supplicant -v >"$LOG.wpa" 2>&1
+  grep -q "wpa_supplicant v2.12" "$LOG.wpa" || { echo "chroot wpa smoke failed:"; cat "$LOG.wpa"; exit 1; }
+  sudo -n chroot "$DST" /usr/bin/dracnet wall show >"$LOG.wall" 2>&1
+  grep -q "dracwall" "$LOG.wall" || grep -q "table inet" "$LOG.wall" || { echo "chroot dracnet wall show smoke failed:"; cat "$LOG.wall"; exit 1; }
+  echo "chroot smoke: dracnet link + nft 1.1.7 + ip + wg + openvpn 2.7.8 + wpa_supplicant 2.12 + dracnet wall show all run" | tee -a "$LOG"
+
+  # Dropbear host keys (test image only — production generates these
+  # at first boot). Generated in the chroot so the keys are created by
+  # the exact binary the guest will run.
+  mkdir -p "$DST/etc/dropbear"
+  sudo -n chroot "$DST" /usr/sbin/dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key >"$LOG.dk-rsa" 2>&1 || { echo "dropbearkey rsa failed:"; cat "$LOG.dk-rsa"; exit 1; }
+  sudo -n chroot "$DST" /usr/sbin/dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key >"$LOG.dk-ed" 2>&1 || { echo "dropbearkey ed25519 failed:"; cat "$LOG.dk-ed"; exit 1; }
+  sudo -n chown 0:0 "$DST/etc/dropbear" "$DST/etc/dropbear/"*
+  sudo -n chmod 700 "$DST/etc/dropbear"
+  sudo -n chmod 600 "$DST/etc/dropbear/"*
+  echo "dropbear host keys: rsa + ed25519 generated" | tee -a "$LOG"
+
+  # SSH test keypair (VPS-only; private key never leaves the VPS and
+  # is never committed). Public key into root's and drac's
+  # authorized_keys; dropbear refuses keys with wrong ownership, so
+  # chown/chmod with sudo.
+  KEY=$PWD/ssh-test-key
+  if [ ! -f "$KEY" ]; then
+    ssh-keygen -t ed25519 -N '' -f "$KEY" -C 'dracos-m4-test' >"$LOG.sshkey" 2>&1 || { echo "ssh-keygen failed"; exit 1; }
+    echo "ssh test keypair generated: $KEY" | tee -a "$LOG"
+  else
+    echo "ssh test keypair reused: $KEY" | tee -a "$LOG"
+  fi
+  mkdir -p "$DST/root/.ssh" "$DST/home/drac/.ssh"
+  cp "$KEY.pub" "$DST/root/.ssh/authorized_keys"
+  cp "$KEY.pub" "$DST/home/drac/.ssh/authorized_keys"
+  sudo -n chown -R 0:0 "$DST/root/.ssh"
+  sudo -n chown -R 1000:1000 "$DST/home/drac/.ssh"
+  sudo -n chmod 700 "$DST/root/.ssh" "$DST/home/drac/.ssh"
+  sudo -n chmod 600 "$DST/root/.ssh/authorized_keys" "$DST/home/drac/.ssh/authorized_keys"
+  echo "authorized_keys installed for root + drac" | tee -a "$LOG"
+
+  # Pack the initramfs.
+  mkdir -p "$OUT"
+  echo "rootfs-p5m4 entries: $(find "$DST" | wc -l), size: $(du -sh "$DST" | cut -f1)" | tee -a "$LOG"
+  ( cd "$DST" && find . -print0 | cpio --null -o --format=newc 2>"$LOG.cpio" | gzip -9 > "$OUT/initramfs-p5m4-6.18.65-dracos.cpio.gz" )
+  rc=$?
+  echo "cpio+gzip exit=$rc" | tee -a "$LOG"
+  [ $rc -eq 0 ] || { tail -20 "$LOG.cpio"; exit 1; }
+  echo "initramfs-p5m4: $(du -h "$OUT/initramfs-p5m4-6.18.65-dracos.cpio.gz" | cut -f1)" | tee -a "$LOG"
+  echo "=== rootfs-p5m4 build finished $(date -u +%FT%TZ) ===" | tee -a "$LOG"
+}
+
+case "${1:-}" in
+  build) build ;;
+  *) echo "usage: $0 build"; exit 2 ;;
+esac
