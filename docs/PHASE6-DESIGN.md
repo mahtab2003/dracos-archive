@@ -296,14 +296,40 @@ whose sha256/size does not match the index is never installed.
   carries no `provides` (virtual-name upgrades unsupported);
   `dracpkg info | head` EPIPE panic + `build --key` 600-perms
   gap carried (M7 hardening items, from M2).
-- **M5 — sysupgrade + rollback:** `dracpkg sysupgrade`
-  (snapshot-first via `dracdisk` btrfs snapshot when the root is
-  btrfs; upgrade the `drac-core` group as one transaction;
-  boot-counted rollback: dracinit marks the boot good only after
-  a successful `dracpkg sysupgrade --confirm-boot`, otherwise the
-  previous snapshot is restored on next boot). ext4 image-slot
-  path is M5 stretch — if it does not land, it is recorded debt,
-  not silently dropped. Break-it: power-cut mid-upgrade (M6).
+- **M5 — sysupgrade + rollback — DONE 2026-11-26 (commits bbf03e4 +
+  6fc5c8e + cc205cd):** `dracpkg sysupgrade` (snapshot-first via
+  `dracdisk` btrfs snapshot when the root is btrfs; upgrade the
+  installed set as one transaction; boot-counted rollback:
+  dracinit runs `sysupgrade --boot-check` before services start
+  and `--confirm-boot` once it reaches multi-user). VPS: full
+  workspace 501 passed / 0 failed (dracpkg lib 68, incl. 16
+  sysupgrade tests), fmt clean, fuzz_sysupgrade 1/1 (3,000
+  marker mutations, round-trip stable); M4 CLI e2e 24/24
+  (regression clean); M5 CLI e2e 32/32 (`build/phase6/
+  m5-cli-e2e.sh`: dry-run, upgrade, status, boot-check counting
+  1–3, confirm, operator rollback, 4th-boot rollback, crafted
+  in-progress marker rollback, pending refusal, breaking
+  dependent refused, up-to-date). Marker is a strict format
+  (`<state>/sysupgrade.pending`); snapshot path validated to
+  `<state>/snapshots/` at load time. Two real bugs found and
+  fixed this run: (1) restore dropped the DB record of a newly
+  installed package that failed before its DB write — now
+  guarded; (2) restore deleted the new version's file list
+  unconditionally, so a file the new package merely claimed
+  (preflight refused it over another package's or the user's
+  file) was destroyed — the backup now stores the new record
+  (`<name>.newdb`) and a new-version file is deleted only when
+  the bytes on disk match it (sha256 / symlink target), never
+  when owned by a package outside the transaction (the VPS run
+  caught this: `usr/bin/other` vanished in the first run).
+  Design points: the file-level backup is the rollback path
+  that always exists; the btrfs snapshot is the disaster net
+  (recorded, restorable via `dracdisk snapshot rollback` +
+  reboot — NOT consumed by `--rollback`). Confirm point is
+  "init reached multi-user", not login success (debt, Phase 8).
+  ext4 image-slot path did NOT land (needs bootloader work,
+  Phase 9/20) — recorded debt. Break-it: power-cut mid-upgrade
+  (M6).
 - **M6 — QEMU integration:** sysroot build of `dracpkg` + `zstd`
   CLI staging; new Core rootfs with dracpkg; scenario driver
   `build/phase6/test-m6-boot.py`: build a real package from a
@@ -350,3 +376,10 @@ whose sha256/size does not match the index is never installed.
 - No WPA3-SAE/OWE, HTTPS portal out of scope (Phase 5).
 - OpenVPN 2.7.9 is maintenance debt (Phase 5).
 - dropbear unix-socket forwarding bypass — Phase 7 debt (Phase 5).
+- Sysupgrade confirm point is "init reached multi-user", not
+  login success — a package that breaks getty/login but not
+  service startup would still confirm (M5 debt, Phase 8).
+- ext4 image-slot sysupgrade path did NOT land in M5 (needs
+  bootloader integration) — Phase 9/20 debt.
+- `fuzz_sysupgrade.rs` (M5) joins the M7 gate fuzz set (marker
+  parser, 3,000 mutations).
