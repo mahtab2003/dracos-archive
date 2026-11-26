@@ -7,6 +7,7 @@ description = "dracOS keychain: ChaCha20-Poly1305 vault + PBKDF2, login unlock v
 
 [dependencies]
 dracaccount = { path = "../dracaccount" }
+draclog = { path = "../draclog" }
 
 [[bin]]
 name = "drackey"

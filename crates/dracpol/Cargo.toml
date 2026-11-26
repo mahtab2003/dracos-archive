@@ -1,0 +1,19 @@
+[package]
+name = "dracpol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS policy decisions: /etc/dracpol.conf allow/deny/auth-required per action+user/group"
+
+[[bin]]
+name = "dracpol"
+path = "src/bin/dracpol.rs"
+
+[lib]
+name = "dracpol"
+path = "src/lib.rs"
+
+[dependencies]
+dracaccount = { path = "../dracaccount" }
+dracpam = { path = "../dracpam" }
+draclog = { path = "../draclog" }

@@ -286,6 +286,46 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
 - **M5 — Audit + `dracpol`.** `draclog` audit facility (hash chain,
   `/var/log/dracaudit.log`); `dracpol` crate + `/etc/dracpol.conf`;
   audit events wired into login/dracdo/dracpol/account tools.
+  **Implementation DONE 2026-11-27, VPS verify pending (screen
+  `dracos-p7m5-verify`, log `build/phase7/m5-verify.log`):**
+  `crates/draclog/src/audit.rs` — append-only hash-chained log
+  (`v1|seq|ts|actor|event|subject|result|detail|prev|hash`, SHA-256
+  over the line minus the hash, genesis prev = 64 zeros, `flock`
+  serialisation, fsync per append, file created 0600, `DRAC_AUDIT_LOG`
+  test override; `verify` replays the chain — seq gaps, broken prev
+  links, hash mismatches, malformed lines, and non-0600 mode are all
+  reported; append refuses to extend a corrupt tail); SHA-256 copied
+  from `dracpkg::crypto` into `crates/draclog/src/sha256.rs` (same
+  vectors); `draclog audit verify|show|append` CLI (show filters by
+  event/actor/lines; append is the shell-level entry point).
+  New crate `dracpol` (`lib.rs`: strict `/etc/dracpol.conf` parser —
+  `<action> <subject> <decision>`, first match wins, no match denies;
+  `check` exit 0/1/2, `ask` prompts via the dracpam `dracpol` service;
+  `verify-config`; every decision audited) + `dracpol.conf` default
+  (`reboot/shutdown/poweroff %wheel auth`, `* * deny`) + mutation
+  fuzz (3,000 inputs). Wired: `draclogin` audits `login.ok` /
+  `login.fail` (per attempt + account/session refusals);
+  `dracdod` audits `dracdo.grant` / `dracdo.deny` (no-rule + auth
+  failure; malformed requests from unidentified peers are ring-logged
+  only); account applets audit `account.useradd/usermod/userdel/
+  groupadd/groupmod/groupdel/passwd` on success only (`passwd -S`
+  is a read, not audited); `drackey` audits `drackey.unlock/lock/
+  change-password` (fact only, never a key or password); `dracpol`
+  audits its own decisions. Auditing is best-effort everywhere: a
+  broken audit log is reported and never changes a decision or
+  blocks a login. Local: fmt clean, workspace 584 passed / 7 failed
+  (the 7 known local-only sandbox failures: 1 chmod-as-root + 6
+  dracnet fake-server/live-NTP). REAL BUGS found + fixed during
+  implementation: (1) the audit parser split naively on `|`, so an
+  escaped `\|` in a detail miscounted the fields — parse now splits
+  on unescaped `|` only; (2) the audit file was opened append-only,
+  so the chain-head read failed EBADF — it is opened read+append.
+  `dracpol` added to the sysroot binary lists in
+  `build-sysroot.sh`. E2E `build/phase7/m5-audit-e2e.sh` (§A audit
+  core incl. tamper/delete/corrupt-tail, §B dracpol check/ask,
+  §C account applets, §D dracdo grant/deny, §E drackey, §F draclogin
+  via the M2 unshare harness; all greps fixed-string — a regex `|`
+  would have matched any line, the vacuous-pass trap).
 - **M6 — `dracbox` + QEMU integration.** `dracbox` crate;
   kernel-config check (+ rebuild if needed); new Core rootfs;
   `build/phase7/test-p7-boot.py` scenarios.

@@ -9,6 +9,7 @@ description = "dracOS core utilities — multicall binary (cat/ls/cp/…), no ex
 dracaccount = { path = "../dracaccount" }
 dracpam = { path = "../dracpam" }
 dracsh = { path = "../dracsh" }
+draclog = { path = "../draclog" }
 
 [[bin]]
 name = "drac-coreutils"

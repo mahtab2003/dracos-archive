@@ -17,6 +17,11 @@
 //! On success: `initgroups` + `setgid` + `setuid`, `chdir($HOME)`, set
 //! `USER`/`HOME`/`SHELL`/`PATH`, exec the user's shell as a login shell
 //! (argv[0] `-<basename>`). Three failed attempts → 5 s delay, exit 1.
+//!
+//! Every login outcome is written to the audit log (Phase 7 M5):
+//! `login.ok` on success, `login.fail` on each failed attempt and
+//! each facility refusal — the password itself is never recorded,
+//! only the fact. A broken audit log never blocks a login.
 
 use dracaccount::{parse_group, parse_passwd, supplementary_gids};
 use dracinit::sys::*;
@@ -31,6 +36,14 @@ const MAX_ATTEMPTS: u32 = 3;
 fn log() -> Logger {
     Logger::open(std::path::Path::new(LOG_FILE), false, Level::Info)
         .unwrap_or_else(|_| Logger::console_only(Level::Info))
+}
+
+/// Write one audit event, best-effort: a broken audit log is
+/// reported in the ring log and never blocks the login.
+fn audit(log: &Logger, actor: &str, event: &str, subject: &str, result: &str, detail: &str) {
+    if let Err(e) = draclog::audit::record(actor, event, subject, result, detail) {
+        log.warn("draclogin", &format!("audit log failed: {e}"));
+    }
 }
 
 /// Read one line from stdin with terminal echo disabled (for passwords).
@@ -110,6 +123,7 @@ fn main() -> ExitCode {
             // attacker cannot tell whether the account exists, then fail.
             let _ = read_password("Password: ");
             log.warn("draclogin", &format!("login failed: unknown user '{user}'"));
+            audit(&log, &user, "login.fail", &user, "fail", "unknown user");
             eprintln!("Login incorrect");
             return ExitCode::FAILURE;
         }
@@ -139,6 +153,14 @@ fn main() -> ExitCode {
                     "draclogin",
                     &format!("login failed for '{user}' (attempt {attempts}/{MAX_ATTEMPTS}): {e}"),
                 );
+                audit(
+                    &log,
+                    &user,
+                    "login.fail",
+                    &user,
+                    "fail",
+                    &format!("attempt {attempts}/{MAX_ATTEMPTS}"),
+                );
                 dracaccount::sys::zeroize_string(&mut password);
                 eprintln!("Login incorrect");
             }
@@ -155,13 +177,14 @@ fn main() -> ExitCode {
             "draclogin",
             &format!("login refused for '{user}' by account facility: {e}"),
         );
+        audit(&log, &user, "login.fail", &user, "fail", "account facility");
         eprintln!("Login incorrect");
         return ExitCode::FAILURE;
     }
 
     // Session facility (M4: pam_drackey unlocks the vault at login
-    // with the password just authenticated; M5 will wire the audit
-    // log into it). The password is zeroized right after — it must
+    // with the password just authenticated; M5: the outcome is
+    // audited below). The password is zeroized right after — it must
     // not survive into the user session.
     let mut password = authed_password.take().unwrap_or_default();
     let session = pam.open_session_with_password("login", &user, &password);
@@ -171,6 +194,7 @@ fn main() -> ExitCode {
             "draclogin",
             &format!("login refused for '{user}' by session facility: {e}"),
         );
+        audit(&log, &user, "login.fail", &user, "fail", "session facility");
         eprintln!("Login incorrect");
         return ExitCode::FAILURE;
     }
@@ -178,6 +202,14 @@ fn main() -> ExitCode {
     log.info(
         "draclogin",
         &format!("login succeeded for '{user}' (uid {})", entry.uid),
+    );
+    audit(
+        &log,
+        &format!("{user}({})", entry.uid),
+        "login.ok",
+        &user,
+        "ok",
+        "",
     );
 
     // Supplementary groups from /etc/group (best effort — failure to read

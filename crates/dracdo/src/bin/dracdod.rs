@@ -98,6 +98,17 @@ fn resolve_caller(root: &Path, uid: u32, gid: u32) -> Result<Caller, String> {
 }
 
 /// Re-read the policy when a SIGHUP arrived since the last check.
+/// Audit one dracdo decision, best-effort: a broken audit log is
+/// reported in the ring log and never changes the decision. Only
+/// the decision points where the caller is known are audited
+/// (no-rule deny, authentication failure, grant); malformed
+/// requests from unidentified peers are ring-logged only.
+fn audit(log: &Logger, actor: &str, event: &str, subject: &str, result: &str, detail: &str) {
+    if let Err(e) = draclog::audit::record(actor, event, subject, result, detail) {
+        log.warn("dracdod", &format!("audit log failed: {e}"));
+    }
+}
+
 /// A reload failure fails closed (deny all) and is logged.
 fn maybe_reload(paths: &DaemonPaths, log: &Logger, policy: &mut Policy) {
     if !RELOAD_REQUESTED.swap(false, Ordering::SeqCst) {
@@ -375,6 +386,14 @@ fn handle_connection(conn: i32, paths: &DaemonPaths, policy: &Policy, log: &Logg
                 argv.join(" ")
             ),
         );
+        audit(
+            log,
+            &format!("{}({})", caller.name, caller.uid),
+            "dracdo.deny",
+            &target,
+            "deny",
+            &argv.join(" "),
+        );
         let _ = write_line(conn, "DENIED");
         for fd in stdio_fds {
             do_close(fd);
@@ -487,6 +506,14 @@ fn handle_connection(conn: i32, paths: &DaemonPaths, policy: &Policy, log: &Logg
                     argv.join(" ")
                 ),
             );
+            audit(
+                log,
+                &format!("{}({})", caller.name, caller.uid),
+                "dracdo.deny",
+                &target,
+                "deny",
+                "authentication failed",
+            );
             let _ = write_line(conn, "DENIED");
             for fd in stdio_fds {
                 do_close(fd);
@@ -505,6 +532,14 @@ fn handle_connection(conn: i32, paths: &DaemonPaths, policy: &Policy, log: &Logg
             target,
             argv.join(" ")
         ),
+    );
+    audit(
+        log,
+        &format!("{}({})", caller.name, caller.uid),
+        "dracdo.grant",
+        &target,
+        "ok",
+        &argv.join(" "),
     );
     if write_line(conn, "GRANTED").is_err() {
         for fd in stdio_fds {

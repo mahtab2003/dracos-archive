@@ -59,6 +59,16 @@ fn usage_err(msg: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// Write one audit event, best-effort: a broken audit log is
+/// reported on stderr and never changes the exit status. Only the
+/// fact is recorded — never a key, a password, or an entry value.
+fn audit_key(user: &User, event: &str) {
+    let actor = format!("{}({})", user.name, user.uid);
+    if let Err(e) = draclog::audit::record(&actor, event, &user.name, "ok", "") {
+        eprintln!("drackey: warning: audit log failed: {e}");
+    }
+}
+
 /// Read a secret: /dev/tty with echo off when there is one, else one
 /// line from stdin. Used for passwords and for `set` values.
 fn read_secret(prompt: &str) -> Option<String> {
@@ -250,6 +260,7 @@ fn cmd_unlock(root: &Path, user: &User, login: bool) -> ExitCode {
             if !login {
                 println!("unlocked");
             }
+            audit_key(user, "drackey.unlock");
             ExitCode::SUCCESS
         }
         Err(e) => err(&e),
@@ -260,6 +271,7 @@ fn cmd_unlock(root: &Path, user: &User, login: bool) -> ExitCode {
 
 fn cmd_lock(root: &Path, user: &User) -> ExitCode {
     remove_key_file(root, user.uid);
+    audit_key(user, "drackey.lock");
     ExitCode::SUCCESS
 }
 
@@ -475,6 +487,9 @@ fn cmd_change_password(root: &Path, user: &User) -> ExitCode {
             crypto::zeroize(&mut new_key);
             return err(&e);
         }
+    }
+    if rc == ExitCode::SUCCESS {
+        audit_key(user, "drackey.change-password");
     }
     crypto::zeroize(&mut new_key);
     rc

@@ -10,6 +10,12 @@
 //! Parity target: shadow-utils (useradd/usermod/userdel, groupadd/
 //! groupmod/groupdel, passwd) and GNU coreutils `shred`, for the
 //! documented flags only. Exit codes: 0 ok, 1 failure, 2 usage.
+//!
+//! Every successful mutation is written to the audit log
+//! (Phase 7 M5) — `account.useradd` / `usermod` / `userdel` /
+//! `groupadd` / `groupmod` / `groupdel` / `passwd` — best-effort:
+//! a broken audit log is reported on stderr and never changes the
+//! applet's exit status. Reads (`passwd -S`) are not audited.
 
 use crate::{err, parse_args, EXIT_USAGE};
 use dracaccount::sys;
@@ -63,6 +69,18 @@ fn save_db(prog: &str, db: &AccountDb) -> Result<(), i32> {
             err(prog, &e);
             Err(1)
         }
+    }
+}
+
+/// Write one audit event for a successful account mutation,
+/// best-effort: a broken audit log is reported on stderr and never
+/// changes the applet's exit status. The actor is the invoking user
+/// (`name(uid)` from the account database under `DRAC_ACCOUNT_ROOT`
+/// when set). Never called for reads.
+fn audit_account(event: &str, subject: &str, detail: &str) {
+    let actor = draclog::audit::current_actor();
+    if let Err(e) = draclog::audit::record(&actor, event, subject, "ok", detail) {
+        eprintln!("audit: warning: audit log failed: {e}");
     }
 }
 
@@ -232,6 +250,11 @@ pub fn useradd(argv: &[String]) -> i32 {
             return 1;
         }
     }
+    let detail = db
+        .find_user(&name)
+        .map(|e| format!("uid={}", e.uid))
+        .unwrap_or_default();
+    audit_account("account.useradd", &name, &detail);
     0
 }
 
@@ -389,6 +412,7 @@ pub fn usermod(argv: &[String]) -> i32 {
             }
         }
     }
+    audit_account("account.usermod", &new_name_or(&args, &name), "");
     0
 }
 
@@ -447,6 +471,11 @@ pub fn userdel(argv: &[String]) -> i32 {
             }
         }
     }
+    audit_account(
+        "account.userdel",
+        &name,
+        if args.has('r') { "home removed" } else { "" },
+    );
     0
 }
 
@@ -490,7 +519,10 @@ pub fn groupadd(argv: &[String]) -> i32 {
         return 1;
     }
     match save_db("groupadd", &db) {
-        Ok(()) => 0,
+        Ok(()) => {
+            audit_account("account.groupadd", &args.args[0], "");
+            0
+        }
         Err(rc) => rc,
     }
 }
@@ -546,7 +578,11 @@ pub fn groupmod(argv: &[String]) -> i32 {
         db.find_group_mut(&cur).unwrap().gid = gid;
     }
     match save_db("groupmod", &db) {
-        Ok(()) => 0,
+        Ok(()) => {
+            let subject = args.val('n').unwrap_or(&name).to_string();
+            audit_account("account.groupmod", &subject, "");
+            0
+        }
         Err(rc) => rc,
     }
 }
@@ -577,7 +613,10 @@ pub fn groupdel(argv: &[String]) -> i32 {
         return 1;
     }
     match save_db("groupdel", &db) {
-        Ok(()) => 0,
+        Ok(()) => {
+            audit_account("account.groupdel", &args.args[0], "");
+            0
+        }
         Err(rc) => rc,
     }
 }
@@ -685,8 +724,18 @@ pub fn passwd(argv: &[String]) -> i32 {
             err("passwd", &e);
             return 1;
         }
+        let detail = if args.has('l') {
+            "lock"
+        } else if args.has('u') {
+            "unlock"
+        } else {
+            "delete"
+        };
         return match save_db("passwd", &db) {
-            Ok(()) => 0,
+            Ok(()) => {
+                audit_account("account.passwd", &target, detail);
+                0
+            }
             Err(rc) => rc,
         };
     }
@@ -761,7 +810,10 @@ pub fn passwd(argv: &[String]) -> i32 {
         sys::zeroize_string(&mut o);
     }
     match r {
-        Ok(()) => 0,
+        Ok(()) => {
+            audit_account("account.passwd", &target, "change");
+            0
+        }
         Err(e) => {
             err("passwd", &e);
             1

@@ -7,6 +7,7 @@ name = "drac-coreutils"
 version = "0.1.0"
 dependencies = [
  "dracaccount",
+ "draclog",
  "dracpam",
  "dracsh",
 ]
@@ -54,6 +55,7 @@ name = "drackey"
 version = "0.1.0"
 dependencies = [
  "dracaccount",
+ "draclog",
 ]
 
 [[package]]
@@ -74,6 +76,15 @@ dependencies = [
 [[package]]
 name = "dracpkg"
 version = "0.1.0"
+
+[[package]]
+name = "dracpol"
+version = "0.1.0"
+dependencies = [
+ "dracaccount",
+ "draclog",
+ "dracpam",
+]
 
 [[package]]
 name = "dracsh"

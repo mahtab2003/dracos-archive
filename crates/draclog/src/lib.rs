@@ -19,6 +19,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub mod audit;
+mod sha256;
+
 /// Maximum ring-file size in bytes (1 MiB). When exceeded, the oldest lines
 /// are dropped on the next write.
 pub const RING_MAX_BYTES: u64 = 1024 * 1024;
