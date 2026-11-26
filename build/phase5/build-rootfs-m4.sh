@@ -221,10 +221,14 @@ EOF
   sudo -n chmod 600 "$DST/root/.ssh/id_ed25519"
   echo "test private key installed at /root/.ssh/id_ed25519 (test image only)" | tee -a "$LOG"
 
-  # Pack the initramfs.
+  # Pack the initramfs. find|cpio runs under sudo: the .ssh and
+  # /etc/dropbear dirs are 0700 root-owned (dropbear requires it),
+  # so an unprivileged find cannot descend into them (found
+  # 2026-11-26: the first pack died on Permission denied). gzip
+  # runs as the user, so the output file stays user-owned.
   mkdir -p "$OUT"
-  echo "rootfs-p5m4 entries: $(find "$DST" | wc -l), size: $(du -sh "$DST" | cut -f1)" | tee -a "$LOG"
-  ( cd "$DST" && find . -print0 | cpio --null -o --format=newc 2>"$LOG.cpio" | gzip -9 > "$OUT/initramfs-p5m4-6.18.65-dracos.cpio.gz" )
+  echo "rootfs-p5m4 entries: $(sudo -n find "$DST" | wc -l), size: $(sudo -n du -sh "$DST" | cut -f1)" | tee -a "$LOG"
+  ( sudo -n sh -c "cd \"$DST\" && find . -print0 | cpio --null -o --format=newc" 2>"$LOG.cpio" | gzip -9 > "$OUT/initramfs-p5m4-6.18.65-dracos.cpio.gz" )
   rc=$?
   echo "cpio+gzip exit=$rc" | tee -a "$LOG"
   [ $rc -eq 0 ] || { tail -20 "$LOG.cpio"; exit 1; }
