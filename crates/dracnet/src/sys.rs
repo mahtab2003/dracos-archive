@@ -116,8 +116,12 @@ pub const SOL_SOCKET: c_int = 1;
 /// interface yet, the kernel has no broadcast route for
 /// 255.255.255.255 and the DISCOVER send fails ENETUNREACH.
 /// Binding the socket to the interface lets the send go out that
-/// device without a route lookup. Needs `CAP_NET_RAW` (root in the
-/// guest); an unprivileged caller gets `EPERM`.
+/// device without a route lookup. Older kernels require
+/// `CAP_NET_RAW` (root in the guest) for this setsockopt; newer
+/// kernels (this VPS's 6.8.0-1057-oracle included, verified
+/// 2026-11-26 with a raw setsockopt probe as uid 1001) permit an
+/// unprivileged bind to an existing device — so callers must not
+/// assume EPERM for non-root.
 pub const SO_BINDTODEVICE: c_int = 25;
 
 extern "C" {
@@ -164,7 +168,9 @@ pub fn set_time(secs: i64) -> io::Result<()> {
 
 /// Bind a socket to one interface by name (`SO_BINDTODEVICE`).
 /// The name is passed NUL-terminated, as the kernel expects.
-/// Needs `CAP_NET_RAW` — an unprivileged caller gets `EPERM`.
+/// On older kernels this needs `CAP_NET_RAW`; on newer kernels an
+/// unprivileged bind to an existing device succeeds — a missing
+/// device fails with ENODEV either way.
 pub fn bind_to_device(fd: c_int, iface: &str) -> io::Result<()> {
     let name = std::ffi::CString::new(iface).map_err(|_| {
         io::Error::new(io::ErrorKind::InvalidInput, "interface name has a NUL byte")

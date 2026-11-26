@@ -719,29 +719,39 @@ mod tests {
         assert!(exchange(&MAC, &cfg).is_err());
     }
 
-    /// `SO_BINDTODEVICE` needs `CAP_NET_RAW`: as root it succeeds,
-    /// as an unprivileged user it fails with EPERM — either way the
-    /// FFI call itself must behave, not crash or hang.
+    /// `SO_BINDTODEVICE` binds a socket to one interface. The old
+    /// assumption was "root succeeds, unprivileged fails EPERM" —
+    /// WRONG on this host: the VPS kernel 6.8.0-1057-oracle permits
+    /// an unprivileged bind to an existing device (verified
+    /// 2026-11-26 with a raw setsockopt probe as uid 1001; the
+    /// same probe on a missing device returns ENODEV). So the
+    /// test asserts what holds on every kernel: bind to an
+    /// existing device succeeds, or fails only with EPERM — and
+    /// bind to a nonexistent device fails with ENODEV, proving
+    /// the setsockopt actually ran and the kernel parsed the
+    /// name (not a silent no-op).
     #[test]
     fn bind_to_device_root_or_eperm() {
         use std::os::fd::AsRawFd;
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let r = crate::sys::bind_to_device(sock.as_raw_fd(), "lo");
-        if crate::sys::is_root() {
-            assert!(r.is_ok());
-        } else {
-            let e = r.unwrap_err();
-            assert_eq!(e.raw_os_error(), Some(1)); // EPERM
+        match crate::sys::bind_to_device(sock.as_raw_fd(), "lo") {
+            Ok(()) => {}
+            Err(e) => assert_eq!(e.raw_os_error(), Some(1)), // EPERM
         }
+        let bad = crate::sys::bind_to_device(sock.as_raw_fd(), "dracos-no-such-iface");
+        let e = bad.unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(19)); // ENODEV
     }
 
     /// The full exchange with the socket bound to `lo` — the
-    /// production path (`obtain` binds the real interface). Needs
-    /// root (`CAP_NET_RAW`); unprivileged runs skip it (the QEMU
-    /// integration covers the bound path as root in the guest).
+    /// production path (`obtain` binds the real interface). Kept
+    /// root-gated (unprivileged runs skip it) as the conservative
+    /// choice: older kernels still EPERM the bind, and the QEMU
+    /// integration covers the bound path as root in the guest.
+    /// (On this host's kernel 6.8 the bind itself would also work
+    /// unprivileged — see `bind_to_device_root_or_eperm`.)
     #[test]
     fn exchange_bound_to_device() {
-        use std::net::UdpSocket;
         if !crate::sys::is_root() {
             return;
         }

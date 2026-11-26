@@ -34,8 +34,11 @@ check "${PIPESTATUS[0]}" "cargo test -p dracnet"
 # The SO_BINDTODEVICE exchange test skips itself when unprivileged —
 # run it under sudo so the bound path is actually exercised. A
 # separate CARGO_TARGET_DIR keeps root-owned files out of the
-# ubuntu-owned target/ tree.
+# ubuntu-owned target/ tree. RUSTUP_HOME must point at the ubuntu
+# user's rustup home: under sudo HOME=/root, rustup finds no
+# default toolchain there and the shim errors out (found 2026-11-26).
 sudo -n env "PATH=$HOME/.cargo/bin:$PATH" \
+  RUSTUP_HOME="$HOME/.rustup" \
   CARGO_TARGET_DIR=/tmp/dracnet-sudo-target \
   cargo test --release -p dracnet --lib exchange_bound_to_device \
   2>&1 | tail -3
