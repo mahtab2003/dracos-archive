@@ -51,6 +51,14 @@ pub const O_CREAT: c_int = 0o100;
 pub const O_APPEND: c_int = 0o2000;
 pub const O_NOCTTY: c_int = 0o400;
 pub const TIOCSCTTY: c_ulong = 0x540E;
+
+/// `socket(2)` + interface-flags ioctls, for the loopback bring-up.
+pub const AF_INET: c_int = 2;
+pub const SOCK_DGRAM: c_int = 2;
+pub const SIOCGIFFLAGS: c_ulong = 0x8913;
+pub const SIOCSIFFLAGS: c_ulong = 0x8914;
+pub const IFF_UP: u16 = 0x1;
+pub const IFF_RUNNING: u16 = 0x40;
 /// `termios` flag bits (Linux).
 pub const ECHO: u32 = 0o10;
 pub const ICANON: u32 = 0o2;
@@ -99,6 +107,7 @@ extern "C" {
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
     fn close(fd: c_int) -> c_int;
     fn dup2(oldfd: c_int, newfd: c_int) -> c_int;
+    fn socket(domain: c_int, ty: c_int, protocol: c_int) -> c_int;
     fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
     fn tcgetattr(fd: c_int, termios: *mut Termios) -> c_int;
     fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
@@ -471,4 +480,82 @@ pub fn signaled(status: c_int) -> bool {
 }
 pub fn term_signal(status: c_int) -> c_int {
     status & 0x7f
+}
+
+/// Build a `struct ifreq` buffer for `name` with `flags` in the
+/// `ifr_flags` slot (offset 16, `u16`, native-endian). The kernel's
+/// `struct ifreq` is 40 bytes on x86_64; only the name and the flags
+/// union member are used by the `SIOCGIFFLAGS`/`SIOCSIFFLAGS` ioctls.
+pub fn loopback_ifreq(name: &str, flags: u16) -> [u8; 40] {
+    let mut req = [0u8; 40];
+    let bytes = name.as_bytes();
+    let n = bytes.len().min(15);
+    req[..n].copy_from_slice(&bytes[..n]);
+    req[16..18].copy_from_slice(&flags.to_ne_bytes());
+    req
+}
+
+/// Read the `ifr_flags` slot out of an ifreq buffer.
+pub fn ifreq_flags(req: &[u8; 40]) -> u16 {
+    u16::from_ne_bytes([req[16], req[17]])
+}
+
+/// Bring up the loopback interface (`lo`, `IFF_UP | IFF_RUNNING`).
+///
+/// The kernel leaves `lo` DOWN on a fresh boot and nothing else in
+/// Core brings it up, so 127.0.0.1 traffic never flows: a TCP connect
+/// to loopback sends SYNs into a down device and the connect times
+/// out with ETIMEDOUT (Phase 5 M4 wall scenario — the guest
+/// `dbclient` to 127.0.0.1 hung for the full TCP timeout while host
+/// SSH via eth0 worked at once). Idempotent: if the flags are
+/// already set, the write-back is a no-op.
+pub fn bring_up_loopback() -> io::Result<()> {
+    let fd = unsafe { socket(AF_INET, SOCK_DGRAM, 0) };
+    if fd < 0 {
+        return Err(last_error());
+    }
+    let mut req = loopback_ifreq("lo", 0);
+    let rc = unsafe { ioctl(fd, SIOCGIFFLAGS, req.as_mut_ptr()) };
+    if rc != 0 {
+        let e = last_error();
+        unsafe { close(fd) };
+        return Err(e);
+    }
+    let flags = ifreq_flags(&req) | IFF_UP | IFF_RUNNING;
+    req = loopback_ifreq("lo", flags);
+    let rc = unsafe { ioctl(fd, SIOCSIFFLAGS, req.as_mut_ptr()) };
+    unsafe { close(fd) };
+    if rc != 0 {
+        return Err(last_error());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ifreq_layout_name_and_flags() {
+        let req = loopback_ifreq("lo", 0x1);
+        assert_eq!(&req[..2], b"lo");
+        assert_eq!(req[2], 0);
+        assert_eq!(ifreq_flags(&req), 0x1);
+        // A longer name is truncated to IFNAMSIZ-1, never overruns.
+        let req = loopback_ifreq("eth0123456789abcdef", 0);
+        assert_eq!(&req[..15], b"eth0123456789ab");
+        assert_eq!(req[15], 0);
+        assert_eq!(ifreq_flags(&req), 0);
+    }
+
+    /// Live: bring up loopback on the host. Needs CAP_NET_ADMIN, so
+    /// run under sudo (`sudo -n cargo test -p dracinit -- --ignored`).
+    /// Idempotent on a host where `lo` is already up.
+    #[test]
+    #[ignore]
+    fn bring_up_loopback_live() {
+        bring_up_loopback().expect("bring_up_loopback failed");
+        // Second call proves idempotence.
+        bring_up_loopback().expect("bring_up_loopback failed twice");
+    }
 }

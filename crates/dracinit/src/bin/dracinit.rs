@@ -640,6 +640,15 @@ fn main() -> ExitCode {
         Err(e) => early.error("dracinit", &format!("cannot create /dev/pts: {e}")),
     }
 
+    // Loopback up: the kernel leaves `lo` DOWN and nothing else in
+    // Core brings it up, so 127.0.0.1 traffic never flows (Phase 5
+    // M4: guest SSH to itself timed out). Non-fatal — services that
+    // need loopback log the failure; boot continues without it.
+    match bring_up_loopback() {
+        Ok(()) => early.info("dracinit", "loopback lo up"),
+        Err(e) => early.error("dracinit", &format!("cannot bring up lo: {e}")),
+    }
+
     let opts = read_cmdline();
     let log = match Logger::open(Path::new(LOG_FILE), true, opts.log_level) {
         Ok(l) => l,

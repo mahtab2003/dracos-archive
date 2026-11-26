@@ -293,8 +293,89 @@ incremental rebuild adds only new objects.
   comments/blanks/unparsable lines, first valid nameserver wins,
   with a unit test on the exact rendered output. Diagnostic
   script: `build/phase5/debug-dhcp.py` (boots the image, runs
-  link/DHCP probes step by step). Remaining M4 scenarios (wall,
-  ssh, wireguard, sntp) still to run.
+  link/DHCP probes step by step).
+  **M4b wall GREEN 2026-11-26 (31/31, exit 0, run 3)** — after
+  three more real bugs, all found by the scenario and fixed this
+  run: (3) **dracinit never brought `lo` up** — the kernel leaves
+  loopback DOWN and nothing in Core raised it, so the guest
+  `dbclient` to 127.0.0.1 sent SYNs into a down device and timed
+  out with ETIMEDOUT (proved by the debug run: `ip link` showed
+  `lo state DOWN` after DHCP). Fix: `dracinit::sys::bring_up_loopback()`
+  (ioctl SIOCSIFFLAGS, IFF_UP) called at boot after the devpts
+  mount; unit test for the ifreq layout + ignored live test (run
+  under sudo on the VPS host, passed). Driver check fixed too:
+  iproute2 reports loopback as `state UNKNOWN` even when up, so
+  the check matches `LOOPBACK,UP` in the flags, not the state
+  word. (4) **Rootfs SSH layout was broken two ways** — the test
+  private key `cp` ran unprivileged AFTER `chown 0:0` + `chmod
+  700` made `/root/.ssh` root-only, so it died with Permission
+  denied and (no `set -e`) the build printed "installed" anyway
+  and packed an image with no key; and `/root` + `/home/drac`
+  shipped as 2775 owned by the build host's uid 1000, so dropbear
+  refused ALL pubkey auth (host SSH: "Permission denied
+  (publickey,password)" for root and drac despite a correct
+  authorized_keys). Fix in `build-rootfs-m4.sh`: `sudo cp` for
+  the key, `chown 0:0`/`700` for `/root`, `chown 1000:1000`/`755`
+  for `/home/drac`, plus staging + packed-archive assertions
+  (the archive must contain the key). Found en route: numeric
+  `chmod` does NOT clear the setgid bit on directories (this
+  host's GNU coreutils 8.32: `chmod 700` on a 2775 dir yields
+  2700 — only symbolic `g-s` clears it); the staging tree
+  inherits setgid from its setgid parents, so the script now
+  clears it explicitly. Also: unprivileged globs into root-owned
+  0700 dirs expand to nothing, so the dropbear-key `chown`/`chmod
+  .../*` globs now run under `sudo sh -c`. (5) **dbclient cannot
+  read OpenSSH PEM keys** — it dies with "String too long" on the
+  `ssh-keygen` key; the rootfs build now also installs a
+  dropbear-format copy (`dropbearconvert openssh dropbear`) at
+  `/root/.ssh/id_dropbear`, which the loopback check uses.
+  (6) **`nft -f` APPENDS to an existing chain instead of
+  replacing it** (verified on the VPS host with a scratch table:
+  loading a port-80 ruleset over a port-22 one left BOTH in the
+  chain) — so `dracnet wall apply` could never narrow the
+  firewall. Fix: `wall::apply_with_nft` now runs `nft -c -f`
+  (check), then `nft flush table inet dracwall` (missing table
+  on first apply is ignored; the flushed state is fail-closed),
+  then `nft -f`; the stub-nft unit test now expects the three
+  calls in order. **M4b ssh GREEN 2026-11-26 (20/20, exit 0):**
+  host SSH as root (uid 0) and as drac (uid 1000) via the 2222
+  hostfwd, key auth, BatchMode.
+  **M4b wireguard GREEN 2026-11-26 (26/26, exit 0, run 3)** — after
+  the run-2 failure was diagnosed to a HOST firewall cause, not a
+  dracOS bug: (7) **`dracnet time query 10.99.0.1:1123` failed
+  EHOSTUNREACH although the tunnel was up** (handshake recorded,
+  `ip route get 10.99.0.1` → `dev wg0 src 10.99.0.2`). Host pcap
+  (`m4-debug-wg3-20261126-050838.pcap`, tcpdump `-i any`) proved
+  the 48-byte NTP request arrives decrypted on wgtest and the host
+  answers **ICMP host unreachable — admin prohibited**. Root cause:
+  the VPS UFW (iptables-legacy, INPUT default DROP + final REJECT
+  `--reject-with icmp-host-prohibited`) ACCEPTs only loopback,
+  established traffic and TCP/22 — the guest's packets to
+  10.0.2.2:51899 arrive on `lo` (so the handshake works) but the
+  decrypted NTP packet arrives on wgtest and is rejected. The
+  guest did everything right (route, handshake, encryption). Fix
+  in the DRIVER, not the product and not the host firewall
+  (untouched — no rule added): the tunnel-traffic check is now a
+  TCP banner read (`bash -c 'exec 3<>/dev/tcp/10.99.0.1/22; ...
+  echo BANNER=$banner'`) — TCP/22 is already ACCEPTed by the same
+  UFW — and the debug run proved it reads
+  `SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.18` through the tunnel.
+  The SNTP client itself is covered by the sntp scenario; restoring
+  an SNTP-over-tunnel check would need an owner UFW decision, not
+  a code change. Diagnostic scripts kept:
+  `debug-wg-route.py` (route lookup), `debug-wg-pcap.py` (host
+  tcpdump), `debug-wg-tcp.py` (banner probe). En route the debug
+  script itself hit the known dracsh input-window race (Phase 3
+  debt): a blind `sleep(8)` is shorter than the query's worst
+  case (2 attempts x 5 s), so the next command's text leaked into
+  the query's argument (`cannot resolve 10.99.0.1:1123wg`) — the
+  scenario driver uses `run_rc` (expect, 60 s) and is not
+  affected. **M4b sntp GREEN 2026-11-26 (21/21, exit 0):** SNTP
+  query to the host test server offset +3606.06 s; `time set`
+  moved the guest clock, delta exactly +3600 s vs host.
+  **M4 COMPLETE 2026-11-26** — all five scenarios green
+  (dhcp-dns 21/21, wall 31/31, ssh 20/20, wireguard 26/26,
+  sntp 21/21). Next: M5 Wi-Fi (config/control-interface only).
 - **M5 — Wi-Fi:** wpa_supplicant + `dracnet` wifi profiles. QEMU has
   no Wi-Fi radio, so this milestone verifies config parsing, profile
   handling and the wpa_supplicant control interface only; a real-radio

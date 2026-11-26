@@ -190,9 +190,18 @@ EOF
   mkdir -p "$DST/etc/dropbear"
   sudo -n chroot "$DST" /usr/bin/dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key >"$LOG.dk-rsa" 2>&1 || { echo "dropbearkey rsa failed:"; cat "$LOG.dk-rsa"; exit 1; }
   sudo -n chroot "$DST" /usr/bin/dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key >"$LOG.dk-ed" 2>&1 || { echo "dropbearkey ed25519 failed:"; cat "$LOG.dk-ed"; exit 1; }
-  sudo -n chown 0:0 "$DST/etc/dropbear" "$DST/etc/dropbear/"*
+  sudo -n chown 0:0 "$DST/etc/dropbear"
+  # The globs below must expand UNDER sudo: /etc/dropbear is 0700
+  # root-owned, so an unprivileged glob sees nothing and sudo gets a
+  # literal `*` (the 03:45 build's `chmod: cannot access ... *`).
+  sudo -n sh -c "chown 0:0 $DST/etc/dropbear/*"
   sudo -n chmod 700 "$DST/etc/dropbear"
-  sudo -n chmod 600 "$DST/etc/dropbear/"*
+  sudo -n sh -c "chmod 600 $DST/etc/dropbear/*"
+  # GNU chmod with a numeric mode does NOT clear the setgid bit on
+  # directories (verified on this host: `chmod 700` on a 2775 dir
+  # yields 2700) — the staging tree inherits setgid from its
+  # setgid parents. Clear it explicitly (see the home-dir fix below).
+  sudo -n chmod g-s "$DST/etc/dropbear"
   echo "dropbear host keys: rsa + ed25519 generated" | tee -a "$LOG"
 
   # SSH test keypair (VPS-only; private key never leaves the VPS and
@@ -212,6 +221,7 @@ EOF
   sudo -n chown -R 0:0 "$DST/root/.ssh"
   sudo -n chown -R 1000:1000 "$DST/home/drac/.ssh"
   sudo -n chmod 700 "$DST/root/.ssh" "$DST/home/drac/.ssh"
+  sudo -n chmod g-s "$DST/root/.ssh" "$DST/home/drac/.ssh"
   sudo -n chmod 600 "$DST/root/.ssh/authorized_keys" "$DST/home/drac/.ssh/authorized_keys"
   echo "authorized_keys installed for root + drac" | tee -a "$LOG"
 
@@ -219,10 +229,58 @@ EOF
   # (dbclient from the guest to 127.0.0.1, in the M4 QEMU driver).
   # Test image only — the key is a throwaway generated on the VPS,
   # and the image itself never leaves the VPS or enters git.
-  cp "$KEY" "$DST/root/.ssh/id_ed25519"
+  # NOTE (2026-11-26): the plain `cp` here used to run AFTER the
+  # chown/chmod above made /root/.ssh root-owned 0700, so it died
+  # with Permission denied — and with no `set -e` the build printed
+  # "installed" anyway and packed an image with no private key
+  # (wall run 1: dbclient "Failed loading keyfile"). Copy with sudo.
+  sudo -n cp "$KEY" "$DST/root/.ssh/id_ed25519"
   sudo -n chown 0:0 "$DST/root/.ssh/id_ed25519"
   sudo -n chmod 600 "$DST/root/.ssh/id_ed25519"
+  # The existence check must run under sudo too: /root/.ssh is 0700
+  # root-owned, so an unprivileged test cannot see through it and
+  # reports a present file as missing.
+  sudo -n test -f "$DST/root/.ssh/id_ed25519" || { echo "FATAL: private key missing from staging" | tee -a "$LOG"; exit 1; }
   echo "test private key installed at /root/.ssh/id_ed25519 (test image only)" | tee -a "$LOG"
+
+  # Dropbear-format copy of the same key: dbclient cannot parse the
+  # OpenSSH PEM and dies with "String too long" (wall run 2), so the
+  # guest-side loopback SSH check uses this one. Converted fresh
+  # every build with the sysroot dropbearconvert (never committed —
+  # a throwaway derived from the test keypair, like the key itself).
+  "$SYSROOT/lib64/ld-linux-x86-64.so.2" --library-path "$SYSROOT/lib64:$SYSROOT/usr/lib64:$SYSROOT/usr/lib" \
+    "$STAGE/usr/bin/dropbearconvert" openssh dropbear "$KEY" "$PWD/ssh-test-key.db" \
+    >"$LOG.dbconvert" 2>&1 || { echo "dropbearconvert failed:"; cat "$LOG.dbconvert"; exit 1; }
+  sudo -n cp "$PWD/ssh-test-key.db" "$DST/root/.ssh/id_dropbear"
+  sudo -n chown 0:0 "$DST/root/.ssh/id_dropbear"
+  sudo -n chmod 600 "$DST/root/.ssh/id_dropbear"
+  sudo -n test -f "$DST/root/.ssh/id_dropbear" || { echo "FATAL: dropbear key missing from staging" | tee -a "$LOG"; exit 1; }
+  echo "dropbear-format key installed at /root/.ssh/id_dropbear (test image only)" | tee -a "$LOG"
+
+  # Home directories: dropbear refuses pubkey auth when the user's
+  # home is group-writable or owned by someone else, and the M4c
+  # staging homes ship as 2775 ubuntu:ubuntu (setgid inherited from
+  # the build host's home dirs). Wall run 1: host SSH got
+  # "Permission denied (publickey,password)" for root AND drac even
+  # though authorized_keys was correct. Own them properly.
+  sudo -n chown 0:0 "$DST/root"
+  sudo -n chmod 700 "$DST/root"
+  sudo -n chown 1000:1000 "$DST/home/drac"
+  sudo -n chmod 755 "$DST/home/drac"
+  # Numeric chmod does NOT clear the setgid bit on directories (this
+  # host's GNU coreutils 8.32: `chmod 700` on a 2775 dir yields 2700;
+  # only a symbolic `g-s` clears it). The staging tree inherits
+  # setgid from its setgid parents, so clear it explicitly — the
+  # mode check below compares exact modes.
+  sudo -n chmod g-s "$DST/root" "$DST/home/drac"
+  echo "home dirs fixed: /root 0700 root, /home/drac 0755 drac" | tee -a "$LOG"
+  # Verify the SSH layout before packing (fail loudly, never again
+  # silently ship a broken image): private key present, .ssh dirs
+  # 0700 with the right owners, homes not group-writable.
+  sudo -n stat -c '%a %u:%g %n' "$DST/root" "$DST/root/.ssh" "$DST/root/.ssh/id_ed25519" \
+    "$DST/home/drac" "$DST/home/drac/.ssh" | tee -a "$LOG"
+  [ "$(sudo -n stat -c %a "$DST/root")" = "700" ] || { echo "FATAL: /root mode wrong" | tee -a "$LOG"; exit 1; }
+  [ "$(sudo -n stat -c %a "$DST/home/drac")" = "755" ] || { echo "FATAL: /home/drac mode wrong" | tee -a "$LOG"; exit 1; }
 
   # Pack the initramfs. find|cpio runs under sudo: the .ssh and
   # /etc/dropbear dirs are 0700 root-owned (dropbear requires it),
@@ -235,6 +293,13 @@ EOF
   rc=$?
   echo "cpio+gzip exit=$rc" | tee -a "$LOG"
   [ $rc -eq 0 ] || { tail -20 "$LOG.cpio"; exit 1; }
+  # The packed archive is the truth: assert the SSH test keys made
+  # it in (a staging-only check missed the missing key once already).
+  zcat "$OUT/initramfs-p5m4-6.18.65-dracos.cpio.gz" | cpio -t 2>/dev/null | grep -q 'root/\.ssh/id_ed25519$' \
+    || { echo "FATAL: id_ed25519 missing from packed initramfs" | tee -a "$LOG"; exit 1; }
+  zcat "$OUT/initramfs-p5m4-6.18.65-dracos.cpio.gz" | cpio -t 2>/dev/null | grep -q 'root/\.ssh/id_dropbear$' \
+    || { echo "FATAL: id_dropbear missing from packed initramfs" | tee -a "$LOG"; exit 1; }
+  echo "packed initramfs contains /root/.ssh/id_ed25519 + id_dropbear" | tee -a "$LOG"
   echo "initramfs-p5m4: $(du -h "$OUT/initramfs-p5m4-6.18.65-dracos.cpio.gz" | cut -f1)" | tee -a "$LOG"
   echo "=== rootfs-p5m4 build finished $(date -u +%FT%TZ) ===" | tee -a "$LOG"
 }

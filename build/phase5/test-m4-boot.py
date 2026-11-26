@@ -25,9 +25,13 @@ Scenarios (each boots the image fresh):
                (uid 1000) via the 2222 hostfwd, key auth, BatchMode.
   wireguard    host wgtest interface (10.99.0.1/24, sudo) + guest wg0
                (10.99.0.2/24) with keys generated on the host; peer
-               handshake happens; `dracnet time query 10.99.0.1:1123`
-               crosses the tunnel (host test NTP server); host `wg
-               show` confirms a handshake.
+               handshake happens; a TCP banner read from the host
+               sshd (10.99.0.1:22) crosses the tunnel — the original
+               SNTP-over-tunnel check is impossible on this host: the
+               VPS UFW rejects all non-SSH input on wgtest (host pcap
+               2026-11-26: request arrives decrypted, host answers
+               ICMP admin-prohibited), so the tunnel is proven with
+               TCP/22 instead; host `wg show` confirms a handshake.
   sntp         host test NTP server (+3600 s, UDP 1123): `dracnet
                time query 10.0.2.2:1123` reports offset ~+3600 s;
                `dracnet time set` moves the guest clock ~+3600 s
@@ -326,9 +330,17 @@ def scenario_wall(guest, chk):
     run_rc(guest, chk, "dracnet dns example.com 10.0.2.3",
            "outbound DNS still works under wall")
     # Loopback still works: guest SSH to itself with the test key.
+    # `lo` must be UP (dracinit brings it up at boot — Phase 5 M4:
+    # with lo DOWN the connect SYNs time out with ETIMEDOUT).
+    # iproute2 reports loopback as `state UNKNOWN` even when up, so
+    # match the flags (`<LOOPBACK,UP,LOWER_UP>`), not the state word.
+    run_rc(guest, chk, "ip link show lo | grep -q 'LOOPBACK,UP'",
+           "lo is UP (dracinit bring-up)")
+    # The key must be in DROPBEAR format: dbclient cannot parse the
+    # OpenSSH PEM and dies with "String too long" (wall run 2).
     ok, mark = run_rc(
         guest, chk,
-        "dbclient -y -i /root/.ssh/id_ed25519 drac@127.0.0.1 'echo LOOPBACK_OK; id -u'",
+        "timeout 25 dbclient -y -i /root/.ssh/id_dropbear drac@127.0.0.1 'echo LOOPBACK_OK; id -u'",
         "loopback SSH from guest works", timeout=60)
     if ok:
         out = guest.buf[mark:].decode(errors="replace")
@@ -370,6 +382,15 @@ def wg_host_setup():
     subprocess.run(["sudo", "-n", "wg", "set", "wgtest", "private-key",
                     "/dev/stdin", "listen-port", str(WG_LISTEN_PORT)],
                    input=keys["host"][0], text=True, check=True)
+    # The guest peer MUST be configured on the host: WireGuard
+    # silently drops handshake initiations from unknown public keys.
+    # Without this the guest sends its 148-byte initiation (visible
+    # in `wg show wg0` transfer) and gets 0 B back, no handshake is
+    # ever recorded, and no traffic crosses (wireguard run 1: SNTP
+    # EAGAIN + empty latest-handshakes).
+    subprocess.run(["sudo", "-n", "wg", "set", "wgtest", "peer",
+                    keys["guest"][1], "allowed-ips",
+                    f"{WG_GUEST_ADDR}/32"], check=True)
     subprocess.run(["sudo", "-n", "ip", "addr", "add",
                     f"{WG_HOST_ADDR}/24", "dev", "wgtest"], check=True)
     subprocess.run(["sudo", "-n", "ip", "link", "set", "wgtest", "up"],
@@ -405,10 +426,26 @@ def scenario_wireguard(guest, chk):
             out = guest.buf[mark:].decode(errors="replace")
             chk.record("wg0 shows the host peer",
                        host_pub in out)
-        # Traffic through the tunnel: SNTP to the host over wgtest.
-        ok, _ = run_rc(guest, chk,
-                       f"dracnet time query {WG_HOST_ADDR}:{NTP_PORT}",
-                       "SNTP crosses the WireGuard tunnel")
+        # Traffic through the tunnel: TCP to the host sshd over wgtest.
+        # (Was SNTP: the host UFW rejects all non-SSH input on wgtest,
+        # so `dracnet time query 10.99.0.1:1123` gets ICMP
+        # admin-prohibited — proven by host pcap 2026-11-26, the
+        # 48-byte request arrives decrypted on wgtest and the host
+        # answers ICMP host unreachable. That is host policy, not a
+        # dracOS fault: the guest route, handshake and encryption are
+        # all correct. TCP/22 is already ACCEPTed by the same UFW, so
+        # reading the sshd banner through the tunnel proves
+        # bidirectional app traffic with no host firewall change.
+        # The SNTP client itself is covered by the sntp scenario.)
+        probe = ("bash -c 'exec 3<>/dev/tcp/10.99.0.1/22; "
+                 "IFS= read -r -t 5 banner <&3; echo BANNER=$banner; "
+                 "exec 3>&-'")
+        ok, mark = run_rc(guest, chk, probe,
+                          "TCP banner crosses the WireGuard tunnel")
+        if ok:
+            out = guest.buf[mark:].decode(errors="replace")
+            chk.record("tunnel banner is the host sshd",
+                       "BANNER=SSH-2.0" in out)
         r = subprocess.run(
             ["sudo", "-n", "wg", "show", "wgtest", "latest-handshakes"],
             capture_output=True, text=True, timeout=15)

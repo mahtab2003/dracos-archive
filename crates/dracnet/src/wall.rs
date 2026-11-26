@@ -225,10 +225,21 @@ pub fn validate_script(text: &str) -> io::Result<()> {
 }
 
 /// Apply `script` with the `nft` binary at `nft_path`: first
-/// `nft -c -f <file>` (check-only), then `nft -f <file>`. The
-/// script is validated structurally first; a failure at any stage
-/// leaves the running ruleset untouched. The temporary file is
-/// removed afterwards.
+/// `nft -c -f <file>` (check-only), then flush the table, then
+/// `nft -f <file>`. The script is validated structurally first; a
+/// failure at any stage leaves the running ruleset untouched. The
+/// temporary file is removed afterwards.
+///
+/// The flush is load-bearing, not cosmetic: `nft -f` APPENDS rules
+/// to an existing chain instead of replacing them (verified on the
+/// VPS host 2026-11-26: loading a port-80 ruleset over a port-22
+/// one left BOTH in the chain), so without it a re-apply could
+/// never narrow the firewall — the M4 wall scenario proved it
+/// (host SSH still worked after `wall apply --tcp 80`). A missing
+/// table (first apply) fails the flush and is ignored; a real
+/// flush failure is still caught by the load that follows. The
+/// flushed state is fail-closed (input policy drop, no accepts)
+/// until the load lands immediately after.
 pub fn apply_with_nft(nft_path: &Path, script: &str) -> io::Result<()> {
     validate_script(script)?;
     let tmp = std::env::temp_dir().join(format!("dracwall-{}.nft", std::process::id()));
@@ -264,7 +275,16 @@ pub fn apply_with_nft(nft_path: &Path, script: &str) -> io::Result<()> {
         }
         Ok(())
     };
-    let result = run(true).and_then(|()| run(false));
+    let result = run(true).and_then(|()| {
+        // Replace, don't accumulate (see the doc comment above).
+        let _ = Command::new(nft_path)
+            .arg("flush")
+            .arg("table")
+            .arg("inet")
+            .arg("dracwall")
+            .output();
+        run(false)
+    });
     let _ = std::fs::remove_file(&tmp);
     result
 }
@@ -352,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_with_stub_nft_runs_check_then_apply() {
+    fn apply_with_stub_nft_runs_check_flush_then_apply() {
         let dir = std::env::temp_dir().join(format!("dracwall-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("calls.log");
@@ -367,12 +387,19 @@ mod tests {
         apply_with_nft(&stub, &text).unwrap();
         let calls = std::fs::read_to_string(&log).unwrap();
         let lines: Vec<&str> = calls.lines().collect();
-        assert_eq!(lines.len(), 2, "check then apply: {calls}");
+        // Check, then flush (replace, don't accumulate — `nft -f`
+        // appends to an existing chain), then apply.
+        assert_eq!(lines.len(), 3, "check, flush, apply: {calls}");
         assert!(lines[0].starts_with("-c -f"), "first call: {}", lines[0]);
-        assert!(lines[1].starts_with("-f"), "second call: {}", lines[1]);
+        assert_eq!(
+            lines[1], "flush table inet dracwall",
+            "second call: {}",
+            lines[1]
+        );
+        assert!(lines[2].starts_with("-f"), "third call: {}", lines[2]);
         assert!(
-            !lines[1].starts_with("-c"),
-            "second call must not be a check"
+            !lines[2].starts_with("-c"),
+            "third call must not be a check"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
