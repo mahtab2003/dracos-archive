@@ -1,0 +1,14 @@
+[Unit]
+Description=dracOS privilege escalation daemon (dracdo)
+After=core.target
+Wants=
+
+[Service]
+Type=simple
+ExecStart=/sbin/dracdod
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal
+
+[Install]
+WantedBy=core.target

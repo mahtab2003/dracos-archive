@@ -31,6 +31,16 @@ name = "dracdisk"
 version = "0.1.0"
 
 [[package]]
+name = "dracdo"
+version = "0.1.0"
+dependencies = [
+ "dracaccount",
+ "dracinit",
+ "draclog",
+ "dracpam",
+]
+
+[[package]]
 name = "dracinit"
 version = "0.1.0"
 dependencies = [

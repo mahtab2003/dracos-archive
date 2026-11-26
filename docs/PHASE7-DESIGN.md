@@ -94,7 +94,16 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
    setgid file of any kind in the image (Phase 5 gate asserted 0
    setuid/setgid files; that invariant is kept). `dracdod` runs as
    root, started by dracinit as a service, listening on Unix socket
-   `/run/dracdo.sock` (0600, `/run` 0700). The client connects, the
+   `/run/dracdo.sock`. **Correction (verify run 1, 2026-11-26): the
+   socket is 0666, NOT 0600** — any local user must be able to
+   connect, or dracdo could never run for a non-root caller; the
+   security boundary is the policy file plus `SO_PEERCRED`, the
+   same model as sudo's setuid binary (anyone may invoke it; the
+   daemon decides). The daemon creates the socket's parent
+   directory (0755) only when it does not exist and never
+   re-permissions an existing one — the first build chmodded the
+   parent to 0700, which in production would have locked down
+   `/run` itself. The client connects, the
    daemon authenticates the caller by `SO_PEERCRED` (kernel-enforced
    uid — cannot be spoofed) and applies `/etc/dracdo.conf` rules
    (user/group, target user, command + argument glob, require-password
@@ -164,7 +173,34 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   password policy (minlen 8, not username).
 - **M3 — `dracdo`.** `dracdo` crate (client + `dracdod` daemon,
   `/run/dracdo.sock`, SO_PEERCRED, `/etc/dracdo.conf`, SIGHUP
-  reload); dracinit service entry for the daemon.
+  reload); dracinit service entry for the daemon. **DONE
+  2026-11-26 (commit pending this run):** new crate `dracdo`
+  (policy parser + glob + protocol framing + env scrub in
+  `lib.rs`; Unix-socket FFI + `SCM_RIGHTS` + `SO_PEERCRED` in
+  `sys.rs`; `dracdo` client + `dracdod` daemon binaries);
+  `etc/dracinit/services/dracdod.service`; default
+  `crates/dracdo/dracdo.conf` (`%wheel root auth * *`). VPS
+  verify (screen `dracos-p7m3-verify`, log
+  `build/phase7/m3-verify.log`): fmt EXIT=0, workspace 554
+  passed / 0 failed (dracdo lib 11/11 + fuzz_policy 3/3, 7,000
+  mutations, 0 panics), M3 e2e `build/phase7/m3-dracdo-e2e.sh`
+  45/45, M2 e2e regression 48/48, sysroot build+verify EXIT=0.
+  REAL BUGS found + fixed in verification: (1) the daemon bound
+  the socket 0600 root-owned, so every non-root client got EACCES
+  on connect — the socket is 0666 (the boundary is the policy +
+  SO_PEERCRED, sudo's model), and the daemon no longer
+  re-permissions an existing parent dir (it had chmodded the
+  parent 0700, which would have locked down `/run` in
+  production); (2) the SIGHUP reload was checked only at the top
+  of the accept loop, so the request that woke the daemon after a
+  HUP used the stale policy — reload now also runs between
+  accept and fork. Test-script fixes: the `id`-as-drac check
+  asserted the name `drac`, but `id` resolves names from the live
+  /etc/passwd (uid 1001 is `ubuntu` there) — the numeric uid +
+  the fixture wheel gid 60000 in the groups list are the proof;
+  the e2e trap now `sudo rm -rf`s the fake roots (root-owned log
+  files blocked plain `rm`). Disk 4.2 GB free (91%). WireGuard
+  verified untouched: UDP 51820/51821 listening.
 - **M4 — `drackey`.** `drackey` crate (ChaCha20-Poly1305 + PBKDF2,
   vault format, CLI); login-unlock hook via dracpam session.
 - **M5 — Audit + `dracpol`.** `draclog` audit facility (hash chain,
