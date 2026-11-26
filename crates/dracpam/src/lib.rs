@@ -10,7 +10,10 @@
 //! Built-in modules: `pam_unix` (crypt verify via dracaccount,
 //! locked/expired checks, password policy + set), `pam_deny`,
 //! `pam_permit`, `pam_nologin` (`/etc/nologin` blocks non-root
-//! logins). Fail-closed: an unknown service, an unknown module, or a
+//! logins), `pam_drackey` (Phase 7 M4: session open runs `drackey
+//! unlock --login <user>` with the login password on stdin so the
+//! vault key lands in `/run/user/<uid>/drackey.key`; session close
+//! runs `drackey lock --login <user>`). Fail-closed: an unknown
 //! malformed config denies. A *missing* config file falls back to the
 //! built-in default (`dracpam.conf` in this crate — the Phase 7 M6
 //! rootfs installs that same file, so the fallback IS the shipped
@@ -88,6 +91,7 @@ pub enum ModuleKind {
     PamDeny,
     PamPermit,
     PamNologin,
+    PamDrackey,
 }
 
 impl ModuleKind {
@@ -97,6 +101,7 @@ impl ModuleKind {
             "pam_deny.so" => Some(ModuleKind::PamDeny),
             "pam_permit.so" => Some(ModuleKind::PamPermit),
             "pam_nologin.so" => Some(ModuleKind::PamNologin),
+            "pam_drackey.so" => Some(ModuleKind::PamDrackey),
             _ => None,
         }
     }
@@ -252,6 +257,10 @@ struct Ctx<'a> {
     password: Option<&'a str>,
     /// Password facility input.
     new_password: Option<&'a str>,
+    /// True when the session facility is being *opened* (false on
+    /// close, and for every other facility). `pam_drackey` uses this
+    /// to tell unlock from lock.
+    session_open: bool,
 }
 
 /// The PAM handle: a filesystem root plus the parsed config.
@@ -305,6 +314,7 @@ impl Pam {
             user,
             password: Some(password),
             new_password: None,
+            session_open: false,
         };
         self.run_stack(service, Facility::Auth, &ctx)
     }
@@ -315,6 +325,7 @@ impl Pam {
             user,
             password: None,
             new_password: None,
+            session_open: false,
         };
         self.run_stack(service, Facility::Account, &ctx)
     }
@@ -325,6 +336,27 @@ impl Pam {
             user,
             password: None,
             new_password: None,
+            session_open: true,
+        };
+        self.run_stack(service, Facility::Session, &ctx)
+    }
+
+    /// Run the session facility (open) with the password the user
+    /// just authenticated with. `draclogin` calls this so
+    /// `pam_drackey` can unlock the vault at login: the password is
+    /// fed to `drackey unlock --login` on stdin, never argv/env.
+    /// The caller must zeroize the password after this returns.
+    pub fn open_session_with_password(
+        &self,
+        service: &str,
+        user: &str,
+        password: &str,
+    ) -> Result<(), String> {
+        let ctx = Ctx {
+            user,
+            password: Some(password),
+            new_password: None,
+            session_open: true,
         };
         self.run_stack(service, Facility::Session, &ctx)
     }
@@ -335,6 +367,7 @@ impl Pam {
             user,
             password: None,
             new_password: None,
+            session_open: false,
         };
         self.run_stack(service, Facility::Session, &ctx)
     }
@@ -361,6 +394,7 @@ impl Pam {
             user,
             password: None,
             new_password: Some(new_password),
+            session_open: false,
         };
         self.run_stack(service, Facility::Password, &ctx)
     }
@@ -411,6 +445,7 @@ impl Pam {
             ModuleKind::PamPermit => Ok(()),
             ModuleKind::PamUnix => self.pam_unix(entry, facility, ctx),
             ModuleKind::PamNologin => self.pam_nologin(facility, ctx),
+            ModuleKind::PamDrackey => self.pam_drackey(facility, ctx),
         }
     }
 
@@ -486,6 +521,72 @@ impl Pam {
         }
     }
 
+    /// `pam_drackey` (Phase 7 M4, session facility only).
+    ///
+    /// Open: spawn `drackey unlock --login <user>` with the login
+    /// password on stdin (never argv/env) so the vault key lands in
+    /// `/run/user/<uid>/drackey.key`. A failed unlock is an error —
+    /// the stack's control flag decides what that means (the
+    /// default config marks this module `optional`, so a wrong
+    /// password or a missing `drackey` binary never blocks a login).
+    /// A missing vault is not an error at all: `unlock --login`
+    /// exits 0 silently when there is nothing to unlock.
+    ///
+    /// Close: spawn `drackey lock --login <user>`; best effort, the
+    /// session never fails at close time.
+    fn pam_drackey(&self, facility: Facility, ctx: &Ctx) -> Result<(), String> {
+        if facility != Facility::Session {
+            return Ok(());
+        }
+        let bin = drackey_bin();
+        if ctx.session_open {
+            let password = ctx
+                .password
+                .ok_or("pam_drackey: no password supplied for vault unlock")?;
+            let mut child = std::process::Command::new(&bin)
+                .arg("unlock")
+                .arg("--login")
+                .arg(ctx.user)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("pam_drackey: cannot run {bin}: {e}"))?;
+            {
+                use std::io::Write;
+                let mut stdin = child
+                    .stdin
+                    .take()
+                    .ok_or("pam_drackey: cannot open drackey stdin")?;
+                stdin
+                    .write_all(password.as_bytes())
+                    .and_then(|_| stdin.write_all(b"\n"))
+                    .map_err(|e| format!("pam_drackey: cannot send password: {e}"))?;
+            }
+            let status = child
+                .wait()
+                .map_err(|e| format!("pam_drackey: cannot wait for {bin}: {e}"))?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err("pam_drackey: vault unlock failed".to_string())
+            }
+        } else {
+            // Close: best effort, never fails the session. stdin is
+            // /dev/null (not inherited): a lock child must never
+            // block reading the caller's stdin.
+            let _ = std::process::Command::new(&bin)
+                .arg("lock")
+                .arg("--login")
+                .arg(ctx.user)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            Ok(())
+        }
+    }
+
     fn pam_nologin(&self, facility: Facility, ctx: &Ctx) -> Result<(), String> {
         if facility != Facility::Account {
             return Ok(());
@@ -523,6 +624,16 @@ impl Pam {
         let path = self.root.join("etc/shadow");
         let text = fs::read_to_string(&path).map_err(|e| format!("cannot read {path:?}: {e}"))?;
         dracaccount::parse_shadow(&text).map_err(|e| format!("account database corrupt: {e}"))
+    }
+}
+
+/// The `drackey` binary to spawn for the session hook: `DRACKEY_BIN`
+/// in tests, `drackey` (PATH lookup) in production. Same pattern as
+/// `DRACKEY_ROOT` — a test hook, never set on a live system.
+fn drackey_bin() -> String {
+    match std::env::var("DRACKEY_BIN") {
+        Ok(v) if !v.is_empty() => v,
+        _ => "drackey".to_string(),
     }
 }
 
@@ -593,6 +704,12 @@ mod tests {
         let pw = cfg.stack("passwd", Facility::Password).unwrap();
         assert_eq!(pw.len(), 1);
         assert_eq!(pw[0].args, vec![("minlen".to_string(), "8".to_string())]);
+        // M4: the login session stack unlocks the vault (optional —
+        // a failed unlock must never block a login).
+        let sess = cfg.stack("login", Facility::Session).unwrap();
+        assert_eq!(sess.len(), 2);
+        assert_eq!(sess[1].module, ModuleKind::PamDrackey);
+        assert_eq!(sess[1].control, Control::Optional);
         assert!(cfg.stack("nosuchservice", Facility::Auth).is_none());
         // Service known, facility empty → empty stack (succeeds).
         assert_eq!(cfg.stack("passwd", Facility::Session).unwrap().len(), 0);
@@ -827,6 +944,87 @@ mod tests {
             .authenticate("login", "alice", "correct horse battery staple")
             .is_ok());
         assert!(pam.authenticate("nosuchservice", "alice", "x").is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn pam_drackey_session_hook() {
+        // Phase 7 M4: the session module spawns `drackey unlock
+        // --login <user>` (password on stdin) on open and `drackey
+        // lock --login <user>` on close. A stub binary records its
+        // invocations so the hook is proven without a real vault.
+        // One test function, one stub, unique service + user, so no
+        // other test in this process can cross-talk with it.
+        use std::os::unix::fs::PermissionsExt;
+        let root = fixture_root();
+        let stub_dir = root.join("stub");
+        fs::create_dir_all(&stub_dir).unwrap();
+        let log = stub_dir.join("calls.log");
+        let stub = stub_dir.join("drackey");
+        // Exit 1 when stdin is exactly "wrong-password" (the
+        // failed-unlock case); otherwise exit 0. The invocation is
+        // logged BEFORE the exit check, so failed unlocks are
+        // recorded too.
+        fs::write(
+            &stub,
+            format!(
+                "#!/bin/sh\nread line\necho \"$* | stdin=$line\" >> {}\nif [ \"$line\" = \"wrong-password\" ]; then exit 1; fi\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("DRACKEY_BIN", &stub);
+        let calls = |needle: &str| -> usize {
+            // Lines start with the argv ("unlock --login ..." /
+            // "lock --login ..."); starts_with, not contains —
+            // "lock" is a substring of "unlock".
+            fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.starts_with(needle))
+                .count()
+        };
+        // Optional control: a failed unlock must NOT fail the open.
+        let cfg = Config::parse("dkey session optional pam_drackey.so\n").unwrap();
+        let pam = Pam::open_with_config(&root, cfg);
+        assert!(pam
+            .open_session_with_password("dkey", "dkeyalice", "correct horse battery staple")
+            .is_ok());
+        assert_eq!(calls("unlock --login dkeyalice"), 1);
+        assert!(fs::read_to_string(&log)
+            .unwrap()
+            .contains("stdin=correct horse battery staple"));
+        assert!(pam.close_session("dkey", "dkeyalice").is_ok());
+        assert_eq!(calls("lock --login dkeyalice"), 1);
+        // Required control + failed unlock (stub exits 1 on the
+        // wrong password) MUST fail the open — the module reports
+        // the truth, the control flag decides.
+        let cfg = Config::parse("dkey session required pam_drackey.so\n").unwrap();
+        let pam = Pam::open_with_config(&root, cfg);
+        assert!(pam
+            .open_session_with_password("dkey", "dkeyalice", "wrong-password")
+            .is_err());
+        assert_eq!(calls("unlock --login dkeyalice"), 2);
+        // Optional control absorbs the same failure.
+        let cfg = Config::parse("dkey session optional pam_drackey.so\n").unwrap();
+        let pam = Pam::open_with_config(&root, cfg);
+        assert!(pam
+            .open_session_with_password("dkey", "dkeyalice", "wrong-password")
+            .is_ok());
+        // open_session without a password cannot unlock: required
+        // control fails, optional absorbs.
+        let cfg = Config::parse("dkey session required pam_drackey.so\n").unwrap();
+        let pam = Pam::open_with_config(&root, cfg);
+        assert!(pam.open_session("dkey", "dkeyalice").is_err());
+        let cfg = Config::parse("dkey session optional pam_drackey.so\n").unwrap();
+        let pam = Pam::open_with_config(&root, cfg);
+        assert!(pam.open_session("dkey", "dkeyalice").is_ok());
+        // pam_drackey is a no-op outside the session facility.
+        let cfg = Config::parse("dkey auth required pam_drackey.so\n").unwrap();
+        let pam = Pam::open_with_config(&root, cfg);
+        assert!(pam.authenticate("dkey", "dkeyalice", "x").is_ok());
+        std::env::remove_var("DRACKEY_BIN");
         fs::remove_dir_all(&root).unwrap();
     }
 }

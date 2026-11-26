@@ -78,7 +78,7 @@ step_build() {
     cargo build --release --workspace 2>&1 | tee "$LOG.build"
   test "${PIPESTATUS[0]}" -eq 0 || { echo "CARGO BUILD FAILED"; exit 1; }
   echo "=== cargo build exit 0 ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey; do
     [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
     echo "$b: $(stat -c %s "$OUT/$b") bytes"
   done
@@ -90,11 +90,11 @@ step_verify() {
   [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== linkage (readelf -d NEEDED) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey; do
     echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey; do
     max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "$b: max $max"
     case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
@@ -193,6 +193,27 @@ EOF
   fi
   echo "tampered .drac refused by info: OK"
   rm -rf "$SMOKE"
+  echo "=== drackey smoke (sysroot loader) ==="
+  # Phase 7 M4: init/set/get round-trip through the sysroot drackey,
+  # under setsid (no controlling terminal) so passwords come from
+  # stdin. The fixture root is a temp dir (DRACKEY_ROOT), never the
+  # live /etc.
+  SMOKE2=$(mktemp -d /tmp/p7m4-smoke.XXXXXX)
+  mkdir -p "$SMOKE2/etc" "$SMOKE2/home/drac"
+  printf 'root:x:0:0:root:/root:/bin/sh\ndrac:x:60001:60001:drac:%s/home/drac:/bin/sh\n' "$SMOKE2" > "$SMOKE2/etc/passwd"
+  printf 'root:x:0:\ndrac:x:60001:\n' > "$SMOKE2/etc/group"
+  DRACKEY_RUN="env DRACKEY_ROOT=$SMOKE2 DRACKEY_UID=60001 $LOADER --library-path $LIBPATH $OUT/drackey"
+  printf 'correct horse battery staple\ncorrect horse battery staple\n' | setsid $DRACKEY_RUN init \
+    || { echo "drackey init smoke FAILED"; rm -rf "$SMOKE2"; exit 1; }
+  printf 'correct horse battery staple\ns3cret-value\n' | setsid $DRACKEY_RUN set wifi-home \
+    || { echo "drackey set smoke FAILED"; rm -rf "$SMOKE2"; exit 1; }
+  printf 'correct horse battery staple\n' | setsid $DRACKEY_RUN get wifi-home > "$SMOKE2/get.out" 2>&1 \
+    || { echo "drackey get smoke FAILED"; cat "$SMOKE2/get.out"; rm -rf "$SMOKE2"; exit 1; }
+  grep -q "^s3cret-value$" "$SMOKE2/get.out" || { echo "drackey get returned the wrong value"; cat "$SMOKE2/get.out"; rm -rf "$SMOKE2"; exit 1; }
+  printf 'wrong password\n' | setsid $DRACKEY_RUN get wifi-home > "$SMOKE2/get-bad.out" 2>&1 \
+    && { echo "FAIL: drackey get accepted a wrong password"; rm -rf "$SMOKE2"; exit 1; }
+  echo "drackey init/set/get round-trip + wrong-password refusal: OK"
+  rm -rf "$SMOKE2"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 

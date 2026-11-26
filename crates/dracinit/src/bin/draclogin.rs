@@ -116,9 +116,13 @@ fn main() -> ExitCode {
     };
 
     // Auth facility (dracpam `login` service): pam_unix verifies the
-    // password; locked / passwordless accounts fail here.
+    // password; locked / passwordless accounts fail here. The
+    // successful password is kept until the session opens — the
+    // session facility's pam_drackey module needs it to unlock the
+    // vault at login (M4) — then zeroized.
     let mut authenticated = false;
     let mut attempts = 0;
+    let mut authed_password: Option<String> = None;
     while attempts < MAX_ATTEMPTS {
         attempts += 1;
         let Some(mut password) = read_password("Password: ") else {
@@ -127,7 +131,7 @@ fn main() -> ExitCode {
         match pam.authenticate("login", &user, &password) {
             Ok(()) => {
                 authenticated = true;
-                dracaccount::sys::zeroize_string(&mut password);
+                authed_password = Some(password);
                 break;
             }
             Err(e) => {
@@ -155,9 +159,14 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    // Session facility (pam_unix is a no-op here; M4/M5 wire the
-    // keychain unlock and the audit log into it).
-    if let Err(e) = pam.open_session("login", &user) {
+    // Session facility (M4: pam_drackey unlocks the vault at login
+    // with the password just authenticated; M5 will wire the audit
+    // log into it). The password is zeroized right after — it must
+    // not survive into the user session.
+    let mut password = authed_password.take().unwrap_or_default();
+    let session = pam.open_session_with_password("login", &user, &password);
+    dracaccount::sys::zeroize_string(&mut password);
+    if let Err(e) = session {
         log.warn(
             "draclogin",
             &format!("login refused for '{user}' by session facility: {e}"),

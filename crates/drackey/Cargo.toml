@@ -1,0 +1,17 @@
+[package]
+name = "drackey"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS keychain: ChaCha20-Poly1305 vault + PBKDF2, login unlock via dracpam"
+
+[dependencies]
+dracaccount = { path = "../dracaccount" }
+
+[[bin]]
+name = "drackey"
+path = "src/bin/drackey.rs"
+
+[lib]
+name = "drackey"
+path = "src/lib.rs"

@@ -6,6 +6,12 @@ __pycache__/
 *.pyc
 build/phase1/src/
 build/phase1/sources/
+build/phase1/*.log
+build/phase1/*.log.*
+build/phase1/*.serial
+build/phase1/*.cpio
+build/phase1/*.cpio.gz
+build/phase1/corrupt-bzImage
 build/phase6/test-repo-build/
 build/phase6/m6-test-drive.img
 build/phase6/logs/

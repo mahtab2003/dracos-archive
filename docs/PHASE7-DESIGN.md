@@ -203,6 +203,37 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   verified untouched: UDP 51820/51821 listening.
 - **M4 — `drackey`.** `drackey` crate (ChaCha20-Poly1305 + PBKDF2,
   vault format, CLI); login-unlock hook via dracpam session.
+  **DONE 2026-11-27 (implementation + local verification; VPS
+  verify running in screen `dracos-p7m4-verify`, log
+  `build/phase7/m4-verify.log`):** new crate `drackey`
+  (`crypto.rs`: SHA-256 copied from `dracpkg::crypto`,
+  HMAC-SHA256, PBKDF2-HMAC-SHA256, ChaCha20, Poly1305, AEAD —
+  every primitive tested against RFC 4231/8439 vectors that were
+  cross-checked against Python `hashlib`/`cryptography` on the
+  build host; `lib.rs`: vault format `DRACKEY1 || salt || iters
+  || nonce || ct || tag`, AAD = header+nonce, strict entry-store
+  parser, session key file `/run/user/<uid>/drackey.key` 0600;
+  CLI `init/unlock/lock/set/get/list/delete/change-password`,
+  secrets only via tty/stdin, never argv/env); `dracpam`
+  `pam_drackey.so` session module (`open_session_with_password`,
+  `DRACKEY_BIN` test hook) + `login session optional
+  pam_drackey.so` in the default config; `draclogin` keeps the
+  password until the session opens, then zeroizes it. Local:
+  fmt clean, workspace 563 passed / 7 failed (all 7 are the known
+  local-only sandbox failures: 1 chmod-as-root + 6 dracnet
+  fake-server/live-NTP). REAL BUGS found + fixed during
+  implementation: (1) the first vault format forgot to store the
+  nonce in the file (parse read the nonce from the ciphertext —
+  every decrypt failed); the file is now header || nonce || ct ||
+  tag with header+nonce as AAD. (2) `pam_drackey` close spawned
+  the lock child with an inherited stdin — a stub `read` blocked
+  forever on an open pipe; the close path now uses
+  `Stdio::null()`. Test-harness fixes: the e2e `lock` counter
+  matched the `unlock` line (substring), the stub exited before
+  logging a failed unlock, and the HMAC/ChaCha20 expected vectors
+  were mistranscribed from memory (RFC 4231 §4.4 case 3 and RFC
+  8439 §2.4.2 corrected against the RFC text + Python).
+  Next: Phase 7 M5 (audit + `dracpol`) via watchdog.
 - **M5 — Audit + `dracpol`.** `draclog` audit facility (hash chain,
   `/var/log/dracaudit.log`); `dracpol` crate + `/etc/dracpol.conf`;
   audit events wired into login/dracdo/dracpol/account tools.
