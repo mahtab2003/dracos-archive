@@ -423,12 +423,8 @@ impl Netlink {
             flags,
             change: sys::IFF_UP,
         };
-        let msg = netlink::build_mutation_request(
-            sys::RTM_NEWLINK,
-            0,
-            self.next_seq(),
-            &info.to_bytes(),
-        );
+        let msg =
+            netlink::build_mutation_request(sys::RTM_NEWLINK, 0, self.next_seq(), &info.to_bytes());
         sys::send_all(self.fd, &msg)?;
         self.await_ack(self.seq)?;
         Ok(())
@@ -446,12 +442,8 @@ impl Netlink {
             flags: 0,
             change: 0,
         };
-        let mut msg = netlink::build_mutation_request(
-            sys::RTM_NEWLINK,
-            0,
-            self.next_seq(),
-            &info.to_bytes(),
-        );
+        let mut msg =
+            netlink::build_mutation_request(sys::RTM_NEWLINK, 0, self.next_seq(), &info.to_bytes());
         netlink::push_attr(&mut msg, sys::IFLA_MTU, &mtu.to_le_bytes());
         sys::send_all(self.fd, &msg)?;
         self.await_ack(self.seq)?;
@@ -496,12 +488,8 @@ impl Netlink {
             scope: 0,
             index: index as u32,
         };
-        let mut msg = netlink::build_mutation_request(
-            sys::RTM_DELADDR,
-            0,
-            self.next_seq(),
-            &info.to_bytes(),
-        );
+        let mut msg =
+            netlink::build_mutation_request(sys::RTM_DELADDR, 0, self.next_seq(), &info.to_bytes());
         netlink::push_attr(&mut msg, sys::IFA_ADDRESS, &ip_bytes(&addr));
         sys::send_all(self.fd, &msg)?;
         self.await_ack(self.seq)?;

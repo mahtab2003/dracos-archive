@@ -55,12 +55,7 @@ pub struct Attr {
 /// stayed DOWN; `ip link set up` (which sets `NLM_F_REQUEST`)
 /// brought the same link up. `extra_flags` carries the per-call
 /// flags (`NLM_F_CREATE` / `NLM_F_REPLACE` where wanted).
-pub fn build_mutation_request(
-    msg_type: u16,
-    extra_flags: u16,
-    seq: u32,
-    body: &[u8],
-) -> Vec<u8> {
+pub fn build_mutation_request(msg_type: u16, extra_flags: u16, seq: u32, body: &[u8]) -> Vec<u8> {
     build_request(
         msg_type,
         sys::NLM_F_REQUEST | sys::NLM_F_ACK | extra_flags,
