@@ -337,6 +337,21 @@ whose sha256/size does not match the index is never installed.
   `group install drac-tui` (real member list, real packages),
   remove it, verify the DB is clean; power-cut mid-`sysupgrade`
   then boot → previous snapshot restored, package set intact.
+  **Step 1 DONE 2026-11-26 ~12:45 UTC (this run):** `zstd` CLI
+  1.5.7 built from the Phase 4-verified tarball (sha256
+  eb33e51f…, both mirrors) into the sysroot (`/usr/bin/zstd`,
+  1,260,520 B, NEEDED libz.so.1 + libc.so.6, max GLIBC_2.34,
+  sysroot-only, loader round-trip level 19 OK, corruption
+  refused; script `build/phase6/build-zstd-cli.sh`); sysroot
+  workspace rebuild 0 warnings in 1m 05s, `dracpkg` 1,324,848 B,
+  max GLIBC_2.39; verify EXIT=0 incl. the new dracpkg+zstd smoke
+  (build+info 482 B, zstd framing, tamper refused — the smoke
+  uses a `zstd` shim that execs the real sysroot binary via the
+  sysroot loader, since the host loader 2.35 cannot exec
+  sysroot-linked binaries directly; `build-sysroot.sh` now
+  checks `dracpkg` in its build + verify lists). NOTE for the
+  rootfs step: the zstd CLI links libz.so.1 (for .gz support) —
+  the image must ship it (the rootfs NEEDED loop covers it).
 - **M7 — gate (same shape as Phase 5 M7):** workspace tests →
   fmt → fuzz (manifest + tar + version parsers) → sysroot
   build+verify → rootfs repack → breakit (corrupt package,

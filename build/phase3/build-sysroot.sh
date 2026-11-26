@@ -78,7 +78,7 @@ step_build() {
     cargo build --release --workspace 2>&1 | tee "$LOG.build"
   test "${PIPESTATUS[0]}" -eq 0 || { echo "CARGO BUILD FAILED"; exit 1; }
   echo "=== cargo build exit 0 ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg; do
     [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
     echo "$b: $(stat -c %s "$OUT/$b") bytes"
   done
@@ -90,11 +90,11 @@ step_verify() {
   [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== linkage (readelf -d NEEDED) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg; do
     echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg; do
     max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "$b: max $max"
     case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
@@ -150,6 +150,49 @@ EOS
   $C date +%Y || exit 1
   echo "=== draclogin resolves libcrypt from the sysroot ==="
   "$LOADER" --library-path "$LIBPATH" --list "$OUT/draclogin" | grep -E 'libcrypt|libc\.so' || { echo "draclogin libcrypt resolution FAILED"; exit 1; }
+  echo "=== dracpkg + zstd smoke (sysroot loader) ==="
+  # Phase 6 M6: dracpkg shells out to `zstd` (design decision 2), so
+  # the sysroot build is only proven by a real build/info round-trip
+  # through the sysroot zstd. The host loader (glibc 2.35) cannot
+  # exec a sysroot-linked binary directly (Phase 3 quirk), so the
+  # smoke puts a tiny `zstd` shim first in PATH: it execs the real
+  # sysroot zstd via the sysroot loader — exactly what the guest
+  # kernel does via the binary's own INTERP. The shim tests
+  # dracpkg's filter invocation, not the codec: the codec itself is
+  # proven by build-zstd-cli.sh's loader round-trip.
+  [ -x "$SYSROOT/usr/bin/zstd" ] || { echo "zstd CLI missing in sysroot — run build/phase6/build-zstd-cli.sh first"; exit 1; }
+  SMOKE=$(mktemp -d /tmp/p6m6-smoke.XXXXXX)
+  mkdir -p "$SMOKE/bin" "$SMOKE/pkg/usr/bin"
+  cat > "$SMOKE/bin/zstd" <<EOS
+#!/bin/sh
+exec "$LOADER" --library-path "$LIBPATH" "$SYSROOT/usr/bin/zstd" "\$@"
+EOS
+  chmod +x "$SMOKE/bin/zstd"
+  cat > "$SMOKE/pkg/manifest.toml" <<'EOF'
+name = "smoke-pkg"
+version = "0.1.0"
+arch = "x86_64"
+description = "Phase 6 M6 sysroot smoke package (dracpkg + zstd round-trip)"
+license = "GPL-3.0-or-later"
+EOF
+  printf '#!/bin/sh\necho smoke-pkg-ok\n' > "$SMOKE/pkg/usr/bin/smoke"
+  chmod 755 "$SMOKE/pkg/usr/bin/smoke"
+  DRACPKG_RUN="env PATH=$SMOKE/bin:$SYSROOT/usr/bin:$PATH $LOADER --library-path $LIBPATH $OUT/dracpkg"
+  $DRACPKG_RUN build "$SMOKE/pkg" --level 3 -o "$SMOKE/smoke.drac" \
+    || { echo "dracpkg build smoke FAILED"; rm -rf "$SMOKE"; exit 1; }
+  [ -s "$SMOKE/smoke.drac" ] || { echo "dracpkg build produced an empty .drac"; rm -rf "$SMOKE"; exit 1; }
+  $DRACPKG_RUN info "$SMOKE/smoke.drac" > "$SMOKE/info.out" 2>&1 \
+    || { echo "dracpkg info smoke FAILED"; cat "$SMOKE/info.out"; rm -rf "$SMOKE"; exit 1; }
+  grep -q "smoke-pkg" "$SMOKE/info.out" || { echo "dracpkg info output lacks the package name"; cat "$SMOKE/info.out"; rm -rf "$SMOKE"; exit 1; }
+  grep -q "zstd (current)" "$SMOKE/info.out" || { echo "dracpkg info framing is not zstd"; cat "$SMOKE/info.out"; rm -rf "$SMOKE"; exit 1; }
+  echo "dracpkg build+info round-trip: OK ($(stat -c %s "$SMOKE/smoke.drac") bytes, zstd framing)"
+  cp "$SMOKE/smoke.drac" "$SMOKE/tampered.drac"
+  printf '\xFF' | dd of="$SMOKE/tampered.drac" bs=1 seek=20 conv=notrunc 2>/dev/null
+  if $DRACPKG_RUN info "$SMOKE/tampered.drac" >/dev/null 2>&1; then
+    echo "FAIL: tampered .drac passed dracpkg info"; rm -rf "$SMOKE"; exit 1
+  fi
+  echo "tampered .drac refused by info: OK"
+  rm -rf "$SMOKE"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 
