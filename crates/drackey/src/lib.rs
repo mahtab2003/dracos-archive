@@ -291,19 +291,26 @@ pub fn derive_key(password: &[u8], salt: &[u8; SALT_LEN], iterations: u32) -> [u
 /// Encrypt an entry store into vault bytes. Fresh salt + nonce from
 /// `/dev/urandom` on every call — re-encrypting the same store
 /// never produces the same file.
-pub fn encrypt_vault(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, String> {
+/// Re-encrypt a vault under an already-derived `key`, keeping the
+/// vault's `salt` and choosing a fresh random nonce. The salt MUST be
+/// the one the key was derived from: a fresh salt here would write a
+/// header the key can never be re-derived from, bricking the vault
+/// (that bug shipped in M4's first cut and was caught by the VPS
+/// verify). First encryptions (init / change-password) use
+/// [`encrypt_vault_with`] with a fresh salt and a key derived from it.
+pub fn encrypt_vault(
+    key: &[u8; 32],
+    salt: &[u8; SALT_LEN],
+    plaintext: &[u8],
+) -> Result<Vec<u8>, String> {
     if plaintext.len() > MAX_PLAINTEXT_LEN {
         return Err("entry store exceeds 1 MiB".to_string());
     }
-    let salt =
-        asys::random_bytes(SALT_LEN).map_err(|e| format!("cannot read /dev/urandom: {e}"))?;
     let nonce =
         asys::random_bytes(NONCE_LEN).map_err(|e| format!("cannot read /dev/urandom: {e}"))?;
-    let mut salt_arr = [0u8; SALT_LEN];
-    salt_arr.copy_from_slice(&salt);
     let mut nonce_arr = [0u8; NONCE_LEN];
     nonce_arr.copy_from_slice(&nonce);
-    Ok(encrypt_vault_with(key, plaintext, &salt_arr, &nonce_arr))
+    Ok(encrypt_vault_with(key, plaintext, salt, &nonce_arr))
 }
 
 /// Deterministic form of [`encrypt_vault`] (fixed salt/nonce) — for
@@ -655,11 +662,31 @@ mod tests {
         let mut bad = vault.clone();
         bad[8 + SALT_LEN..HEADER_LEN].copy_from_slice(&0u32.to_le_bytes());
         assert!(parse_vault(&bad).is_err());
-        // Random salt/nonce path produces a different file for the
-        // same plaintext, and still decrypts.
-        let vault2 = encrypt_vault(&key, &plain).unwrap();
+        // Fresh-nonce path produces a different file for the same
+        // plaintext, and still decrypts (the salt stays the vault's).
+        let vault2 = encrypt_vault(&key, &salt, &plain).unwrap();
         assert_ne!(vault, vault2);
         assert_eq!(decrypt_vault(&key, &vault2).unwrap(), plain);
+    }
+
+    #[test]
+    fn reencrypt_keeps_vault_openable_from_password() {
+        // Regression: M4's first cut re-encrypted with a fresh salt
+        // while the key was derived from the old salt, bricking the
+        // vault on the first `set` (caught by the VPS verify: 22
+        // e2e failures). A re-encrypted vault must open from the
+        // password plus the salt in its own header.
+        let password = b"correct horse battery staple";
+        let salt = [0x33u8; SALT_LEN];
+        let key = derive_key(password, &salt, PBKDF2_ITERATIONS);
+        let plain = serialize_entries(&sample_entries()).unwrap();
+        let vault = encrypt_vault_with(&key, &plain, &salt, &[0x44u8; NONCE_LEN]);
+        let vault2 = encrypt_vault(&key, &salt, &plain).unwrap();
+        assert_ne!(vault, vault2); // fresh nonce -> different bytes
+        let parsed = parse_vault(&vault2).unwrap();
+        assert_eq!(parsed.salt, salt);
+        let key2 = derive_key(password, &parsed.salt, parsed.iterations);
+        assert_eq!(decrypt_vault(&key2, &vault2).unwrap(), plain);
     }
 
     #[test]
@@ -673,9 +700,11 @@ mod tests {
 
     #[test]
     fn key_file_roundtrip_in_tempdir() {
-        // Exercise write/read/remove with a fake root (the test
-        // process runs as root in this sandbox, so the chown paths
-        // run too).
+        // Exercise write/read/remove with a fake root. When the test
+        // process runs as root the chown paths run too and the file
+        // is owned by the fixture uid; as a non-root user (the VPS
+        // runs tests as uid 1001) the chown is skipped and the file
+        // stays owned by the test process.
         let root = std::env::temp_dir().join(format!("drackey-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
@@ -690,7 +719,12 @@ mod tests {
         let path = key_path(&root, 60001);
         let md = fs::metadata(&path).unwrap();
         assert_eq!(md.permissions().mode() & 0o777, 0o600);
-        assert_eq!(md.uid(), 60001);
+        let expect_uid = if asys::euid() == 0 {
+            60001
+        } else {
+            asys::ruid()
+        };
+        assert_eq!(md.uid(), expect_uid);
         assert_eq!(read_key_file(&root, 60001).unwrap(), key);
         // Wrong mode -> refused.
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();

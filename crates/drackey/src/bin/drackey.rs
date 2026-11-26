@@ -26,7 +26,7 @@ use drackey::{
     crypto, decrypt_vault, derive_key, encrypt_vault, parse_entries, parse_vault, read_key_file,
     read_vault, remove_key_file, resolve_self, resolve_user, root, serialize_entries,
     validate_name, validate_value, vault_path, write_key_file, write_vault, Entry, User,
-    MIN_PASSWORD_LEN, PBKDF2_ITERATIONS,
+    MIN_PASSWORD_LEN, PBKDF2_ITERATIONS, SALT_LEN,
 };
 use std::io::BufRead;
 use std::path::Path;
@@ -78,25 +78,30 @@ fn read_stdin_line() -> Option<String> {
     Some(line.trim_end_matches(['\r', '\n']).to_string())
 }
 
-/// Obtain the vault key for `user`: the session key file when it
-/// decrypts the vault, else the password (prompted). The vault bytes
-/// must already be loaded; `None` is returned (with a message) when
-/// there is no vault at all.
-fn obtain_key(root: &Path, user: &User, vault_bytes: &[u8]) -> Result<[u8; 32], String> {
+/// Obtain the vault key for `user` (plus the vault's salt, which
+/// the key was derived from and which a re-encryption must keep):
+/// the session key file when it decrypts the vault, else the
+/// password (prompted). The vault bytes must already be loaded;
+/// `None` is returned (with a message) when there is no vault at all.
+fn obtain_key(
+    root: &Path,
+    user: &User,
+    vault_bytes: &[u8],
+) -> Result<([u8; 32], [u8; SALT_LEN]), String> {
+    let parsed = parse_vault(vault_bytes)?;
     if let Some(key) = read_key_file(root, user.uid) {
         if decrypt_vault(&key, vault_bytes).is_ok() {
-            return Ok(key);
+            return Ok((key, parsed.salt));
         }
         // Stale or wrong session key: fall through to the password.
         // (The file may predate a change-password, or belong to a
         // vault that was re-created.)
     }
     let mut password = read_secret("Password: ").ok_or("cannot read password")?;
-    let parsed = parse_vault(vault_bytes)?;
     let key = derive_key(password.as_bytes(), &parsed.salt, parsed.iterations);
     asys::zeroize_string(&mut password);
     match decrypt_vault(&key, vault_bytes) {
-        Ok(_) => Ok(key),
+        Ok(_) => Ok((key, parsed.salt)),
         Err(_) => {
             let mut k = key;
             crypto::zeroize(&mut k);
@@ -111,12 +116,20 @@ fn load_store(key: &[u8; 32], vault_bytes: &[u8]) -> Result<Vec<Entry>, String> 
     parse_entries(&plain)
 }
 
-/// Save the entry store under `key` (fresh salt + nonce) and, when a
-/// session key file exists, refresh it to the same key so the
-/// session stays unlocked across a re-encryption.
-fn save_store(root: &Path, user: &User, key: &[u8; 32], entries: &[Entry]) -> Result<(), String> {
+/// Save the entry store under `key`, keeping the vault's `salt`
+/// (the key was derived from it — a fresh salt would brick the
+/// vault) with a fresh nonce, and, when a session key file exists,
+/// refresh it to the same key so the session stays unlocked across
+/// a re-encryption.
+fn save_store(
+    root: &Path,
+    user: &User,
+    key: &[u8; 32],
+    salt: &[u8; SALT_LEN],
+    entries: &[Entry],
+) -> Result<(), String> {
     let plain = serialize_entries(entries)?;
-    let bytes = encrypt_vault(key, &plain)?;
+    let bytes = encrypt_vault(key, salt, &plain)?;
     write_vault(user, &bytes)?;
     if read_key_file(root, user.uid).is_some() {
         write_key_file(root, user, key)?;
@@ -259,8 +272,8 @@ fn cmd_set(root: &Path, user: &User, name: &str) -> ExitCode {
         Ok(None) => return err("no vault — run drackey init first"),
         Err(e) => return err(&e),
     };
-    let mut key = match obtain_key(root, user, &vault_bytes) {
-        Ok(k) => k,
+    let (mut key, salt) = match obtain_key(root, user, &vault_bytes) {
+        Ok((k, s)) => (k, s),
         Err(e) => return err(&e),
     };
     let mut entries = match load_store(&key, &vault_bytes) {
@@ -290,7 +303,7 @@ fn cmd_set(root: &Path, user: &User, name: &str) -> ExitCode {
         }),
     }
     asys::zeroize_string(&mut value);
-    let rc = match save_store(root, user, &key, &entries) {
+    let rc = match save_store(root, user, &key, &salt, &entries) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => err(&e),
     };
@@ -304,8 +317,8 @@ fn cmd_get(root: &Path, user: &User, name: &str) -> ExitCode {
         Ok(None) => return err("no vault — run drackey init first"),
         Err(e) => return err(&e),
     };
-    let mut key = match obtain_key(root, user, &vault_bytes) {
-        Ok(k) => k,
+    let (mut key, _salt) = match obtain_key(root, user, &vault_bytes) {
+        Ok((k, s)) => (k, s),
         Err(e) => return err(&e),
     };
     let entries = match load_store(&key, &vault_bytes) {
@@ -331,8 +344,8 @@ fn cmd_list(root: &Path, user: &User) -> ExitCode {
         Ok(None) => return err("no vault — run drackey init first"),
         Err(e) => return err(&e),
     };
-    let mut key = match obtain_key(root, user, &vault_bytes) {
-        Ok(k) => k,
+    let (mut key, _salt) = match obtain_key(root, user, &vault_bytes) {
+        Ok((k, s)) => (k, s),
         Err(e) => return err(&e),
     };
     let entries = match load_store(&key, &vault_bytes) {
@@ -355,8 +368,8 @@ fn cmd_delete(root: &Path, user: &User, name: &str) -> ExitCode {
         Ok(None) => return err("no vault — run drackey init first"),
         Err(e) => return err(&e),
     };
-    let mut key = match obtain_key(root, user, &vault_bytes) {
-        Ok(k) => k,
+    let (mut key, salt) = match obtain_key(root, user, &vault_bytes) {
+        Ok((k, s)) => (k, s),
         Err(e) => return err(&e),
     };
     let mut entries = match load_store(&key, &vault_bytes) {
@@ -372,7 +385,7 @@ fn cmd_delete(root: &Path, user: &User, name: &str) -> ExitCode {
         crypto::zeroize(&mut key);
         return err(&format!("no entry '{name}'"));
     }
-    let rc = match save_store(root, user, &key, &entries) {
+    let rc = match save_store(root, user, &key, &salt, &entries) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => err(&e),
     };
@@ -386,8 +399,8 @@ fn cmd_change_password(root: &Path, user: &User) -> ExitCode {
         Ok(None) => return err("no vault — run drackey init first"),
         Err(e) => return err(&e),
     };
-    let mut old_key = match obtain_key(root, user, &vault_bytes) {
-        Ok(k) => k,
+    let (mut old_key, _salt) = match obtain_key(root, user, &vault_bytes) {
+        Ok((k, s)) => (k, s),
         Err(e) => return err(&e),
     };
     let entries = match load_store(&old_key, &vault_bytes) {

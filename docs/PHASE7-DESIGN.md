@@ -203,8 +203,9 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   verified untouched: UDP 51820/51821 listening.
 - **M4 — `drackey`.** `drackey` crate (ChaCha20-Poly1305 + PBKDF2,
   vault format, CLI); login-unlock hook via dracpam session.
-  **DONE 2026-11-27 (implementation + local verification; VPS
-  verify running in screen `dracos-p7m4-verify`, log
+  **Implementation + local verification DONE 2026-11-27; VPS
+  verify FAILED on a real salt/key bug (see below) — fix applied,
+  re-verify running in screen `dracos-p7m4-verify`, log
   `build/phase7/m4-verify.log`):** new crate `drackey`
   (`crypto.rs`: SHA-256 copied from `dracpkg::crypto`,
   HMAC-SHA256, PBKDF2-HMAC-SHA256, ChaCha20, Poly1305, AEAD —
@@ -228,11 +229,26 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   tag with header+nonce as AAD. (2) `pam_drackey` close spawned
   the lock child with an inherited stdin — a stub `read` blocked
   forever on an open pipe; the close path now uses
-  `Stdio::null()`. Test-harness fixes: the e2e `lock` counter
-  matched the `unlock` line (substring), the stub exited before
-  logging a failed unlock, and the HMAC/ChaCha20 expected vectors
-  were mistranscribed from memory (RFC 4231 §4.4 case 3 and RFC
-  8439 §2.4.2 corrected against the RFC text + Python).
+  `Stdio::null()`. **VPS verify 2026-11-27 (screen
+  `dracos-p7m4-verify`) FAILED the M4 e2e: 44 passed / 22 failed,
+  workspace 1 failed, sysroot verify EXIT=1** — root cause, a REAL
+  BUG in the first cut: `encrypt_vault` generated a fresh salt for
+  the header but encrypted with a key derived from the OLD salt, so
+  the first `set`/`delete` bricked the vault (every later password
+  op failed "incorrect password"; the e2e's tamper checks passed
+  trivially on the bricked vault). Fix (this commit): the salt is
+  the vault's salt — `encrypt_vault` now takes it as a parameter
+  and only the nonce is fresh per write; the salt rotates only on
+  change-password, where the key IS re-derived from it; new lib
+  regression test `reencrypt_keeps_vault_openable_from_password`
+  (re-encrypted vault must open from password + its own header
+  salt). Test-harness bug in the same verify: the
+  `key_file_roundtrip_in_tempdir` uid assertion assumed root —
+  on the VPS tests run as uid 1001, so the chown is skipped and
+  the file is owned by the test process; the test now expects
+  60001 only when euid==0, else ruid(). M3 regression 45/45 and
+  M2 regression EXIT=0 in the same verify run (dracdo/draclogin
+  unaffected). Re-verify running in screen `dracos-p7m4-verify`.
   Next: Phase 7 M5 (audit + `dracpol`) via watchdog.
 - **M5 — Audit + `dracpol`.** `draclog` audit facility (hash chain,
   `/var/log/dracaudit.log`); `dracpol` crate + `/etc/dracpol.conf`;
