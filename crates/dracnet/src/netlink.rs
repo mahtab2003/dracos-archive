@@ -44,6 +44,31 @@ pub struct Attr {
 
 /// Build a netlink request: header + `body` (+ attributes appended by
 /// the caller via [`push_attr`]).
+/// Build a MUTATING netlink request (`RTM_NEWLINK` / `RTM_NEWADDR` /
+/// `RTM_NEWROUTE` and their `DEL` forms). Always sets `NLM_F_REQUEST`
+/// as well as `NLM_F_ACK`: a mutating request without `NLM_F_REQUEST`
+/// is ACKed with error 0 by the kernel but silently NOT applied —
+/// found 2026-11-26 by strace on the VPS host (kernel
+/// 6.8.0-1057-oracle): `dracnet link set <veth> up` sent a
+/// well-formed `RTM_NEWLINK` (right index, `IFF_UP` in flags and
+/// change), the kernel replied `NLMSG_ERROR error=0`, and the link
+/// stayed DOWN; `ip link set up` (which sets `NLM_F_REQUEST`)
+/// brought the same link up. `extra_flags` carries the per-call
+/// flags (`NLM_F_CREATE` / `NLM_F_REPLACE` where wanted).
+pub fn build_mutation_request(
+    msg_type: u16,
+    extra_flags: u16,
+    seq: u32,
+    body: &[u8],
+) -> Vec<u8> {
+    build_request(
+        msg_type,
+        sys::NLM_F_REQUEST | sys::NLM_F_ACK | extra_flags,
+        seq,
+        body,
+    )
+}
+
 pub fn build_request(msg_type: u16, flags: u16, seq: u32, body: &[u8]) -> Vec<u8> {
     let mut msg = Vec::with_capacity(sys::NLMSG_HDRLEN + body.len());
     msg.extend_from_slice(&(sys::NLMSG_HDRLEN as u32 + body.len() as u32).to_le_bytes());
@@ -344,6 +369,24 @@ mod tests {
         assert_eq!(align4(5), 8);
         assert_eq!(align4(16), 16);
         assert_eq!(align4(17), 20);
+    }
+
+    #[test]
+    fn build_mutation_request_always_sets_request_and_ack() {
+        // Regression (found 2026-11-26, strace on the VPS host): a
+        // mutating request without NLM_F_REQUEST is ACKed error 0
+        // but silently not applied by the kernel. Every mutation
+        // must therefore carry NLM_F_REQUEST | NLM_F_ACK, with the
+        // caller's extra flags preserved.
+        for extra in [0u16, sys::NLM_F_CREATE | sys::NLM_F_REPLACE] {
+            let msg = build_mutation_request(sys::RTM_NEWLINK, extra, 7, &[0u8; 16]);
+            let hdr = parse_header(&msg).unwrap();
+            assert_ne!(hdr.flags & sys::NLM_F_REQUEST, 0);
+            assert_ne!(hdr.flags & sys::NLM_F_ACK, 0);
+            assert_eq!(hdr.flags & extra, extra);
+            assert_eq!(hdr.msg_type, sys::RTM_NEWLINK);
+            assert_eq!(hdr.seq, 7);
+        }
     }
 
     #[test]

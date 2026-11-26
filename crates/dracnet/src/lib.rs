@@ -423,9 +423,9 @@ impl Netlink {
             flags,
             change: sys::IFF_UP,
         };
-        let msg = netlink::build_request(
+        let msg = netlink::build_mutation_request(
             sys::RTM_NEWLINK,
-            sys::NLM_F_ACK,
+            0,
             self.next_seq(),
             &info.to_bytes(),
         );
@@ -446,9 +446,9 @@ impl Netlink {
             flags: 0,
             change: 0,
         };
-        let mut msg = netlink::build_request(
+        let mut msg = netlink::build_mutation_request(
             sys::RTM_NEWLINK,
-            sys::NLM_F_ACK,
+            0,
             self.next_seq(),
             &info.to_bytes(),
         );
@@ -471,9 +471,9 @@ impl Netlink {
             scope: 0,
             index: index as u32,
         };
-        let mut msg = netlink::build_request(
+        let mut msg = netlink::build_mutation_request(
             sys::RTM_NEWADDR,
-            sys::NLM_F_ACK | sys::NLM_F_CREATE | sys::NLM_F_REPLACE,
+            sys::NLM_F_CREATE | sys::NLM_F_REPLACE,
             self.next_seq(),
             &info.to_bytes(),
         );
@@ -496,9 +496,9 @@ impl Netlink {
             scope: 0,
             index: index as u32,
         };
-        let mut msg = netlink::build_request(
+        let mut msg = netlink::build_mutation_request(
             sys::RTM_DELADDR,
-            sys::NLM_F_ACK,
+            0,
             self.next_seq(),
             &info.to_bytes(),
         );
@@ -541,9 +541,9 @@ impl Netlink {
             route_type: sys::RTN_UNICAST,
             flags: 0,
         };
-        let mut msg = netlink::build_request(
+        let mut msg = netlink::build_mutation_request(
             sys::RTM_NEWROUTE,
-            sys::NLM_F_ACK | sys::NLM_F_CREATE | sys::NLM_F_REPLACE,
+            sys::NLM_F_CREATE | sys::NLM_F_REPLACE,
             self.next_seq(),
             &info.to_bytes(),
         );
@@ -595,9 +595,9 @@ impl Netlink {
             route_type: sys::RTN_UNICAST,
             flags: 0,
         };
-        let mut msg = netlink::build_request(
+        let mut msg = netlink::build_mutation_request(
             sys::RTM_DELROUTE,
-            sys::NLM_F_ACK,
+            0,
             self.next_seq(),
             &info.to_bytes(),
         );
