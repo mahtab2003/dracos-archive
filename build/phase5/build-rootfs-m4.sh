@@ -185,8 +185,8 @@ EOF
   # at first boot). Generated in the chroot so the keys are created by
   # the exact binary the guest will run.
   mkdir -p "$DST/etc/dropbear"
-  sudo -n chroot "$DST" /usr/sbin/dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key >"$LOG.dk-rsa" 2>&1 || { echo "dropbearkey rsa failed:"; cat "$LOG.dk-rsa"; exit 1; }
-  sudo -n chroot "$DST" /usr/sbin/dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key >"$LOG.dk-ed" 2>&1 || { echo "dropbearkey ed25519 failed:"; cat "$LOG.dk-ed"; exit 1; }
+  sudo -n chroot "$DST" /usr/bin/dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key >"$LOG.dk-rsa" 2>&1 || { echo "dropbearkey rsa failed:"; cat "$LOG.dk-rsa"; exit 1; }
+  sudo -n chroot "$DST" /usr/bin/dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key >"$LOG.dk-ed" 2>&1 || { echo "dropbearkey ed25519 failed:"; cat "$LOG.dk-ed"; exit 1; }
   sudo -n chown 0:0 "$DST/etc/dropbear" "$DST/etc/dropbear/"*
   sudo -n chmod 700 "$DST/etc/dropbear"
   sudo -n chmod 600 "$DST/etc/dropbear/"*
