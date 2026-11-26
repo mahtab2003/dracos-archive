@@ -521,10 +521,13 @@ step_libcapng() {
   unpack "libcap-ng-${LIBCAPNG_VER}.tar.gz" "libcap-ng-${LIBCAPNG_VER}"
   # The GitHub/Debian tag tarball is a git-archive export: NO generated
   # configure — autoreconf runs first (host autoconf/automake/libtool,
-  # installed on the VPS 2026-11-26). --without-python3: no swig/python
-  # in the sysroot; the bindings would otherwise probe the HOST python3.
+  # installed on the VPS 2026-11-26). The export also lacks the NEWS
+  # file automake requires in GNU strictness — touch it into existence
+  # (empty; upstream ships no NEWS in the tag export either).
+  # --without-python3: no swig/python in the sysroot; the bindings
+  # would otherwise probe the HOST python3.
   need autoreconf
-  ( cd "src/libcap-ng-${LIBCAPNG_VER}" && autoreconf -fi ) || { echo "libcap-ng autoreconf FAILED"; exit 1; }
+  ( cd "src/libcap-ng-${LIBCAPNG_VER}" && touch NEWS && autoreconf -fi ) || { echo "libcap-ng autoreconf FAILED"; exit 1; }
   cross_configure "libcap-ng-${LIBCAPNG_VER}" --disable-static --without-python3
   ( cd "src/libcap-ng-${LIBCAPNG_VER}" && make -j2 ) || { echo "libcap-ng make FAILED"; exit 1; }
   ( cd "src/libcap-ng-${LIBCAPNG_VER}" && make DESTDIR="$SYSROOT" install ) || { echo "libcap-ng install FAILED"; exit 1; }
