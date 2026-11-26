@@ -6,6 +6,11 @@
 //! ```text
 //!   1. plan (the M4 solver, roots `name (> installed)`)
 //!   2. back up every file the plan will touch + the old DB records
+//!      — durably: atomic writes + fsync (file and parent dir), so a
+//!      power cut can never leave a torn backup behind the marker
+//!      (M6 QEMU found the pre-fix bug: 0-byte `.newdb`/`.db` after
+//!      a mid-apply cut, rollback refused "backup new-record is
+//!      corrupt" and the system stuck half-upgraded)
 //!   3. write the pending marker (`in-progress`) — a power cut from
 //!      here on leaves a marker that says the upgrade never finished
 //!   4. try a btrfs snapshot of the install root via `dracdisk`
@@ -425,7 +430,12 @@ fn write_marker(root: &InstallRoot, m: &Marker) -> Result<(), String> {
 }
 
 /// Atomic file write: temp file in the same dir + rename, fsync
-/// the file first (same pattern as `install::write_atomic`).
+/// the file first and the parent dir after (same pattern as
+/// `install::write_atomic` + `install::write_db`'s dir fsync). The
+/// rename alone is not durable: without the dir fsync a power cut
+/// can lose the rename, and without the file fsync it can leave a
+/// 0-byte file behind — both fatal for the transaction backup and
+/// the marker, which are the only record of an interrupted upgrade.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
@@ -436,13 +446,43 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         path.file_name().unwrap_or_default().to_string_lossy()
     ));
     fs::write(&tmp, bytes).map_err(|e| format!("cannot write {tmp:?}: {e}"))?;
-    {
-        let f = fs::File::open(&tmp).map_err(|e| format!("cannot re-open {tmp:?}: {e}"))?;
-        f.sync_all()
-            .map_err(|e| format!("cannot fsync {tmp:?}: {e}"))?;
-    }
+    sync_file(&tmp)?;
     fs::rename(&tmp, path).map_err(|e| format!("cannot rename {tmp:?} to {path:?}: {e}"))?;
+    fsync_dir(parent);
     Ok(())
+}
+
+/// fsync one file's contents to stable storage.
+fn sync_file(path: &Path) -> Result<(), String> {
+    let f = fs::File::open(path).map_err(|e| format!("cannot re-open {path:?} for fsync: {e}"))?;
+    f.sync_all()
+        .map_err(|e| format!("cannot fsync {path:?}: {e}"))?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn fsync_dir(path: &Path) {
+    if let Ok(f) = fs::File::open(path) {
+        let _ = f.sync_all();
+    }
+}
+
+#[cfg(not(unix))]
+fn fsync_dir(_path: &Path) {}
+
+/// fsync a directory tree (the dir itself, then every subdir): a
+/// copied file is durable only once the directory entries naming
+/// it are durable too.
+fn fsync_tree(dir: &Path) {
+    fsync_dir(dir);
+    if let Ok(rd) = fs::read_dir(dir) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                fsync_tree(&p);
+            }
+        }
+    }
 }
 
 fn unix_now() -> u64 {
@@ -681,12 +721,21 @@ fn create_backup(
         // old DB still in place). The record carries the per-file
         // sha256 / symlink targets, which is how the restore
         // proves a file was placed by this upgrade before deleting
-        // it.
-        fs::write(backup.join(format!("{name}.newdb")), render_db(&new_record))
-            .map_err(|e| format!("cannot write backup new-record for {name}: {e}"))?;
+        // it. Written durably (atomic + fsync): the marker written
+        // after this backup is the only record of an interrupted
+        // upgrade, and a torn .newdb makes the rollback refuse with
+        // "backup new-record is corrupt" (M6 QEMU, pre-fix).
+        write_atomic(
+            &backup.join(format!("{name}.newdb")),
+            render_db(&new_record).as_bytes(),
+        )
+        .map_err(|e| format!("cannot write backup new-record for {name}: {e}"))?;
         if let Some(old) = installed_before.iter().find(|p| &p.name == name) {
-            fs::write(backup.join(format!("{name}.db")), render_db(old))
-                .map_err(|e| format!("cannot write backup DB record for {name}: {e}"))?;
+            write_atomic(
+                &backup.join(format!("{name}.db")),
+                render_db(old).as_bytes(),
+            )
+            .map_err(|e| format!("cannot write backup DB record for {name}: {e}"))?;
             for f in &old.files {
                 if f.kind != OwnedKind::File {
                     continue;
@@ -699,9 +748,16 @@ fn create_backup(
                 }
                 fs::copy(&src, &dst)
                     .map_err(|e| format!("cannot back up {src:?} (owned by {name}): {e}"))?;
+                // A copied-but-unflushed file is a 0-byte file after
+                // a power cut — the restore would put back an empty
+                // file. fsync each copy.
+                sync_file(&dst).map_err(|e| format!("cannot fsync backup copy {dst:?}: {e}"))?;
             }
         }
     }
+    // The copies are durable only once every directory entry naming
+    // them is durable too.
+    fsync_tree(&backup);
     Ok(())
 }
 
@@ -1694,6 +1750,61 @@ mod tests {
         assert_eq!(content(&root, "usr/bin/libfoo"), "libfoo 1.0.0\n");
         assert_eq!(installed_version(&root, "libfoo"), "1.0.0");
         assert!(load_marker(&root).unwrap().is_none());
+    }
+
+    #[test]
+    fn boot_check_fails_closed_on_torn_backup_newdb() {
+        // M6 QEMU regression: a mid-apply power cut left
+        // `libfoo.newdb` (and `.db`) at 0 bytes — the backup records
+        // were plain fs::write with no fsync, while the marker was
+        // written atomically, so the marker survived and the backup
+        // did not. boot-check must fail closed (marker + backup
+        // kept for retry) instead of restoring from a corrupt
+        // record — and the fix (durable backup writes) makes this
+        // state unreachable from a power cut; the QEMU re-run proves
+        // that part.
+        if !zstd_present() {
+            eprintln!("SKIP: zstd CLI is not installed on this host (VPS is the arbiter)");
+            return;
+        }
+        let (root, source) = setup_v1_v2("torn-newdb");
+        do_upgrade(&root, &source);
+        let mut marker = load_marker(&root).unwrap().unwrap();
+        marker.status = MarkerStatus::InProgress;
+        write_marker(&root, &marker).unwrap();
+        // Simulate the torn backup: the new-record file exists but
+        // its contents never reached the disk.
+        let newdb = backup_path(&root).join("libfoo.newdb");
+        fs::write(&newdb, b"").unwrap();
+        let err = boot_check(&root).unwrap_err();
+        assert!(
+            err.contains("backup new-record is corrupt"),
+            "unexpected boot-check error: {err}"
+        );
+        // Marker + backup kept for retry; the other package still
+        // rolled back (per-package fail-closed), the torn one did not.
+        assert!(load_marker(&root).unwrap().is_some());
+        assert!(backup_path(&root).is_dir());
+        assert_eq!(content(&root, "usr/bin/appfoo"), "appfoo 1.0.0\n");
+        assert_eq!(content(&root, "usr/bin/libfoo"), "libfoo 2.0.0\n");
+    }
+
+    #[test]
+    fn write_atomic_round_trips_and_leaves_no_temp() {
+        let root = fake_root("write-atomic");
+        let dir = root.root.join("w");
+        let path = dir.join("record.txt");
+        write_atomic(&path, b"hello durable\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "hello durable\n");
+        let temps: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(temps.is_empty(), "temp files left behind: {temps:?}");
+        // Overwrite round-trips too.
+        write_atomic(&path, b"second\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "second\n");
     }
 
     #[test]

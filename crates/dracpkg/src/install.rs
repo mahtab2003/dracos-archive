@@ -520,7 +520,11 @@ pub fn drop_installed(root: &InstallRoot, name: &str) -> Result<(), String> {
 }
 
 /// Write a file atomically: temp file in the same directory, then
-/// rename (same pattern as the repo client).
+/// rename (same pattern as the repo client) — with the temp file
+/// fsynced first, so the record's *contents* survive a power cut,
+/// not just its name (the matching `write_db` already fsyncs the
+/// directory after the rename; without the file fsync a cut could
+/// still leave a 0-byte record behind — the M6 QEMU finding).
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
@@ -528,6 +532,12 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .unwrap_or(Path::new("."));
     let tmp = parent.join(format!(".dracpkg-tmp-{}", std::process::id()));
     fs::write(&tmp, bytes).map_err(|e| format!("cannot write {tmp:?}: {e}"))?;
+    {
+        let f =
+            fs::File::open(&tmp).map_err(|e| format!("cannot re-open {tmp:?} for fsync: {e}"))?;
+        f.sync_all()
+            .map_err(|e| format!("cannot fsync {tmp:?}: {e}"))?;
+    }
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("cannot write {path:?}: {e}")

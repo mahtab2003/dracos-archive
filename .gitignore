@@ -6,3 +6,7 @@ __pycache__/
 *.pyc
 build/phase1/src/
 build/phase1/sources/
+build/phase6/test-repo-build/
+build/phase6/m6-test-drive.img
+build/phase6/logs/
+build/phase6/*.log

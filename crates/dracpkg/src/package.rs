@@ -37,16 +37,45 @@ fn run_filter(op: ZstdOp, tool: &str, args: &[&str], input: &[u8]) -> Result<Vec
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot run {tool}: {e}"))?;
-    use std::io::Write;
-    {
-        let stdin = child.stdin.as_mut().ok_or("no stdin on filter")?;
-        stdin
-            .write_all(input)
-            .map_err(|e| format!("writing to {tool}: {e}"))?;
-    }
+    // Write stdin on its own thread: writing ALL of `input` before
+    // reading stdout deadlocks once the child's output exceeds the
+    // 64 KiB pipe buffer — the child blocks writing stdout, stops
+    // consuming stdin, and write_all never returns (found
+    // 2026-11-26: `dracpkg build` of the 4,000-file hello-drac
+    // 0.3.0 hung forever, dracpkg in pipe_write, zstd in
+    // futex_wait_queue; the 1,200-file build only worked because
+    // its 45 KiB compressed output fit the buffer). The writer
+    // drops stdin when done, so the child sees EOF.
+    let mut stdin = child.stdin.take().ok_or("no stdin on filter")?;
+    let input = input.to_vec();
+    let writer = std::thread::spawn(move || {
+        use std::io::Write;
+        let r = stdin.write_all(&input);
+        drop(stdin);
+        r
+    });
     let out = child
         .wait_with_output()
         .map_err(|e| format!("waiting for {tool}: {e}"))?;
+    // The child has exited, so the writer must be done too (its
+    // pipe is closed); join it and report a write failure if the
+    // child itself succeeded — a failed write with a successful
+    // child would mean truncated output. A failed child takes
+    // precedence: a writer EPIPE is expected when the child dies
+    // early, and the child's stderr explains why.
+    match writer.join() {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            if out.status.success() {
+                return Err(format!("writing to {tool}: {e}"));
+            }
+        }
+        Err(_) => {
+            if out.status.success() {
+                return Err(format!("{tool} stdin writer thread panicked"));
+            }
+        }
+    }
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         return Err(format!("{tool} failed ({}): {}", out.status, stderr.trim()));
@@ -666,5 +695,38 @@ mod tests {
             assert!(check_key_permissions(&key_path).is_ok());
         }
         let _ = fs::remove_file(&key_path);
+    }
+
+    #[test]
+    fn zstd_roundtrip_large_output() {
+        // Regression test for the run_filter pipe deadlock (found
+        // 2026-11-26): `dracpkg build` of a package whose COMPRESSED
+        // output exceeds the 64 KiB pipe buffer hung forever — the
+        // pre-fix code wrote all of stdin before reading stdout,
+        // so zstd blocked writing stdout and stopped consuming
+        // stdin. 512 KiB of deterministic xorshift bytes is
+        // incompressible enough that the level-3 output stays well
+        // above 64 KiB, exercising both directions (compress: big
+        // input + big output; decompress: big output).
+        if !zstd_present() {
+            eprintln!("SKIP: zstd CLI is not installed on this host (VPS is the arbiter)");
+            return;
+        }
+        let mut data = Vec::with_capacity(512 * 1024);
+        let mut x: u64 = 0x9E3779B97F4A7C15;
+        for _ in 0..512 * 1024 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            data.push((x >> 32) as u8);
+        }
+        let compressed = zstd_compress(&data, 3).unwrap();
+        assert!(
+            compressed.len() > 64 * 1024,
+            "fixture must exceed the 64 KiB pipe buffer, got {} bytes",
+            compressed.len()
+        );
+        let back = zstd_decompress(&compressed).unwrap();
+        assert_eq!(back, data);
     }
 }

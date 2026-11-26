@@ -352,6 +352,30 @@ whose sha256/size does not match the index is never installed.
   checks `dracpkg` in its build + verify lists). NOTE for the
   rootfs step: the zstd CLI links libz.so.1 (for .gz support) —
   the image must ship it (the rootfs NEEDED loop covers it).
+  **Step 2 DONE 2026-11-26 ~15:03 UTC (this run):** new Core
+  rootfs with `dracpkg` + `zstd` (`build/phase6/build-rootfs-m6.sh`,
+  ROOTFS2-EXIT=0, 637 entries, 70M, initramfs 30M, both test repos
+  staged, chroot smoke OK) + `build/phase6/test-m6-boot.py`
+  (run 4, screen `dracos-p6m6-test4`, M6-TEST-EXIT=0: boot1 45/45,
+  boot2 28/28 — install 0.1.0, sysupgrade to 0.2.0 + boot-count
+  confirm, power cut landed mid-apply of the 4,000-file 0.3.0
+  (marker in-progress + partial files), boot2 rollback to 0.2.0
+  with no partial files, clean sysupgrade to 0.3.0 afterwards,
+  verify-installed clean throughout, no Rust panic). Two real
+  bugs found by the QEMU runs and fixed in this step: (1)
+  `dracpkg build` deadlocked on packages whose compressed output
+  exceeds the 64 KiB pipe buffer (writer thread fix +
+  `zstd_roundtrip_large_output` regression test, 512 KiB fixture);
+  (2) a mid-apply power cut left 0-byte `.newdb`/`.db` records —
+  `write_atomic` now fsyncs the file AND the parent dir
+  (`install.rs`, `sysupgrade.rs`). Run 3 triage: its single FAIL
+  was a driver timeout, not a code bug — the 4,000-file apply
+  takes >60 s with per-file fsyncs, so the boot2 0.3.0 sysupgrade
+  now runs with timeout=300. **Step 3 (M6 scope remainder):**
+  `group install drac-tui` has no CLI yet (`group` is only a
+  manifest field) and the guest driver never exercises `remove` —
+  implement `dracpkg group install/remove`, extend the driver,
+  re-run.
 - **M7 — gate (same shape as Phase 5 M7):** workspace tests →
   fmt → fuzz (manifest + tar + version parsers) → sysroot
   build+verify → rootfs repack → breakit (corrupt package,

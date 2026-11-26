@@ -1,0 +1,5 @@
+name = "hello-drac"
+version = "0.1.0"
+arch = "x86_64"
+description = "Phase 0 repo-spike dummy package (not a real dracOS component)"
+license = "GPL-3.0-or-later"
