@@ -31,6 +31,80 @@ const CONSOLE: &str = "/dev/console";
 const RESCUE_SHELL: &str = "/bin/sh";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Where dracinit looks for the package tool (Phase 6 M5).
+const DRACPKG_PATHS: [&str; 2] = ["/usr/bin/dracpkg", "/usr/sbin/dracpkg"];
+
+/// Run `dracpkg sysupgrade <arg>` once, best effort. Returns
+/// `(ran, output)`: `ran` is false when the binary is absent or
+/// could not be started, and the combined stdout+stderr is
+/// returned either way. Callers log the outcome; a failure must
+/// never fail the boot — the marker and backup stay in place for
+/// the operator. `bin` is a parameter (rather than the constant)
+/// so host tests can point at a fake script.
+fn run_sysupgrade_at(bin: &Path, arg: &str) -> (bool, String) {
+    let out = match std::process::Command::new(bin)
+        .args(["sysupgrade", arg])
+        .output()
+    {
+        Ok(o) => o,
+        Err(e) => return (false, format!("cannot run {bin:?}: {e}")),
+    };
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr);
+    if !err.is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&err);
+    }
+    (out.status.success(), text.trim().to_string())
+}
+
+/// Phase 6 M5 — sysupgrade boot check, run once before services
+/// start: rolls back an upgrade cut off mid-apply, counts an
+/// unconfirmed boot, rolls back past the limit. Skipped silently
+/// when dracpkg is not installed on the image.
+fn sysupgrade_boot_check(log: &Logger) {
+    for cand in DRACPKG_PATHS {
+        let bin = Path::new(cand);
+        if !bin.is_file() {
+            continue;
+        }
+        let (ok, out) = run_sysupgrade_at(bin, "--boot-check");
+        if ok {
+            log.info("dracinit", &format!("sysupgrade boot-check: {out}"));
+        } else {
+            log.warn(
+                "dracinit",
+                &format!("sysupgrade boot-check failed ({out}) — continuing boot"),
+            );
+        }
+        return;
+    }
+}
+
+/// Phase 6 M5 — mark a pending sysupgrade's boot good, run once
+/// after all services started (multi-user reached). Skipped
+/// silently when dracpkg is not installed.
+fn sysupgrade_confirm_boot(log: &Logger) {
+    for cand in DRACPKG_PATHS {
+        let bin = Path::new(cand);
+        if !bin.is_file() {
+            continue;
+        }
+        let (ok, out) = run_sysupgrade_at(bin, "--confirm-boot");
+        if ok {
+            log.info("dracinit", &format!("sysupgrade confirm-boot: {out}"));
+        } else {
+            log.warn(
+                "dracinit",
+                &format!("sysupgrade confirm-boot failed ({out}) — marker kept"),
+            );
+        }
+        return;
+    }
+}
+
 /// Set by the SIGTERM handler: shut down and power off.
 static SHUTDOWN_POWEROFF: AtomicBool = AtomicBool::new(false);
 /// Set by the SIGINT handler: shut down and reboot.
@@ -720,6 +794,12 @@ fn main() -> ExitCode {
         rescue_shell(&log);
     }
 
+    // Phase 6 M5: a pending sysupgrade is checked before any
+    // service starts — an interrupted upgrade is rolled back in
+    // place, an unconfirmed one counts this boot. Best effort:
+    // never fails the boot.
+    sysupgrade_boot_check(&log);
+
     let accounts = load_accounts(&log);
     let units = load_all_units(&log);
     let load = |name: &str| units.get(name).cloned();
@@ -748,6 +828,10 @@ fn main() -> ExitCode {
     }
 
     log.info("dracinit", "all services started — supervising");
+    // Phase 6 M5: reaching multi-user marks a pending sysupgrade's
+    // boot good (confirm point = all services started; see
+    // dracpkg sysupgrade docs for the known limitation).
+    sysupgrade_confirm_boot(&log);
     // Supervision loop.
     loop {
         if SHUTDOWN_POWEROFF.load(Ordering::SeqCst) {
@@ -793,6 +877,58 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn sysupgrade_hook_runs_fake_binary() {
+        // Phase 6 M5: the boot hook shells out to dracpkg with fixed
+        // argv; a fake script records what it was asked to do.
+        let base = test_tmpdir("sysupgrade-hook");
+        let script = base.join("dracpkg");
+        fs::write(
+            &script,
+            "#!/bin/sh\necho \"args: $@\" >> \"$0.log\"\nif [ \"$2\" = \"--boot-check\" ]; then echo 'no sysupgrade pending'; exit 0; fi\necho 'sysupgrade boot confirmed'; exit 0\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let (ok, out) = run_sysupgrade_at(&script, "--boot-check");
+        assert!(ok);
+        assert_eq!(out, "no sysupgrade pending");
+        let (ok, out) = run_sysupgrade_at(&script, "--confirm-boot");
+        assert!(ok);
+        assert_eq!(out, "sysupgrade boot confirmed");
+        let log = fs::read_to_string(base.join("dracpkg.log")).unwrap();
+        assert!(log.contains("sysupgrade --boot-check"));
+        assert!(log.contains("sysupgrade --confirm-boot"));
+        // Missing binary: reports not-ran, never panics.
+        let (ok, out) = run_sysupgrade_at(&base.join("no-such-binary"), "--boot-check");
+        assert!(!ok);
+        assert!(out.contains("cannot run"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sysupgrade_hook_reports_failure() {
+        let base = test_tmpdir("sysupgrade-hook-fail");
+        let script = base.join("dracpkg");
+        fs::write(
+            &script,
+            "#!/bin/sh\necho 'rollback failed: backup missing' >&2\nexit 1\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let (ok, out) = run_sysupgrade_at(&script, "--boot-check");
+        assert!(!ok);
+        assert!(out.contains("rollback failed"));
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

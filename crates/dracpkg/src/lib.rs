@@ -11,7 +11,8 @@
 //! `repo-index` / `verify-index`. M3 scope: `update` / `search` /
 //! `show` / `download` (the repo client). M4 scope: `install` /
 //! `remove` / `upgrade` / `list` / `verify-installed` (the
-//! installer + ownership DB). Sysupgrade lands in M5.
+//! installer + ownership DB). M5 scope: `sysupgrade` (transactional
+//! group upgrade + boot-counted rollback) — see `sysupgrade.rs`.
 
 pub mod client;
 pub mod crypto;
@@ -21,5 +22,6 @@ pub mod keyfile;
 pub mod manifest;
 pub mod package;
 pub mod repo;
+pub mod sysupgrade;
 pub mod tar;
 pub mod version;

@@ -503,6 +503,22 @@ fn remove_db(root: &InstallRoot, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Write (or overwrite) one installed-package DB record. Public
+/// for the sysupgrade transaction restore (Phase 6 M5), which
+/// reinstates the pre-upgrade record after putting the old files
+/// back.
+pub fn save_installed(root: &InstallRoot, pkg: &InstalledPackage) -> Result<(), String> {
+    write_db(root, pkg)
+}
+
+/// Delete one installed-package DB record. Public for the
+/// sysupgrade transaction restore (Phase 6 M5): a package the
+/// upgrade newly installed has its record dropped when the upgrade
+/// is rolled back.
+pub fn drop_installed(root: &InstallRoot, name: &str) -> Result<(), String> {
+    remove_db(root, name)
+}
+
 /// Write a file atomically: temp file in the same directory, then
 /// rename (same pattern as the repo client).
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {

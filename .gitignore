@@ -4,3 +4,5 @@
 build/phase4/__pycache__/
 __pycache__/
 *.pyc
+build/phase1/src/
+build/phase1/sources/
