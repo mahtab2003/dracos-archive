@@ -271,12 +271,20 @@ def scenario_killed_dracnet(guest, chk):
     # (b) Kill a DHCP re-apply loop mid-apply: the lease must end
     # up zero or one times, never duplicated, and a fresh apply
     # must restore exactly one.
+    # NOTE (M7 gate run 2): `pkill -9 -f "profile apply eth0"` must NOT
+    # be used here — pkill -f matches the FULL command line, and the
+    # outer `bash -c` argv contains the script text itself (both the
+    # literal `profile apply eth0` and the for-loop body), so pkill
+    # SIGKILLed its own shell: the serial log shows RC=137 and
+    # CHURN_KILLED never printed. `-x dracnet` matches only the
+    # process NAME, so it kills the in-flight apply child without
+    # matching the bash running this compound command.
     cmd = (
         "bash -c 'for i in 1 2 3 4 5 6 7 8; do "
         "dracnet profile apply eth0 >/dev/null 2>&1; sleep 0.2; done "
         "& echo $! > /tmp/churn.pid; sleep 1; "
         "kill -9 $(cat /tmp/churn.pid) 2>/dev/null; "
-        "pkill -9 -f \"profile apply eth0\" 2>/dev/null; sleep 1; "
+        "pkill -9 -x dracnet 2>/dev/null; sleep 1; "
         "echo CHURN_KILLED'"
     )
     run_rc(guest, chk, cmd, "kill -9 of a DHCP re-apply loop")
