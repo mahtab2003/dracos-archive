@@ -493,6 +493,34 @@ incremental rebuild adds only new objects.
   round-trip on dracnet-added and ip-added routes. Next: M6
   QEMU scenario (sysroot rebuild + rootfs rebuild + guest
   offline/DHCP/VPN/portal), then M7 gate.
+  **M6 DONE 2026-11-26 (this run): QEMU scenario run 2 87/87 PASS,
+  M6-EXIT=0** (driver `build/phase5/test-m6-boot.py`, image
+  `initramfs-p5m6-6.18.65-dracos.cpio.gz` 29,274,117 B / 614 entries;
+  rootfs builder `build/phase5/build-rootfs-m6.sh`, p5m4 script with
+  p5m6 naming + `/etc/dracnet/vpn` dir + offline/vpn chroot smoke).
+  Run 1 (81/85) found a REAL dracwall bug: the default wall dropped
+  DHCP OFFERs — broadcast 10.0.2.2:67 → 255.255.255.255:68 never
+  matches `ct state established` (conntrack cannot reverse the
+  broadcast tuple) — so `offline off` failed EAGAIN ("Resource
+  temporarily unavailable") while the kernel logged "dracwall
+  drop" on the OFFER (serial-log proof). Fix: system rule
+  `udp sport 67 udp dport 68 accept` in `wall.rs` render() (present
+  in every config, not a user port) + unit tests
+  (`dhcp_replies_accepted_in_every_config`; `empty_config_renders`
+  now asserts no *user* port rules) + render check in
+  `verify-dracnet-m6b.sh` (now 56/56). Run 1 also exposed a driver
+  false positive (`vpn show` key check matched dracsh echo
+  re-renders of the long profile printf — the check now filters
+  ESC[K echo lines) and two chroot-harness gaps in
+  `build-rootfs-m6.sh` (explicit PATH for `wg`/`nft`; bind-mount
+  /proc + /dev — Rust/glibc child-spawn reads /proc/self/exe and
+  /dev/null, absent in a bare chroot; proven by strace, guest
+  unaffected since dracinit mounts them at boot). Run 2 proves:
+  DHCP 10.0.2.15 + static↔DHCP switching (stale address gone both
+  ways), portal 204/302/200±marker/dead-port, VPN up + tunnel
+  banner + handshake + status, offline on (wg0 deleted, eth0 down,
+  dracwall stays) + offline off (DHCP back, DNS works, VPN stays
+  down until explicit `vpn up`). Next: M7 gate.
 - **M7 — gate:** fuzz (DHCP/DNS parsers), break-it (malformed network
   input, killed dracnet, corrupt profile, firewall bypass attempts,
   power-cut mid-lease), security review (CVE re-check on pins, attack

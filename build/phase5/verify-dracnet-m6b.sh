@@ -169,6 +169,12 @@ EOF
 sudo -n ip netns exec "$NETNS" env DRACNET_VPN_DIR="$TMPV" "$PWD/$BIN" vpn up test >/dev/null 2>&1
 check "$?" "vpn up dractest0 in netns"
 ns ip link show dractest0 | grep -q "UP" && ok "dractest0 link is UP" || bad "dractest0 link is UP"
+# DHCP replies must pass the default wall (M6 QEMU run 1: `offline off`
+# failed with EAGAIN — the OFFER was dropped by the input chain).
+# Render-level check: needs no nft on the host.
+"$PWD/$BIN" wall show 2>/dev/null | grep -q "udp sport 67 udp dport 68 accept" \
+  && ok "wall show renders the DHCP-reply rule" \
+  || bad "wall show renders the DHCP-reply rule"
 # Firewall: apply inside the netns only when nft exists on the host.
 # (Never on the host itself — its eth0 carries this SSH session.)
 if command -v nft >/dev/null 2>&1; then

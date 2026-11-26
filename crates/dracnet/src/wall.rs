@@ -99,6 +99,16 @@ pub fn render(config: &WallConfig) -> String {
     s.push_str("    icmpv6 type nd-neighbor-advert accept\n");
     s.push_str("    icmpv6 type nd-router-solicit accept\n");
     s.push_str("    icmpv6 type nd-router-advert accept\n");
+    // DHCP replies are broadcast (server :67 -> client :68, dest
+    // 255.255.255.255) and never match `ct state established` —
+    // conntrack cannot reverse the broadcast tuple — so without
+    // this rule a DHCP client behind the default wall can never
+    // complete a lease (proven in the Phase 5 M6 QEMU run:
+    // `offline off` failed with EAGAIN while the kernel logged
+    // "dracwall drop" on the OFFER). Narrow by design: only
+    // sport 67 -> dport 68 UDP, i.e. traffic a DHCP server sends
+    // a client; it is a system rule, present in every config.
+    s.push_str("    udp sport 67 udp dport 68 accept\n");
     if config.allow_tcp.contains(&22) {
         // Rate-limited SSH: new connections over 5/minute are dropped
         // by the second rule; established sessions are already
@@ -311,6 +321,9 @@ mod tests {
         assert!(text.contains("ct state established,related accept"));
         assert!(text.contains("tcp dport 22 ct state new limit rate 5/minute accept"));
         assert!(text.contains("tcp dport 22 ct state new drop"));
+        // DHCP replies (server 67 -> client 68, broadcast) must
+        // pass the default wall, or no DHCP lease can complete.
+        assert!(text.contains("udp sport 67 udp dport 68 accept"));
         // SSH must NOT also appear in a general accept set.
         assert!(!text.contains("tcp dport { 22"));
         assert!(text.contains("log prefix \"dracwall drop: \" drop"));
@@ -329,10 +342,22 @@ mod tests {
     }
 
     #[test]
+    fn dhcp_replies_accepted_in_every_config() {
+        // The DHCP rule is a system rule, not a user port: even the
+        // empty config keeps it, so `offline off` (DHCP re-apply
+        // under the wall) can complete a lease.
+        let empty = render(&WallConfig::new(vec![], vec![], true));
+        assert!(empty.contains("udp sport 67 udp dport 68 accept"));
+        validate_script(&empty).unwrap();
+    }
+
+    #[test]
     fn empty_config_renders() {
         let cfg = WallConfig::new(vec![], vec![], true);
         let text = render(&cfg);
-        assert!(!text.contains("dport"));
+        // No USER port rules — but the system DHCP rule stays.
+        assert!(!text.contains("tcp dport"));
+        assert!(!text.contains("udp dport {"));
         validate_script(&text).unwrap();
     }
 
