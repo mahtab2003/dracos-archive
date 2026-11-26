@@ -1,0 +1,10 @@
+[package]
+name = "dracaccount"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS account database: /etc/passwd, /etc/shadow, /etc/group — parse, validate, atomic locked writes, crypt(3)"
+
+[lib]
+name = "dracaccount"
+path = "src/lib.rs"

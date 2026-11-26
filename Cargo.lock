@@ -6,8 +6,13 @@ version = 4
 name = "drac-coreutils"
 version = "0.1.0"
 dependencies = [
+ "dracaccount",
  "dracsh",
 ]
+
+[[package]]
+name = "dracaccount"
+version = "0.1.0"
 
 [[package]]
 name = "dracbuild"
@@ -28,6 +33,7 @@ version = "0.1.0"
 name = "dracinit"
 version = "0.1.0"
 dependencies = [
+ "dracaccount",
  "draclog",
 ]
 

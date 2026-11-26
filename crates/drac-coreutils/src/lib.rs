@@ -8,6 +8,7 @@
 //! recorded in `docs/PHASE3-DESIGN.md` (M3) and verified by
 //! `build/phase3/cross-check-m3a.sh` / `cross-check-m3b.sh`.
 
+pub mod account;
 pub mod file;
 pub mod grep;
 pub mod hash;
@@ -239,6 +240,14 @@ pub fn applets() -> HashMap<&'static str, fn(&[String]) -> i32> {
     m.insert("uname", system::uname);
     m.insert("hostname", system::hostname_cmd);
     m.insert("id", system::id);
+    m.insert("useradd", account::useradd);
+    m.insert("usermod", account::usermod);
+    m.insert("userdel", account::userdel);
+    m.insert("groupadd", account::groupadd);
+    m.insert("groupmod", account::groupmod);
+    m.insert("groupdel", account::groupdel);
+    m.insert("passwd", account::passwd);
+    m.insert("shred", account::shred);
     m.insert("date", system::date);
     m.insert("chmod", system::chmod);
     m.insert("df", system::df);

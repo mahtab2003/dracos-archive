@@ -13,7 +13,9 @@
 //! `USER`/`HOME`/`SHELL`/`PATH`, exec the user's shell as a login shell
 //! (argv[0] `-<basename>`). Three failed attempts → 5 s delay, exit 1.
 
-use dracinit::passwd::{parse_group, parse_passwd, parse_shadow, supplementary_gids};
+use dracaccount::{
+    constant_time_eq, crypt_password, parse_group, parse_passwd, parse_shadow, supplementary_gids,
+};
 use dracinit::sys::*;
 use draclog::{Level, Logger};
 use std::io::Write;
@@ -26,20 +28,6 @@ const MAX_ATTEMPTS: u32 = 3;
 fn log() -> Logger {
     Logger::open(std::path::Path::new(LOG_FILE), false, Level::Info)
         .unwrap_or_else(|_| Logger::console_only(Level::Info))
-}
-
-/// Constant-time string comparison (no early exit on mismatch).
-fn constant_time_eq(a: &str, b: &str) -> bool {
-    let ab = a.as_bytes();
-    let bb = b.as_bytes();
-    if ab.len() != bb.len() {
-        return false;
-    }
-    let mut diff: u8 = 0;
-    for i in 0..ab.len() {
-        diff |= ab[i] ^ bb[i];
-    }
-    diff == 0
 }
 
 /// Read one line from stdin with terminal echo disabled (for passwords).
@@ -116,7 +104,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let entry = match passwd.get(&user) {
+    let entry = match passwd.iter().find(|e| e.name == user) {
         Some(e) => e.clone(),
         None => {
             // Unknown user: still prompt for a password (once) so an
@@ -127,7 +115,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let shadow_entry = match shadow.get(&user) {
+    let shadow_entry = match shadow.iter().find(|e| e.name == user) {
         Some(e) => e.clone(),
         None => {
             log.error(

@@ -13,8 +13,8 @@
 //! the main loop. Shutdown (SIGTERM → power off, SIGINT → reboot) stops
 //! services in reverse start order, syncs, and calls `reboot(2)`.
 
+use dracaccount::{parse_group, parse_passwd};
 use dracinit::cmdline::read_cmdline;
-use dracinit::passwd::{parse_group, parse_passwd};
 use dracinit::sys::*;
 use dracinit::unit::{boot_order, parse_unit, Output, RestartPolicy, ServiceType, Unit};
 use draclog::{Level, Logger};
@@ -160,17 +160,19 @@ impl RunningService {
 
 /// Accounts cache, read once at boot for User=/Group= resolution.
 struct Accounts {
-    passwd: HashMap<String, dracinit::passwd::PasswdEntry>,
-    group: HashMap<String, dracinit::passwd::GroupEntry>,
+    passwd: HashMap<String, dracaccount::PasswdEntry>,
+    group: HashMap<String, dracaccount::GroupEntry>,
 }
 
 fn load_accounts(log: &Logger) -> Accounts {
     let passwd = std::fs::read_to_string("/etc/passwd")
         .ok()
-        .and_then(|t| parse_passwd(&t).ok());
+        .and_then(|t| parse_passwd(&t).ok())
+        .map(|v| v.into_iter().map(|e| (e.name.clone(), e)).collect());
     let group = std::fs::read_to_string("/etc/group")
         .ok()
-        .and_then(|t| parse_group(&t).ok());
+        .and_then(|t| parse_group(&t).ok())
+        .map(|v| v.into_iter().map(|e| (e.name.clone(), e)).collect());
     if passwd.is_none() {
         log.warn(
             "dracinit",

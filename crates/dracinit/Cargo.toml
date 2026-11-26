@@ -6,6 +6,7 @@ license.workspace = true
 description = "dracOS init (PID 1) + service supervisor, getty and login"
 
 [dependencies]
+dracaccount = { path = "../dracaccount" }
 draclog = { path = "../draclog" }
 
 [[bin]]

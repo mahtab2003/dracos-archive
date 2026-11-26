@@ -113,14 +113,6 @@ extern "C" {
     fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
 }
 
-#[link(name = "crypt")]
-extern "C" {
-    /// glibc `crypt(3)` — hashes `key` with `salt` (the full shadow hash
-    /// is passed as the salt; the returned string embeds the algorithm,
-    /// salt and hash for comparison).
-    fn crypt(key: *const c_char, salt: *const c_char) -> *mut c_char;
-}
-
 /// Last errno as an `io::Error`.
 pub fn last_error() -> io::Error {
     io::Error::last_os_error()
@@ -447,24 +439,6 @@ pub fn tcset(fd: c_int, t: &Termios) -> io::Result<()> {
     } else {
         Err(last_error())
     }
-}
-
-/// `crypt(3)` — returns the full hash string, or an error if crypt fails
-/// (e.g. unsupported hash format).
-pub fn crypt_password(password: &str, salt: &str) -> io::Result<String> {
-    use std::ffi::{CStr, CString};
-    let key = CString::new(password)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in password"))?;
-    let s = CString::new(salt)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in salt"))?;
-    let out = unsafe { crypt(key.as_ptr(), s.as_ptr()) };
-    if out.is_null() {
-        return Err(io::Error::new(io::ErrorKind::Other, "crypt(3) failed"));
-    }
-    let text = unsafe { CStr::from_ptr(out) }
-        .to_string_lossy()
-        .into_owned();
-    Ok(text)
 }
 
 /// Wait-status helpers (the `WIF*` macros, written out).

@@ -1,0 +1,218 @@
+# Phase 7 — Users & Security Base — Design
+
+Date: 2026-11-26 · Plan refs: §10 Phase 7, §5 Areas D + I, §11.
+Phase 6 DONE (package system, gate run 4 EXIT=0, commit 82c3f5b).
+This phase makes multi-user real: account tools, a PAM-compatible auth
+stack, `dracdo` privilege escalation, the `drackey` keychain, privilege
+prompts, an audit log, and the `dracbox` sandbox wrapper.
+
+## State carried in
+
+- `draclogin` (Phase 2) already verifies passwords with glibc `crypt(3)`
+  against the shadow hash, constant-time compare, locked accounts refused,
+  unknown users still prompted once (no oracle). Parsers for
+  passwd/shadow/group live in `dracinit::passwd` (strict: malformed line
+  is an error, never skipped; duplicates rejected).
+- No account-management tools exist yet: no `useradd`/`groupadd`/`passwd`
+  (only `id`/`groups` name lookup in drac-coreutils). No privilege
+  escalation, no keychain, no audit log beyond `draclog`, no sandbox.
+- Disk was CRITICAL at run start (2.3 GB free, 95%): this run cleaned
+  dracOS's own artefacts first — cargo `target/` (895 MB), kernel +
+  busybox `make clean`, superseded images/rootfs staging/staging dirs,
+  QEMU drive images, corrupt-bzImage, gzipped the 18 MB glibc log —
+  CLEANUP-EXIT=0, now 5.6 GB free. Live artefacts verified intact
+  (kernel `.config`, bzImage-6.18.65-dracos, initramfs-p6m6,
+  rootfs-p5m6/p6m6, sysroot, toolchain). `rootfs-p5m4` needed
+  `sudo -n rm -rf`: its skeleton held root-owned 0700 dirs.
+- Workspace rule (all phases): stdlib-only Rust, no external crates.
+  Crypto precedent: pure-Rust SHA-256/SHA-512/Ed25519 (dracpkg),
+  SHA-1/HMAC/PBKDF2 (dracnet), SHA-256/MD5 (drac-coreutils::hash).
+  Shell-out to audited system tools is an accepted pattern (zstd CLI,
+  nft, mkfs.*) — but the guest has no openssl CLI, so vault crypto is
+  pure Rust (see D5).
+- Kernel 6.18.65-dracos is the live kernel; its `.config` survived
+  `make clean`. Whether `CONFIG_SECCOMP` / `CONFIG_USER_NS` are set is
+  UNVERIFIED — M6 checks, and rebuilds the kernel if either is unset.
+
+## Design decisions (recorded, owner can veto)
+
+1. **`dracaccount` library crate (M1).** Owns the account database:
+   parse + render for passwd (7 fields), shadow (9 fields, all kept —
+   Phase 2 kept only 2 and dropped aging; M1 keeps `lastchg/min/max/
+   warn/inactive/expire` so `passwd -S` and aging work), group
+   (4 fields). Atomic locked writes: lockfile `/etc/.pwd.lock`
+   (O_EXCL create, stale-lock detection by PID + age), write temp
+   file in the same directory, fsync file, rename, fsync directory —
+   the same pattern as dracpkg `write_atomic`. Symlink-safe: temp
+   files are created with O_NOFOLLOW/O_EXCL; the final paths are
+   never followed through a symlink on write. UID/GID allocation:
+   system 100–999, users 1000–59999, first free wins; names validated
+   strictly (`^[a-z_][a-z0-9_-]{0,31}$`, no `:`/newline, not `root`
+   for new users). `dracinit::passwd` is DELETED and `dracinit` /
+   `draclogin` depend on `dracaccount` instead (one parser, one
+   truth). `crypt(3)` FFI + constant-time compare move with it.
+2. **Account tools are drac-coreutils applets (M1).** Plan §5D lists
+   them under core tools, and drac-coreutils is already the multicall
+   binary: `useradd`, `usermod`, `userdel`, `groupadd`, `groupmod`,
+   `groupdel`, `passwd`, plus `shred` (secure erase, §5I). All refuse
+   to run as non-root (exit 1, clear message) except `passwd` changing
+   one's own password and `shred` on one's own files. Usage errors
+   exit 2 (project convention, Phase 3 debt note). `useradd -m`
+   creates the home, copies `/etc/skel`, sets ownership; `-r` makes a
+   system account (uid 100–999, no home unless `-m`).
+3. **Password hashing: `$6$` SHA-512 crypt, glibc `crypt(3)` (M1).**
+   Already proven by `draclogin` against the sysroot libcrypt. Salt:
+   16 chars from `/dev/urandom`, default 5000 rounds (glibc default).
+   yescrypt (`$y$`) is NOT the default: the sysroot libcrypt's
+   yescrypt path is unproven in-guest, and `$6$` is what the login
+   path already verifies. Revisit in Phase 18 if yescrypt verifies
+   cleanly in QEMU.
+4. **PAM-compatible auth stack, Rust-native (M2).** No libpam in the
+   sysroot and no C modules: `dracpam` is a new crate with the PAM
+   service/module *shape* — config `/etc/dracpam.conf`, one stack per
+   service (`login`, `dracdo`, `dracpol`, `passwd`), four facilities
+   (auth/account/session/password), modules compiled in, never
+   `dlopen`ed (no unsigned code is ever loaded into an auth process —
+   a deliberate hardening decision). Built-in modules: `pam_unix`
+   (crypt verify via dracaccount), `pam_deny`, `pam_permit`,
+   `pam_nologin` (`/etc/nologin` blocks non-root logins),
+   `pam_lastlog`? No — login recording is the audit log's job (M5).
+   Fail-closed: unknown service, unknown module, or malformed config
+   denies. `draclogin` migrates to the `login` service stack.
+   Password policy lives in the password facility: minimum length 8
+   (configurable in `/etc/dracpam.conf`), must differ from the
+   username, empty passwords rejected at set time. Password *history*
+   is NOT in v1 (needs a storage design) — recorded as debt.
+5. **`dracdo`: client + root daemon, NO setuid anywhere (M3).**
+   Plan §5D says "no setuid C"; the design goes further — no setuid/
+   setgid file of any kind in the image (Phase 5 gate asserted 0
+   setuid/setgid files; that invariant is kept). `dracdod` runs as
+   root, started by dracinit as a service, listening on Unix socket
+   `/run/dracdo.sock` (0600, `/run` 0700). The client connects, the
+   daemon authenticates the caller by `SO_PEERCRED` (kernel-enforced
+   uid — cannot be spoofed) and applies `/etc/dracdo.conf` rules
+   (user/group, target user, command + argument glob, require-password
+   flag, per-rule timeout). When a rule requires authentication the
+   client reads the password from its tty (echo off, same helper as
+   `draclogin`) and sends it over the socket; the daemon verifies it
+   via dracpam service `dracdo` and zeroizes the buffer immediately
+   after. The socket is root-only, but the password-in-transit design
+   is noted: a future improvement is passing the tty fd with
+   `SCM_RIGHTS` so the daemon prompts directly (debt). The daemon
+   re-reads the policy file on SIGHUP; a malformed policy fails
+   closed (deny all) and is logged.
+6. **`drackey` keychain: pure-Rust ChaCha20-Poly1305 (M4).** Vault
+   file `~/.drackey/vault` (0600): header (magic, KDF params) +
+   ChaCha20-Poly1305 ciphertext, key from PBKDF2-HMAC-SHA256, 100,000
+   iterations. The cipher + KDF are implemented in-crate against RFC
+   8439 / RFC 6070 vectors (the guest has no openssl CLI, and the
+   workspace pattern is self-contained crypto — same as dracpkg's
+   Ed25519). `drackey` CLI: `init`, `unlock`, `lock`, `set/get/list/
+   delete`, `change-password` (re-encrypts under a new key). Unlock
+   at login: the dracpam session module runs `drackey unlock --login`
+   with the password fed on stdin (never argv/env); the derived key
+   is written to `/run/user/$UID/drackey.key` (0600, tmpfs, cleared by
+   the session module at logout). Known limitation, stated plainly:
+   `/run` keys protect the vault *at rest*; root on the running
+   system can read them — same as any in-memory key on a single-user
+   machine. That is the design goal, not a vulnerability.
+7. **Audit log: extend `draclog` (M5).** One logging crate, not two:
+   `draclog` gains an audit facility — append-only
+   `/var/log/dracaudit.log`, hash-chained entries (each entry carries
+   the SHA-256 of the previous entry; verification command replays
+   the chain), fsync per entry, 0600, root-only. Events: login
+   ok/fail, dracdo grant/deny, dracpol decisions, passwd changes,
+   user/group changes, dracbox runs, vault unlocks (never the key or
+   password — only the fact). `dracpol` CLI: `check <action> [user]`
+   consults `/etc/dracpol.conf` (allow/deny/auth-required per
+   action+user/group); `ask` prompts on the console via dracpam.
+   Console prompts now; a GUI agent comes with Phase 11+.
+8. **`dracbox` sandbox (M6).** Namespaces via `unshare(2)`/`clone(2)`
+   FFI (user/mount/pid/net/ipc/uts), seccomp via `seccomp(2)` with a
+   small BPF allowlist written in Rust (no libseccomp in the sysroot),
+   read-only root bind, minimal `/proc` + `/dev`, `PR_SET_NO_NEW_PRIVS`,
+   rlimits. V1 CLI: `dracbox --net=none --ro-root -- <cmd>`. If
+   `CONFIG_SECCOMP` or `CONFIG_USER_NS` is unset in the live kernel,
+   M6 rebuilds the kernel (config change only, same sources) and
+   re-verifies the boot — the tree and `.config` are intact after
+   this run's cleanup. AppArmor is OPTIONAL per plan §5I — NOT in
+   Phase 7; recorded as debt for Phase 15/18.
+9. **QEMU integration (M6) + gate (M7).** New Core rootfs with all
+   Phase 7 tools (built from `rootfs-p6m6`, the same chain as
+   `build-rootfs-m6.sh`), scenarios: multi-user login, `dracdo`
+   grant/deny, vault unlock at login, audit-chain verify, `dracbox`
+   escape attempts, full disk, corrupt `/etc/passwd`, killed PID 1
+   children, power cut mid-`useradd`. Gate follows the Phase 5/6
+   pattern (workspace → fmt → fuzz → sysroot build+verify → rootfs →
+   QEMU breakit → QEMU powercut).
+
+## Milestones
+
+- **M1 — Account database + tools.** `dracaccount` crate (parse/
+  render/lock/atomic-write/allocate/validate/crypt/verify);
+  dracinit migrates (delete `passwd.rs`); coreutils applets
+  `useradd/usermod/userdel/groupadd/groupmod/groupdel/passwd/shred`.
+- **M2 — PAM stack + policy.** `dracpam` crate (config parser,
+  stacks, modules `pam_unix/pam_deny/pam_permit/pam_nologin`);
+  `/etc/dracpam.conf`; `draclogin` migrates to service `login`;
+  password policy (minlen 8, not username).
+- **M3 — `dracdo`.** `dracdo` crate (client + `dracdod` daemon,
+  `/run/dracdo.sock`, SO_PEERCRED, `/etc/dracdo.conf`, SIGHUP
+  reload); dracinit service entry for the daemon.
+- **M4 — `drackey`.** `drackey` crate (ChaCha20-Poly1305 + PBKDF2,
+  vault format, CLI); login-unlock hook via dracpam session.
+- **M5 — Audit + `dracpol`.** `draclog` audit facility (hash chain,
+  `/var/log/dracaudit.log`); `dracpol` crate + `/etc/dracpol.conf`;
+  audit events wired into login/dracdo/dracpol/account tools.
+- **M6 — `dracbox` + QEMU integration.** `dracbox` crate;
+  kernel-config check (+ rebuild if needed); new Core rootfs;
+  `build/phase7/test-p7-boot.py` scenarios.
+- **M7 — Gate.** `build/phase7/run-p7-gate.sh`; security review;
+  `docs/PHASE7-REPORT.md`; commit. Phase 7 DONE only when the gate
+  passes (rule 4).
+
+## Attack surface (for the M7 security review)
+
+- Account-DB parsers (passwd/shadow/group render+parse): fuzzed
+  (mutation fuzz, same harness as dracpkg `fuzz_parsers.rs`).
+- Policy parsers (`/etc/dracdo.conf`, `/etc/dracpol.conf`,
+  `/etc/dracpam.conf`): fuzzed; malformed policy fails closed.
+- `dracdod` socket: SO_PEERCRED uid is kernel-enforced; socket
+  0600 in a 0700 `/run`; daemon never trusts a client-supplied uid.
+  Password bytes are zeroized after verification; never logged,
+  never in argv/env. Daemon runs as root — its own code paths
+  (policy match, exec as target uid, env scrubbing) are the review
+  focus; env is scrubbed to a fixed allowlist before exec.
+- Vault: KDF params are in the header (not secret); a weak user
+  password is the residual risk — the login password *is* the vault
+  password by design (M4), so password policy (M2) is the control.
+- `dracbox`: seccomp filter correctness (default-deny, allowlist
+  only), namespace setup order (user ns first, then mount/pid),
+  `/proc` hiding (hidepid=2), no-new-privs before dropping caps.
+- TOCTOU on `/etc/passwd|shadow|group`: lockfile + atomic rename
+  (M1); no symlink following on write; readers open with
+  O_NOFOLLOW and re-check (best effort — root-owned files).
+- Timing: password compare is constant-time (carried from
+  `draclogin`); user-existence oracle stays closed (unknown users
+  are still prompted once).
+
+## Open items / debt carried in
+
+- zstd CVE-2026-124851 (1.5.1–1.5.7, fixed 1.6.0) — top maintenance
+  item from Phase 6; upgrade zstd CLI + libzstd to 1.6.0, re-verify
+  via M6/M7 gate. NOT Phase 7 scope; do not let it block M1–M7.
+- Password history: not in v1 (M2 policy is minlen + not-username).
+- `dracdo` tty-fd passing (SCM_RIGHTS) so the daemon prompts
+  directly instead of the client sending the password (M3 debt).
+- AppArmor package: optional per plan §5I; not in Phase 7.
+- `dracpam` `pam_limits` (rlimits): not in v1; per-shell `ulimit`
+  stays the control (Phase 3 debt note).
+- Phase 3 debt still open: dracsh input-drop window between a
+  command finishing and the next `read_line`; bash53-xxx patches not
+  applied; `/dev/pts` not mounted in the guest; EPIPE note closed
+  in Phase 6 (SIGPIPE reset in dracpkg; same pattern available to
+  Phase 7 CLIs if needed).
+- Kernel: `CONFIG_SECCOMP` / `CONFIG_USER_NS` unverified — M6 checks.
+- Phase 5 debt: dropbear unix-socket forwarding bypass (no CVE/fix)
+  not exploitable as shipped — carried; Phase 7 does not change the
+  SSH surface.

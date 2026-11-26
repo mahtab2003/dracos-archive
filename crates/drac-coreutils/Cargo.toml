@@ -6,6 +6,7 @@ license.workspace = true
 description = "dracOS core utilities — multicall binary (cat/ls/cp/…), no external crates"
 
 [dependencies]
+dracaccount = { path = "../dracaccount" }
 dracsh = { path = "../dracsh" }
 
 [[bin]]
