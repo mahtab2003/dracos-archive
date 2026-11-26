@@ -1,0 +1,261 @@
+# Phase 6 — Package System — Design
+
+Date: 2026-11-26 · Plan refs: §10 Phase 6, §5 Area H, §7, §11, D4.
+Phase 5 DONE (networking complete, gate run 4 EXIT=0, commit 1bc3216).
+This phase makes packages real: `dracpkg` (Rust) + the `.drac` format +
+the signed Vercel repo live; groups/editions working; atomic sysupgrade
++ rollback proven by killing power mid-upgrade in QEMU.
+
+## State carried in
+
+- Repo spike live (Phase 0): https://dracos-repo.vercel.app, per-arch
+  `index.json` + 64-byte raw `index.json.sig`, Ed25519 keypair in
+  `.keys/` (600, gitignored), public key published in `repo/`.
+- Dummy package `hello-drac_0.1.0_x86_64.drac` is **tar.gz** (zstd was
+  absent on the local build host in Phase 0) — format migration to
+  tar+zstd is this phase's M3. The format itself is host-independent.
+- Phase 4 staged `libzstd` 1.5.7 in the sysroot but **no `zstd` CLI**;
+  the VPS host has `zstd` 1.4.8 (`/usr/bin/zstd`). The guest image has
+  no zstd binary yet — M6 stages one.
+- Crypto precedent: `dracnet::crypto` (SHA-1/HMAC/PBKDF2, pure Rust),
+  `drac-coreutils::hash` (SHA-256/MD5, pure Rust, RFC vectors).
+  No external crates anywhere in the workspace — dracpkg follows.
+
+## Design decisions (recorded, owner can veto)
+
+1. **`.drac` v1 = zstd-compressed ustar tar.** Outer magic
+   `28 B5 2F FD` (zstd frame). Default compression level 19 for
+   release builds, 3 for dev builds. Readers accept the Phase 0
+   legacy **gzip** framing (magic `1F 8B`) on read only, never write;
+   the dummy is re-packed as tar.zst in M3 and the gzip path is
+   deleted in Phase 18 hardening if unused.
+2. **Compression via the `zstd` CLI, not a Rust codec.** Writing a
+   zstd codec from scratch is a multi-thousand-line undertaking and
+   the project's established pattern is to shell out to audited
+   system tools (`nft`, `wpa_supplicant`, `mkfs.*`). `dracpkg`
+   invokes `zstd -d -q -c` / `zstd -q -c -<level>` with a bounded
+   stdin/stdout pipe, refuses to run it as anything but a filter,
+   and validates the decompressed tar itself (size cap, entry cap).
+   The `zstd` CLI is staged into the guest image in M6 (built from
+   the pinned 1.5.7 source, same tree Phase 4 used for libzstd).
+   This is a design decision, not debt: the trust boundary is the
+   tar/manifest validation inside dracpkg, not the codec.
+3. **Signatures are Ed25519, pure Rust, RFC 8032.** `dracpkg`
+   implements verify + sign with no external crates (SHA-512 is
+   written fresh here; SHA-256 is adapted from the
+   `drac-coreutils::hash` implementation, same vectors). The repo
+   public key ships in the image at
+   `/usr/share/dracpkg/dracos-repo-signing.pub` (PEM SPKI, the same
+   key Phase 0 generated). Private key never leaves `.keys/`.
+   Index signatures stay raw 64-byte Ed25519 over the exact
+   `index.json` bytes (Phase 0 scheme, unchanged). Per-package
+   signatures are `manifest.toml.sig` (raw 64 bytes) over the exact
+   `manifest.toml` bytes, stored as the second tar entry.
+   **Open question carried from Phase 0:** the tool that produced
+   the Phase 0 `.sig` files was never recorded. M2 verifies them
+   with the new Rust verifier; if they do not verify as raw
+   Ed25519-over-bytes, they are re-signed canonically with
+   `dracpkg sign` and the finding is recorded — the repo contents
+   are unchanged, only the signature bytes.
+4. **No arbitrary scriptlets in v1.** Plan §5H says "scriptlet
+   sandboxing". A shell scriptlet that runs as root at install time
+   is the largest attack surface in any package manager, and a
+   sandbox that cannot be audited is not a sandbox. v1 scriptlets
+   are a **declared hook list in the manifest** (`hooks =
+   ["refresh-mime-database", ...]`), each naming a fixed action
+   dracpkg itself performs; unknown hook names are a hard error.
+   Arbitrary shell scriptlets are explicitly out of v1 scope
+   (completeness debt, closed only by a real sandbox design in a
+   later phase, never by shipping `sh -c`).
+5. **Installs are staged, then atomically renamed.** A package is
+   extracted to `/var/lib/dracpkg/staging/<name>-<version>/`, its
+   file list verified against the manifest (paths, sizes, sha256
+   per file — see manifest schema), then moved into place file by
+   file with rename(2) inside one directory fsync; the ownership
+   DB is updated last. A failed install leaves the previous files
+   untouched. Removal deletes exactly the files the DB owns.
+6. **Dependency solving is exact, not "best effort".** Version
+   constraints are `name`, `name (= X.Y.Z)`, `name (>= X.Y.Z)`,
+   `name (< X.Y.Z)`; the solver installs the highest available
+   version satisfying every constraint, fails closed on conflict
+   or missing dependency, and prints the conflict set. No silent
+   downgrades: upgrading a package below its installed version
+   requires `--allow-downgrade`.
+7. **Repo fetch: native file:// + http://, `curl` for https://.**
+   TLS in pure Rust with no crates is out of scope for v1; the
+   guest image ships `curl` (packaged in Phase 15) and dracpkg
+   shells out to it for https only, verifying the downloaded
+   index + packages itself (signature + sha256) regardless of
+   transport. Transport security is therefore defence-in-depth,
+   not the trust root. A pure-Rust TLS client is Phase 18 debt.
+8. **Groups are repo data, not code.** `groups.toml` (signed, next
+   to each index) maps group names (`drac-core`, `drac-tui`,
+   `drac-gui`, `drac-server`) to package lists. Editions are group
+   sets over the identical Core (plan §1): `dracpkg group remove
+   drac-gui` must return a Desktop install to a clean Core.
+
+## `.drac` v1 format (normative)
+
+```
+.drac file = zstd( tar )
+tar entries, in order:
+  1. manifest.toml            (ustar, regular file, mode 0644)
+  2. manifest.toml.sig        (ustar, regular file, 64 bytes)
+  3.. payload files, paths relative, no leading `/`, no `..`
+```
+
+### manifest.toml (strict subset — see `manifest.rs`)
+
+```toml
+name = "hello-drac"          # [a-z0-9][a-z0-9+.-]* , 1..64 chars
+version = "0.1.0"            # semver X.Y.Z, numeric, no prerelease in v1
+arch = "x86_64"              # x86_64 | i686 | aarch64 | armv7 | all
+description = "..."          # 1..512 chars, single line
+license = "GPL-3.0-or-later" # SPDX expression, 1..128 chars
+depends = ["dracnet (>= 0.1.0)"]  # optional, list of constraints
+provides = ["hello"]         # optional, virtual names
+group = "drac-core"          # optional, edition group
+hooks = []                   # optional, declared hooks only (decision 4)
+payload_sha256 = "<hex>"     # sha256 of the canonical payload digest (see below)
+payload_size = 352           # total bytes of payload file contents
+```
+
+Rules enforced by the parser (all failures are hard errors):
+- Exactly one of each scalar key; unknown keys rejected.
+- `payload_sha256` / `payload_size` describe the **payload only**
+  (entries after `manifest.toml.sig`), as a canonical digest: for
+  each payload entry in tar order, path + NUL + octal mode + NUL +
+  kind byte (`f`/`d`/`l`) + NUL + size (8 big-endian bytes) + NUL +
+  content bytes + NUL; `payload_size` is the total bytes of payload
+  file contents. The manifest cannot hash the tar stream that
+  contains it (the hash would have to describe itself); the
+  manifest binds the payload this way, and the signature binds the
+  manifest. Verified on every read before any file is extracted. A
+  mismatch means the package is corrupt or tampered with — never
+  installed.
+- `name`/`version`/`arch` must match the filename
+  `<name>_<version>_<arch>.drac`.
+- Tar validation on read (all hard errors): first entry is
+  `manifest.toml`, second is `manifest.toml.sig`; entry count
+  ≤ 100,000; total uncompressed size ≤ 2 GiB; no absolute paths;
+  no `..` components; no device nodes, fifos, sockets, hardlinks;
+  symlinks only to relative targets inside the package; file
+  modes masked to 0755/0644 (setuid/setgid bits rejected);
+  duplicate paths rejected; trailing garbage after the tar end
+  marker rejected.
+
+### index.json (unchanged from Phase 0, per arch + channel)
+
+```json
+{"repo":"dracos","channel":"stable","arch":"x86_64",
+ "generated":"2026-11-26",
+ "packages":[{"name":"...","version":"...","arch":"...",
+   "file":"pool/<name>_<version>_<arch>.drac",
+   "sha256":"<hex of the .drac file>","size":1234}]}
+```
+
+`index.json.sig` = raw Ed25519 signature over the exact file
+bytes, verified before any package entry is trusted. A package
+whose sha256/size does not match the index is never installed.
+
+## Milestones
+
+- **M1 — `.drac` format + `dracpkg` crate skeleton — THIS RUN:**
+  `crates/dracpkg` (lib + `dracpkg` binary, no external crates):
+  `manifest.rs` (strict parser + writer + validation),
+  `tar.rs` (ustar reader/writer + the read-side validation above),
+  `crypto.rs` (SHA-256 adapted from drac-coreutils, SHA-512 new),
+  `ed25519.rs` (verify + sign, RFC 8032 vectors),
+  `package.rs` (build a `.drac` from a directory, `info`,
+  `verify` — sha256 + signature + tar validation),
+  `version.rs` (semver parse/compare + constraint matching).
+  CLI: `dracpkg build <dir>`, `dracpkg info <file>`,
+  `dracpkg verify <file> [--pubkey <pem>]`.
+  Host tests + fuzz targets for the manifest parser and the tar
+  header parser (plan §11). VPS `cargo test` is the arbiter.
+  Exit criteria: `dracpkg build` produces a tar.zst `.drac` whose
+  `verify` passes; tampered manifest / payload / signature all
+  fail; Phase 0 dummy still reads (gzip path).
+  **Finding (this run):** the Phase 0 repo key is PKCS#8
+  (`-----BEGIN PRIVATE KEY-----`), not OpenSSH format as the Phase 0
+  report's `file` output suggested — `dracpkg` parses both, plus
+  raw 32-byte seeds. Verified end to end on the VPS: a fixture
+  package signed with the real repo key verifies against the repo
+  public key; a flipped byte fails (zstd checksum); a wrong key
+  fails (signature verification).
+- **M2 — repo signing tooling:** `dracpkg sign <file>` (offline,
+  key from `--key` file, 600 perms enforced, never echoes key
+  material), `dracpkg repo-index <pool-dir>` (regenerate per-arch
+  `index.json` + `.sig` from the pool, deterministic ordering),
+  `dracpkg verify-index <index.json>` (signature + entry sanity).
+  Verify the Phase 0 `.sig` files with the new verifier; re-sign
+  canonically if they do not verify (see decision 3). Key hygiene:
+  signing runs on the build VPS only; the private key is never
+  copied to the guest image.
+- **M3 — repo client + migration:** `dracpkg update` (fetch +
+  verify index per arch/channel; file:// + http:// native,
+  https:// via `curl`), `dracpkg search <term>`, `dracpkg show
+  <name>`, `dracpkg download <name>`. Re-pack the Phase 0 dummy
+  as tar.zst, re-sign, re-publish the index, deploy to Vercel,
+  and verify the live index + package byte-identical + signature
+  valid from the VPS (same live checks as Phase 0 §5).
+- **M4 — install/remove/upgrade + ownership DB:**
+  `/var/lib/dracpkg/` layout (DB: installed packages + owned
+  files + sha256 per file; staging dir; cache dir),
+  `dracpkg install/remove/upgrade/list`, dependency solver
+  (decision 6), staged atomic install (decision 5), declared
+  hooks (decision 4), `dracpkg verify-installed` (re-hash every
+  owned file, report drift). Host tests with a fake root
+  (`$DRACPKG_ROOT` override, same pattern as
+  `$DRACNET_PROFILE_DIR`).
+- **M5 — sysupgrade + rollback:** `dracpkg sysupgrade`
+  (snapshot-first via `dracdisk` btrfs snapshot when the root is
+  btrfs; upgrade the `drac-core` group as one transaction;
+  boot-counted rollback: dracinit marks the boot good only after
+  a successful `dracpkg sysupgrade --confirm-boot`, otherwise the
+  previous snapshot is restored on next boot). ext4 image-slot
+  path is M5 stretch — if it does not land, it is recorded debt,
+  not silently dropped. Break-it: power-cut mid-upgrade (M6).
+- **M6 — QEMU integration:** sysroot build of `dracpkg` + `zstd`
+  CLI staging; new Core rootfs with dracpkg; scenario driver
+  `build/phase6/test-m6-boot.py`: build a real package from a
+  workspace crate in the guest, install it, upgrade it,
+  `group install drac-tui` (real member list, real packages),
+  remove it, verify the DB is clean; power-cut mid-`sysupgrade`
+  then boot → previous snapshot restored, package set intact.
+- **M7 — gate (same shape as Phase 5 M7):** workspace tests →
+  fmt → fuzz (manifest + tar + version parsers) → sysroot
+  build+verify → rootfs repack → breakit (corrupt package,
+  unsigned package, tampered index, path-traversal package,
+  setuid package, full disk, conflicting deps) → powercut →
+  security review → `docs/PHASE6-REPORT.md` → commit. Gate
+  script `build/phase6/run-m7-gate.sh`, run in screen, one fix
+  per run, re-run until EXIT=0.
+
+## Attack surface (for the M7 security review)
+
+- `.drac` files from the network: tar parser, manifest parser,
+  version-constraint parser, zstd CLI output — all fuzzed.
+- Repo index: signature verification is the trust root; a bad
+  signature must fail closed, never warn-and-continue.
+- Install path: traversal, symlink escape, setuid bits, device
+  nodes, hardlink escape — all rejected at read (see tar rules).
+- Signing key: offline only, 600 perms, never in git, never in
+  the guest image, never printed.
+- Dependency solver: crafted dependency graphs must not loop
+  forever (bounded iteration count, cycle detection).
+- `curl`/`zstd` shell-outs: fixed argv, no shell, no user input
+  in argv except paths that are validated first; exit codes and
+  stderr checked, never ignored.
+
+## Open items / debt carried in
+
+- Dummy `.drac` is tar.gz, not tar.zst (Phase 0) — closed in M3.
+- glibc 2.44 has 5 CVEs, none exploitable as shipped (Phase 4
+  review) — upgrade to 2.45 is maintenance debt.
+- xfs_admin CVE-2026-108472 has no upstream fix yet (Phase 4).
+- CVE-2026-99285 fix presence in kernel 6.18.65 unverified (tree
+  cleaned — re-verify at next kernel rebuild) (Phase 5).
+- No WPA3-SAE/OWE, HTTPS portal out of scope (Phase 5).
+- OpenVPN 2.7.9 is maintenance debt (Phase 5).
+- dropbear unix-socket forwarding bypass — Phase 7 debt (Phase 5).

@@ -1,0 +1,240 @@
+//! dracpkg — dracOS package tool (Phase 6, M1).
+//!
+//! Usage:
+//!   dracpkg build <src-dir> [--key <openssh-key|seed>] [--level N] [-o <out.drac>]
+//!   dracpkg info <file.drac>
+//!   dracpkg verify <file.drac> --pubkey <pub.pem>
+//!
+//! `build` reads `<src-dir>/manifest.toml` (without payload fields —
+//! they are computed) plus the payload tree, and writes a signed
+//! `.drac`. Without `--key` it signs with the throwaway test seed
+//! (all-zero except the last byte) and prints a warning — test
+//! packages only, never for the repo. `verify` checks framing, tar
+//! rules, manifest schema + filename, payload digest and the Ed25519
+//! signature, and exits non-zero on any failure.
+
+use dracpkg::package::{self, BuildInput};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn usage() -> ! {
+    eprintln!("usage:");
+    eprintln!("  dracpkg build <src-dir> [--key <openssh-key|seed>] [--level N] [-o <out.drac>]");
+    eprintln!("  dracpkg info <file.drac>");
+    eprintln!("  dracpkg verify <file.drac> --pubkey <pub.pem>");
+    std::process::exit(2);
+}
+
+fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().collect();
+    if argv.len() < 2 {
+        usage();
+    }
+    match argv[1].as_str() {
+        "build" => cmd_build(&argv[2..]),
+        "info" => cmd_info(&argv[2..]),
+        "verify" => cmd_verify(&argv[2..]),
+        _ => usage(),
+    }
+}
+
+fn cmd_build(args: &[String]) -> ExitCode {
+    let mut src: Option<PathBuf> = None;
+    let mut key: Option<PathBuf> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut level = package::ZSTD_LEVEL_DEV;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--key" => {
+                i += 1;
+                key = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            "--level" => {
+                i += 1;
+                level = args
+                    .get(i)
+                    .unwrap_or_else(|| usage())
+                    .parse::<u32>()
+                    .unwrap_or_else(|_| {
+                        eprintln!("bad --level");
+                        std::process::exit(2);
+                    });
+                if !(1..=22).contains(&level) {
+                    eprintln!("--level must be 1..22");
+                    return ExitCode::from(2);
+                }
+            }
+            "-o" => {
+                i += 1;
+                out = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            other if !other.starts_with('-') && src.is_none() => {
+                src = Some(PathBuf::from(other));
+            }
+            _ => usage(),
+        }
+        i += 1;
+    }
+    let src = src.unwrap_or_else(|| usage());
+    let seed = match &key {
+        Some(k) => match package::load_signing_seed(k) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("dracpkg build: {e}");
+                return ExitCode::from(1);
+            }
+        },
+        None => {
+            eprintln!("warning: no --key given; signing with the throwaway test seed");
+            let mut s = [0u8; 32];
+            s[31] = 1;
+            s
+        }
+    };
+    let input = BuildInput {
+        src_dir: src.clone(),
+        seed,
+        zstd_level: level,
+    };
+    match package::build_package(&input) {
+        Ok(bytes) => {
+            let out_path = out.unwrap_or_else(|| {
+                let name = src
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "package".to_string());
+                PathBuf::from(format!("{name}.drac"))
+            });
+            if let Err(e) = std::fs::write(&out_path, &bytes) {
+                eprintln!("dracpkg build: cannot write {out_path:?}: {e}");
+                return ExitCode::from(1);
+            }
+            println!("built {} ({} bytes)", out_path.display(), bytes.len());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("dracpkg build: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_info(args: &[String]) -> ExitCode {
+    if args.len() != 1 {
+        usage();
+    }
+    let path = PathBuf::from(&args[0]);
+    let data = match std::fs::read(&path) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("dracpkg info: cannot read {path:?}: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let framing = match package::detect_framing(&data) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("dracpkg info: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let tar_bytes = match package::decompress_drac(&data) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("dracpkg info: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let entries = match dracpkg::tar::read_tar(&tar_bytes) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("dracpkg info: tar error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    println!("file: {}", path.display());
+    println!(
+        "framing: {}",
+        match framing {
+            package::Framing::Zstd => "zstd (current)",
+            package::Framing::GzipLegacy => "gzip (Phase 0 legacy, read-only)",
+        }
+    );
+    println!("tar bytes: {}", tar_bytes.len());
+    if entries.is_empty() || entries[0].path != "manifest.toml" {
+        eprintln!("dracpkg info: first entry is not manifest.toml");
+        return ExitCode::from(1);
+    }
+    match std::str::from_utf8(&entries[0].data) {
+        Ok(text) => print!("{text}"),
+        Err(_) => {
+            eprintln!("dracpkg info: manifest.toml is not valid UTF-8");
+            return ExitCode::from(1);
+        }
+    }
+    println!("entries: {}", entries.len());
+    for e in &entries[2..] {
+        let kind = match e.kind {
+            dracpkg::tar::EntryKind::File => "file",
+            dracpkg::tar::EntryKind::Dir => "dir",
+            dracpkg::tar::EntryKind::Symlink => "link",
+        };
+        println!("  {kind} {:o} {} ({} bytes)", e.mode, e.path, e.data.len());
+    }
+    // Show the signing key fingerprint (first 8 hex of the pubkey
+    // derived from the manifest signature is not possible — instead
+    // show the signature's first bytes as an identifier).
+    if entries.len() > 1 && entries[1].data.len() == 64 {
+        println!(
+            "signature: {}…",
+            dracpkg::crypto::to_hex(&entries[1].data[..8])
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_verify(args: &[String]) -> ExitCode {
+    let mut file: Option<PathBuf> = None;
+    let mut pubkey_path: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--pubkey" => {
+                i += 1;
+                pubkey_path = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            other if !other.starts_with('-') && file.is_none() => {
+                file = Some(PathBuf::from(other));
+            }
+            _ => usage(),
+        }
+        i += 1;
+    }
+    let file = file.unwrap_or_else(|| usage());
+    let pubkey_path = pubkey_path.unwrap_or_else(|| usage());
+    let pubkey = match package::load_pubkey(&pubkey_path) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("dracpkg verify: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    match package::verify_package(&file, &pubkey) {
+        Ok(pkg) => {
+            println!(
+                "OK: {} {} {} ({} payload entries, {} payload bytes)",
+                pkg.manifest.name,
+                pkg.manifest.version,
+                pkg.manifest.arch.as_str(),
+                pkg.entries.len().saturating_sub(2),
+                pkg.manifest.payload_size
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("FAIL: {e}");
+            ExitCode::from(1)
+        }
+    }
+}

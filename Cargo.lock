@@ -40,5 +40,9 @@ name = "dracnet"
 version = "0.1.0"
 
 [[package]]
+name = "dracpkg"
+version = "0.1.0"
+
+[[package]]
 name = "dracsh"
 version = "0.1.0"

@@ -1,0 +1,19 @@
+//! dracpkg — dracOS package manager (Phase 6, M1).
+//!
+//! The `.drac` format (tar+zstd, signed manifest) plus the tools to
+//! build and verify packages. No external crates: the manifest
+//! parser, tar reader/writer, SHA-256/512 and Ed25519 are all
+//! implemented here. Compression goes through the `zstd` CLI
+//! (design decision 2); the trust boundary is the validation in
+//! this crate, not the codec.
+//!
+//! M1 scope: `build` / `info` / `verify`. Install, repo client and
+//! sysupgrade land in M3–M5.
+
+pub mod crypto;
+pub mod ed25519;
+pub mod keyfile;
+pub mod manifest;
+pub mod package;
+pub mod tar;
+pub mod version;

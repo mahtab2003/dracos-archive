@@ -1,0 +1,16 @@
+[package]
+name = "dracpkg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS package manager: .drac format (tar+zstd, signed manifest), repo client, installer (Phase 6, M1)"
+
+[dependencies]
+
+[[bin]]
+name = "dracpkg"
+path = "src/main.rs"
+
+[lib]
+name = "dracpkg"
+path = "src/lib.rs"
