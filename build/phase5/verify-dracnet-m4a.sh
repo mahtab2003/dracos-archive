@@ -43,7 +43,10 @@ sudo -n env "PATH=$HOME/.cargo/bin:$PATH" \
   cargo test --release -p dracnet --lib exchange_bound_to_device \
   2>&1 | tail -3
 check "${PIPESTATUS[0]}" "cargo test exchange_bound_to_device (sudo)"
-rm -rf /tmp/dracnet-sudo-target
+# sudo-owned: the sudo cargo run created root-owned files in the
+# target dir, so an unprivileged rm cannot remove them (found
+# 2026-11-26: rm -rf printed Permission denied lines on every run).
+sudo -n rm -rf /tmp/dracnet-sudo-target
 cargo fmt --check -p dracnet >/dev/null 2>&1
 check "$?" "cargo fmt --check -p dracnet"
 BIN=target/release/dracnet
