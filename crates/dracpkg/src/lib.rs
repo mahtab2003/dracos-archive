@@ -9,12 +9,14 @@
 //!
 //! M1 scope: `build` / `info` / `verify`. M2 scope: `sign` /
 //! `repo-index` / `verify-index`. M3 scope: `update` / `search` /
-//! `show` / `download` (the repo client). Install, and sysupgrade
-//! land in M4–M5.
+//! `show` / `download` (the repo client). M4 scope: `install` /
+//! `remove` / `upgrade` / `list` / `verify-installed` (the
+//! installer + ownership DB). Sysupgrade lands in M5.
 
 pub mod client;
 pub mod crypto;
 pub mod ed25519;
+pub mod install;
 pub mod keyfile;
 pub mod manifest;
 pub mod package;

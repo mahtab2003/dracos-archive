@@ -702,6 +702,22 @@ impl ClientConfig {
         pubkey_path: Option<PathBuf>,
         state_dir: Option<PathBuf>,
     ) -> Result<ClientConfig, String> {
+        Self::resolve_with_state_default(repo_base, channel, arch, pubkey_path, state_dir, None)
+    }
+
+    /// As `resolve`, but the state-dir fallback (used when neither
+    /// an explicit dir nor `$DRACPKG_STATE` is set) can be
+    /// overridden — the install commands pass
+    /// `<install-root>/var/lib/dracpkg` here so a fake root keeps
+    /// its state under itself.
+    pub fn resolve_with_state_default(
+        repo_base: Option<String>,
+        channel: Option<String>,
+        arch: Option<String>,
+        pubkey_path: Option<PathBuf>,
+        state_dir: Option<PathBuf>,
+        state_dir_default: Option<PathBuf>,
+    ) -> Result<ClientConfig, String> {
         let repo_base = repo_base
             .or_else(|| std::env::var("DRACPKG_REPO").ok())
             .unwrap_or_else(|| DEFAULT_REPO_BASE.to_string());
@@ -731,6 +747,7 @@ impl ClientConfig {
         let pubkey = package::load_pubkey(&pubkey_path)?;
         let state_dir = state_dir
             .or_else(|| std::env::var("DRACPKG_STATE").ok().map(PathBuf::from))
+            .or(state_dir_default)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_STATE_DIR));
         Ok(ClientConfig {
             repo_base: repo_base.trim_end_matches('/').to_string(),

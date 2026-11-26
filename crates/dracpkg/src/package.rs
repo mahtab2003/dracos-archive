@@ -135,7 +135,7 @@ pub fn payload_digest(entries: &[Entry]) -> (String, u64) {
     }
     (to_hex(&h.finalize()), total)
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct VerifiedPackage {
     pub manifest: Manifest,
     pub entries: Vec<Entry>,
@@ -472,8 +472,10 @@ mod tests {
         Command::new("zstd").arg("--version").output().is_ok()
     }
 
-    fn fixture_dir() -> PathBuf {
-        let dir = std::env::temp_dir().join("dracpkg-m1-fixture");
+    fn fixture_dir(tag: &str) -> PathBuf {
+        // Per-test dir: the lib tests run in parallel and must not
+        // share (or delete) each other's fixture trees.
+        let dir = std::env::temp_dir().join(format!("dracpkg-m1-fixture-{tag}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("usr/share/dracos-hello")).unwrap();
         fs::write(
@@ -516,7 +518,7 @@ mod tests {
             eprintln!("SKIP: zstd CLI is not installed on this host (VPS is the arbiter)");
             return;
         }
-        let dir = fixture_dir();
+        let dir = fixture_dir("roundtrip");
         let bytes = build_package(&BuildInput {
             src_dir: dir.clone(),
             seed: test_seed(),
@@ -531,7 +533,9 @@ mod tests {
         })
         .unwrap();
         assert_eq!(bytes, bytes2);
-        let out = std::env::temp_dir().join("hello-drac_0.2.0_x86_64.drac");
+        let out_dir = std::env::temp_dir().join("dracpkg-m1-roundtrip");
+        fs::create_dir_all(&out_dir).unwrap();
+        let out = out_dir.join("hello-drac_0.2.0_x86_64.drac");
         fs::write(&out, &bytes).unwrap();
         let pkg = verify_package(&out, &test_pubkey()).unwrap();
         assert_eq!(pkg.manifest.name, "hello-drac");
@@ -539,7 +543,7 @@ mod tests {
         assert_eq!(pkg.entries.len(), 4); // manifest + sig + 2 files
         assert_eq!(pkg.framing, Framing::Zstd);
         let _ = fs::remove_dir_all(&dir);
-        let _ = fs::remove_file(&out);
+        let _ = fs::remove_dir_all(&out_dir);
     }
 
     #[test]
@@ -548,14 +552,16 @@ mod tests {
             eprintln!("SKIP: zstd CLI is not installed on this host (VPS is the arbiter)");
             return;
         }
-        let dir = fixture_dir();
+        let dir = fixture_dir("tampered");
         let bytes = build_package(&BuildInput {
             src_dir: dir.clone(),
             seed: test_seed(),
             zstd_level: 3,
         })
         .unwrap();
-        let out = std::env::temp_dir().join("hello-drac_0.2.0_x86_64.drac");
+        let out_dir = std::env::temp_dir().join("dracpkg-m1-tampered");
+        fs::create_dir_all(&out_dir).unwrap();
+        let out = out_dir.join("hello-drac_0.2.0_x86_64.drac");
         fs::write(&out, &bytes).unwrap();
         // Wrong key.
         let wrong = ed25519::public_key(&[9u8; 32]);
@@ -564,21 +570,19 @@ mod tests {
         let mut bad = bytes.clone();
         let mid = bad.len() / 2;
         bad[mid] ^= 0x01;
-        let bad_path = std::env::temp_dir().join("hello-drac_0.2.0_x86_64-bad.drac");
+        let bad_path = out_dir.join("hello-drac_0.2.0_x86_64-bad.drac");
         fs::write(&bad_path, &bad).unwrap();
         assert!(verify_package(&bad_path, &test_pubkey()).is_err());
         let _ = fs::remove_dir_all(&dir);
-        let _ = fs::remove_file(&out);
-        let _ = fs::remove_file(&bad_path);
+        let _ = fs::remove_dir_all(&out_dir);
     }
 
     #[test]
     fn phase0_dummy_still_reads() {
-        // The Phase 0 dummy is tar.gz; the reader must still accept it
-        // (gzip path, read-only) — but its manifest has no payload
-        // digest fields, so full verification is expected to fail
-        // until M3 re-packs it. Here we only assert the framing and
-        // tar parse work.
+        // M3 re-packed the Phase 0 dummy as tar.zst (level 19, real
+        // repo key); the current dummy is zstd. The original gzip
+        // dummy is kept as `build/phase6/*.gzip-orig` and the legacy
+        // gzip read path is still exercised against it below.
         if !zstd_present() {
             eprintln!("SKIP: zstd CLI is not installed on this host (VPS is the arbiter)");
             return;
@@ -590,12 +594,24 @@ mod tests {
             return;
         }
         let data = fs::read(&dummy).unwrap();
-        assert_eq!(detect_framing(&data).unwrap(), Framing::GzipLegacy);
+        assert_eq!(detect_framing(&data).unwrap(), Framing::Zstd);
         let tar_bytes = decompress_drac(&data).unwrap();
         let entries = tar::read_tar(&tar_bytes).unwrap();
         assert_eq!(entries[0].path, "manifest.toml");
         let text = std::str::from_utf8(&entries[0].data).unwrap();
         assert!(text.contains("hello-drac"));
+        // Legacy gzip framing still reads (original Phase 0 dummy).
+        let orig = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../build/phase6/hello-drac_0.1.0_x86_64.drac.gzip-orig");
+        if !orig.exists() {
+            eprintln!("SKIP: gzip-orig dummy backup not present in this checkout");
+            return;
+        }
+        let data = fs::read(&orig).unwrap();
+        assert_eq!(detect_framing(&data).unwrap(), Framing::GzipLegacy);
+        let tar_bytes = decompress_drac(&data).unwrap();
+        let entries = tar::read_tar(&tar_bytes).unwrap();
+        assert_eq!(entries[0].path, "manifest.toml");
     }
 
     #[test]
@@ -604,14 +620,16 @@ mod tests {
             eprintln!("SKIP: zstd CLI is not installed on this host (VPS is the arbiter)");
             return;
         }
-        let dir = fixture_dir();
+        let dir = fixture_dir("resign");
         let bytes = build_package(&BuildInput {
             src_dir: dir.clone(),
             seed: test_seed(),
             zstd_level: 19,
         })
         .unwrap();
-        let out = std::env::temp_dir().join("hello-drac_0.2.0_x86_64.drac");
+        let out_dir = std::env::temp_dir().join("dracpkg-m1-resign");
+        fs::create_dir_all(&out_dir).unwrap();
+        let out = out_dir.join("hello-drac_0.2.0_x86_64.drac");
         fs::write(&out, &bytes).unwrap();
         // Same key + same level: re-signing is byte-identical
         // (deterministic tar + deterministic zstd).
@@ -627,7 +645,7 @@ mod tests {
         assert!(verify_package(&out, &test_pubkey()).is_err());
         assert!(verify_package(&out, &ed25519::public_key(&other)).is_ok());
         let _ = fs::remove_dir_all(&dir);
-        let _ = fs::remove_file(&out);
+        let _ = fs::remove_dir_all(&out_dir);
     }
 
     #[test]

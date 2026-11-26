@@ -62,11 +62,17 @@ impl Arch {
     }
 }
 
-/// Hooks dracpkg itself knows how to perform. v1 implements none —
-/// a manifest naming a hook is rejected until M4 defines the first
-/// hook and its implementation. (Design decision 4: no arbitrary
-/// scriptlets, ever; hooks are a closed list of named actions.)
-pub const KNOWN_HOOKS: &[&str] = &[];
+/// Hooks dracpkg itself knows how to perform (Phase 6 M4, design
+/// decision 4: no arbitrary scriptlets, ever; hooks are a closed
+/// list of named actions, each a fixed argv invocation of a system
+/// tool — see `install::run_hooks`). A manifest naming any other
+/// hook is rejected by the parser.
+pub const KNOWN_HOOKS: &[&str] = &[
+    "ldconfig",
+    "refresh-mime-database",
+    "update-desktop-database",
+    "update-icon-cache",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
@@ -391,7 +397,16 @@ mod tests {
             None
         )
         .is_err());
-        // Unknown hook (v1 knows none).
+        // Unknown hook (v1 knows four — see KNOWN_HOOKS).
+        assert!(parse_manifest(
+            &good_manifest().replace(
+                "payload_sha256",
+                "hooks = [\"run-arbitrary-script\"]\npayload_sha256"
+            ),
+            None
+        )
+        .is_err());
+        // A known hook parses.
         assert!(parse_manifest(
             &good_manifest().replace(
                 "payload_sha256",
@@ -399,7 +414,7 @@ mod tests {
             ),
             None
         )
-        .is_err());
+        .is_ok());
         // Non-ASCII description.
         assert!(parse_manifest(
             &good_manifest().replace("dummy package", "dümmÿ package"),

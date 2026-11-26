@@ -1049,8 +1049,10 @@ mod tests {
         assert!(parse_pool_filename("Bad_Name_1.0.0_x86_64.drac").is_err());
     }
 
-    fn fixture_pkg_dir(name: &str, version: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("dracpkg-m2-{name}"));
+    fn fixture_pkg_dir(tag: &str, name: &str, version: &str) -> PathBuf {
+        // Per-test dir: the lib tests run in parallel and must not
+        // share (or delete) each other's fixture trees.
+        let dir = std::env::temp_dir().join(format!("dracpkg-m2-{tag}-{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("usr/share")).unwrap();
         fs::write(
@@ -1068,8 +1070,8 @@ mod tests {
         dir
     }
 
-    fn build_fixture(name: &str, version: &str, out_dir: &Path) -> PathBuf {
-        let dir = fixture_pkg_dir(name, version);
+    fn build_fixture(tag: &str, name: &str, version: &str, out_dir: &Path) -> PathBuf {
+        let dir = fixture_pkg_dir(tag, name, version);
         let bytes = package::build_package(&BuildInput {
             src_dir: dir.clone(),
             seed: test_seed(),
@@ -1096,9 +1098,9 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let pool = root.join("x86_64").join("pool");
         fs::create_dir_all(&pool).unwrap();
-        build_fixture("beta", "0.2.0", &pool);
-        build_fixture("alpha", "0.1.0", &pool);
-        build_fixture("alpha", "0.2.0", &pool);
+        build_fixture("roundtrip", "beta", "0.2.0", &pool);
+        build_fixture("roundtrip", "alpha", "0.1.0", &pool);
+        build_fixture("roundtrip", "alpha", "0.2.0", &pool);
         let (bytes, sig) =
             build_index(&root.join("x86_64"), "stable", "2026-11-26", &test_seed()).unwrap();
         // Deterministic: same pool, same bytes + sig.
@@ -1154,7 +1156,7 @@ mod tests {
         let pool = root.join("x86_64").join("pool");
         fs::create_dir_all(&pool).unwrap();
         // Build "alpha" but save it under beta's filename.
-        let dir = fixture_pkg_dir("alpha", "0.1.0");
+        let dir = fixture_pkg_dir("badpool", "alpha", "0.1.0");
         let bytes = package::build_package(&BuildInput {
             src_dir: dir.clone(),
             seed: test_seed(),

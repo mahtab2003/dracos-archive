@@ -1,4 +1,4 @@
-//! dracpkg — dracOS package tool (Phase 6, M1–M3).
+//! dracpkg — dracOS package tool (Phase 6, M1–M4).
 //!
 //! Usage:
 //!   dracpkg build <src-dir> [--key <openssh-key|seed>] [--level N] [-o <out.drac>]
@@ -11,6 +11,11 @@
 //!   dracpkg search <term> [client options]
 //!   dracpkg show <name> [client options]
 //!   dracpkg download <name> [--version X.Y.Z] [--out <path>] [client options]
+//!   dracpkg install <name|file.drac> [--version X.Y.Z] [--allow-downgrade] [--reinstall] [--root R] [client options]
+//!   dracpkg remove <name> [--root R] [--state-dir D]
+//!   dracpkg upgrade [name] [--allow-downgrade] [--root R] [client options]
+//!   dracpkg list [--root R] [--state-dir D]
+//!   dracpkg verify-installed [--root R] [--state-dir D]
 //!
 //! `build` reads `<src-dir>/manifest.toml` (without payload fields —
 //! they are computed) plus the payload tree, and writes a signed
@@ -41,8 +46,21 @@
 //! index on every use. `download` additionally checks the package
 //! sha256 + size against the index and verifies the package
 //! signature before placing the file.
+//!
+//! The install commands (`install` / `remove` / `upgrade` /
+//! `list` / `verify-installed`) work on an install root
+//! (`--root`, or `$DRACPKG_ROOT`, default `/`) and the state dir
+//! under it (`--state-dir` / `$DRACPKG_STATE` /
+//! `<root>/var/lib/dracpkg`). `install` takes a repo name (the
+//! cached index must exist — run `dracpkg update` first) or a local
+//! `.drac` file, solves dependencies, stages the package, places
+//! its files, writes the ownership DB last, then runs the
+//! manifest's declared hooks. `upgrade` with no name upgrades
+//! every installed package that has a newer version in the index.
+//! `verify-installed` re-hashes every owned file and reports drift.
 
 use dracpkg::client::{ClientConfig, RepoClient};
+use dracpkg::install::{self, InstallRoot, PackageSource, RepoSource};
 use dracpkg::package::{self, BuildInput};
 use dracpkg::repo;
 use std::fs;
@@ -61,6 +79,11 @@ fn usage() -> ! {
     eprintln!("  dracpkg search <term> [client options]");
     eprintln!("  dracpkg show <name> [client options]");
     eprintln!("  dracpkg download <name> [--version X.Y.Z] [--out <path>] [client options]");
+    eprintln!("  dracpkg install <name|file.drac> [--version X.Y.Z] [--allow-downgrade] [--reinstall] [--root R] [client options]");
+    eprintln!("  dracpkg remove <name> [--root R] [--state-dir D]");
+    eprintln!("  dracpkg upgrade [name] [--allow-downgrade] [--root R] [client options]");
+    eprintln!("  dracpkg list [--root R] [--state-dir D]");
+    eprintln!("  dracpkg verify-installed [--root R] [--state-dir D]");
     std::process::exit(2);
 }
 
@@ -80,6 +103,11 @@ fn main() -> ExitCode {
         "search" => cmd_search(&argv[2..]),
         "show" => cmd_show(&argv[2..]),
         "download" => cmd_download(&argv[2..]),
+        "install" => cmd_install(&argv[2..]),
+        "remove" => cmd_remove(&argv[2..]),
+        "upgrade" => cmd_upgrade(&argv[2..]),
+        "list" => cmd_list(&argv[2..]),
+        "verify-installed" => cmd_verify_installed(&argv[2..]),
         _ => usage(),
     }
 }
@@ -507,8 +535,14 @@ fn cmd_verify_index(args: &[String]) -> ExitCode {
 
 /// Shared client options (`--repo` / `--channel` / `--arch` /
 /// `--pubkey` / `--state-dir`), parsed out of an argument list.
-/// Returns (config, remaining positional args).
-fn parse_client_opts(args: &[String]) -> (ClientConfig, Vec<String>) {
+/// Returns (config, remaining positional args). `state_default`
+/// overrides the state-dir fallback (the install commands pass
+/// `<install-root>/var/lib/dracpkg`); `None` keeps the plain
+/// default.
+fn parse_client_opts(
+    args: &[String],
+    state_default: Option<PathBuf>,
+) -> (ClientConfig, Vec<String>) {
     let mut repo: Option<String> = None;
     let mut channel: Option<String> = None;
     let mut arch: Option<String> = None;
@@ -543,7 +577,14 @@ fn parse_client_opts(args: &[String]) -> (ClientConfig, Vec<String>) {
         }
         i += 1;
     }
-    let config = match ClientConfig::resolve(repo, channel, arch, pubkey, state_dir) {
+    let config = match ClientConfig::resolve_with_state_default(
+        repo,
+        channel,
+        arch,
+        pubkey,
+        state_dir,
+        state_default,
+    ) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("dracpkg: {e}");
@@ -554,7 +595,7 @@ fn parse_client_opts(args: &[String]) -> (ClientConfig, Vec<String>) {
 }
 
 fn cmd_update(args: &[String]) -> ExitCode {
-    let (config, positional) = parse_client_opts(args);
+    let (config, positional) = parse_client_opts(args, None);
     if !positional.is_empty() {
         usage();
     }
@@ -581,7 +622,7 @@ fn cmd_update(args: &[String]) -> ExitCode {
 }
 
 fn cmd_search(args: &[String]) -> ExitCode {
-    let (config, positional) = parse_client_opts(args);
+    let (config, positional) = parse_client_opts(args, None);
     if positional.len() != 1 {
         usage();
     }
@@ -611,7 +652,7 @@ fn cmd_search(args: &[String]) -> ExitCode {
 }
 
 fn cmd_show(args: &[String]) -> ExitCode {
-    let (config, positional) = parse_client_opts(args);
+    let (config, positional) = parse_client_opts(args, None);
     if positional.len() != 1 {
         usage();
     }
@@ -668,7 +709,7 @@ fn cmd_download(args: &[String]) -> ExitCode {
         }
         i += 1;
     }
-    let (config, positional) = parse_client_opts(&rest);
+    let (config, positional) = parse_client_opts(&rest, None);
     if positional.len() != 1 {
         usage();
     }
@@ -689,6 +730,461 @@ fn cmd_download(args: &[String]) -> ExitCode {
         }
         Err(e) => {
             eprintln!("dracpkg download: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Install commands (M4)
+// ---------------------------------------------------------------------------
+
+/// Pull `--root` out of an argument list; returns (root, rest).
+/// `--state-dir` is deliberately left in `rest`: the install /
+/// upgrade commands pass it to the client option parser (which
+/// resolves it against the install root), while the state-only
+/// commands (`remove` / `list` / `verify-installed`) take it out
+/// with `parse_state_dir` below.
+fn parse_root_opts(args: &[String]) -> (Option<PathBuf>, Vec<String>) {
+    let mut root: Option<PathBuf> = None;
+    let mut rest: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--root" => {
+                i += 1;
+                root = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            other => rest.push(other.to_string()),
+        }
+        i += 1;
+    }
+    (root, rest)
+}
+
+/// Pull `--state-dir` out of an argument list; returns
+/// (state_dir, rest). Used by the commands with no client options.
+fn parse_state_dir(args: &[String]) -> (Option<PathBuf>, Vec<String>) {
+    let mut state_dir: Option<PathBuf> = None;
+    let mut rest: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--state-dir" => {
+                i += 1;
+                state_dir = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+            }
+            other => rest.push(other.to_string()),
+        }
+        i += 1;
+    }
+    (state_dir, rest)
+}
+
+/// Print an install/upgrade report. Exit 1 when a hook failed —
+/// the package is still installed, but the failure must not pass
+/// silently.
+fn report_install(rep: &install::InstallReport) -> ExitCode {
+    for (name, version) in &rep.installed {
+        println!("installed {name} {version}");
+    }
+    for (name, from, to) in &rep.upgraded {
+        println!("upgraded {name} {from} -> {to}");
+    }
+    if rep.installed.is_empty() && rep.upgraded.is_empty() {
+        println!("nothing to do");
+    } else {
+        println!("{} file(s) placed", rep.files_placed);
+    }
+    for (hook, result) in &rep.hooks {
+        match result {
+            install::HookResult::Ok => println!("hook {hook}: ok"),
+            install::HookResult::Skipped(why) => println!("hook {hook}: skipped ({why})"),
+            install::HookResult::Failed(msg) => eprintln!("hook {hook}: FAILED: {msg}"),
+        }
+    }
+    if rep.hook_failures.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("installed, but {} hook(s) failed", rep.hook_failures.len());
+        ExitCode::from(1)
+    }
+}
+
+fn cmd_install(args: &[String]) -> ExitCode {
+    let mut version: Option<dracpkg::version::Version> = None;
+    let mut allow_downgrade = false;
+    let mut reinstall = false;
+    let mut rest: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--version" => {
+                i += 1;
+                let text = args.get(i).unwrap_or_else(|| usage());
+                version = Some(dracpkg::version::Version::parse(text).unwrap_or_else(|e| {
+                    eprintln!("dracpkg install: bad --version: {e}");
+                    std::process::exit(2);
+                }));
+            }
+            "--allow-downgrade" => allow_downgrade = true,
+            "--reinstall" => reinstall = true,
+            other => rest.push(other.to_string()),
+        }
+        i += 1;
+    }
+    let (root_arg, rest) = parse_root_opts(&rest);
+    let root_path = root_arg.unwrap_or_else(|| {
+        std::env::var("DRACPKG_ROOT")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"))
+    });
+    let state_default = root_path.join("var/lib/dracpkg");
+    let (config, positional) = parse_client_opts(&rest, Some(state_default));
+    if positional.len() != 1 {
+        usage();
+    }
+    let target = positional[0].clone();
+    let install_root = InstallRoot {
+        root: root_path,
+        state_dir: config.state_dir.clone(),
+    };
+    let client = RepoClient::new(config);
+    let installed = match install::list_installed(&install_root) {
+        Ok(list) => list,
+        Err(e) => {
+            eprintln!("dracpkg install: {e}");
+            return ExitCode::from(1);
+        }
+    };
+
+    // Local `.drac` file.
+    if target.ends_with(".drac") {
+        if version.is_some() {
+            eprintln!("dracpkg install: --version applies to repo installs only");
+            return ExitCode::from(2);
+        }
+        let path = PathBuf::from(&target);
+        if !path.exists() {
+            eprintln!("dracpkg install: no such file {path:?}");
+            return ExitCode::from(1);
+        }
+        let pkg = match package::verify_package(&path, &client.config.pubkey) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("dracpkg install: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        if !pkg.manifest.arch.matches(client.config.arch) {
+            eprintln!(
+                "dracpkg install: package is for arch {}, not {}",
+                pkg.manifest.arch.as_str(),
+                client.config.arch.as_str()
+            );
+            return ExitCode::from(1);
+        }
+        let index = client.load_cached().ok();
+        let plan = match &index {
+            Some(idx) => {
+                let source = RepoSource {
+                    client: &client,
+                    index: idx,
+                };
+                install::plan_local_install(
+                    &source,
+                    client.config.arch,
+                    installed,
+                    &pkg,
+                    allow_downgrade,
+                    reinstall,
+                )
+            }
+            None => install::plan_local_install(
+                &install::EmptySource,
+                client.config.arch,
+                installed,
+                &pkg,
+                allow_downgrade,
+                reinstall,
+            ),
+        };
+        return match plan.and_then(|p| install::apply_plan(&install_root, &p)) {
+            Ok(rep) => report_install(&rep),
+            Err(e) => {
+                eprintln!("dracpkg install: {e}");
+                ExitCode::from(1)
+            }
+        };
+    }
+
+    // Repo package by name.
+    if !dracpkg::manifest::valid_name(&target) {
+        eprintln!("dracpkg install: bad package name {target:?}");
+        return ExitCode::from(2);
+    }
+    let index = match client.load_cached() {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("dracpkg install: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let source = RepoSource {
+        client: &client,
+        index: &index,
+    };
+    if reinstall {
+        // Fetch the target version explicitly, then force the plan.
+        let entry = {
+            let cands = source.candidates(&target, client.config.arch);
+            match version {
+                Some(v) => cands.into_iter().find(|p| p.version == v),
+                None => cands.into_iter().next(),
+            }
+        };
+        let Some(entry) = entry else {
+            eprintln!("dracpkg install: no package {target:?} in the index");
+            return ExitCode::from(1);
+        };
+        let path = match client.download(&index, &target, Some(entry.version), None) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("dracpkg install: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let pkg = match package::verify_package(&path, &client.config.pubkey) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("dracpkg install: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        return match install::plan_local_install(
+            &source,
+            client.config.arch,
+            installed,
+            &pkg,
+            allow_downgrade,
+            true,
+        )
+        .and_then(|p| install::apply_plan(&install_root, &p))
+        {
+            Ok(rep) => report_install(&rep),
+            Err(e) => {
+                eprintln!("dracpkg install: {e}");
+                ExitCode::from(1)
+            }
+        };
+    }
+    let constraint = dracpkg::version::Constraint {
+        name: target.clone(),
+        op: version.map(|v| (dracpkg::version::Op::Eq, v)),
+    };
+    match install::solve(
+        &source,
+        client.config.arch,
+        installed.clone(),
+        &[constraint],
+        allow_downgrade,
+    ) {
+        Ok(plan) => {
+            if plan.is_empty() {
+                let v = installed
+                    .iter()
+                    .find(|p| p.name == target)
+                    .map(|p| p.version.to_string())
+                    .unwrap_or_default();
+                println!("{target} {v} is already installed");
+                return ExitCode::SUCCESS;
+            }
+            match install::apply_plan(&install_root, &plan) {
+                Ok(rep) => report_install(&rep),
+                Err(e) => {
+                    eprintln!("dracpkg install: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("dracpkg install: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_remove(args: &[String]) -> ExitCode {
+    let (root_arg, rest) = parse_root_opts(args);
+    let (state_arg, rest) = parse_state_dir(&rest);
+    if rest.len() != 1 {
+        usage();
+    }
+    let name = rest[0].clone();
+    let root = InstallRoot::resolve_with_root(root_arg, state_arg);
+    match install::remove_package(&root, &name) {
+        Ok(removed) => {
+            println!(
+                "removed {} {} ({} file(s))",
+                removed.name,
+                removed.version,
+                removed.files.len()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("dracpkg remove: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_upgrade(args: &[String]) -> ExitCode {
+    let mut allow_downgrade = false;
+    let mut rest: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--allow-downgrade" => allow_downgrade = true,
+            other => rest.push(other.to_string()),
+        }
+        i += 1;
+    }
+    let (root_arg, rest) = parse_root_opts(&rest);
+    let root_path = root_arg.unwrap_or_else(|| {
+        std::env::var("DRACPKG_ROOT")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"))
+    });
+    let state_default = root_path.join("var/lib/dracpkg");
+    let (config, positional) = parse_client_opts(&rest, Some(state_default));
+    let install_root = InstallRoot {
+        root: root_path,
+        state_dir: config.state_dir.clone(),
+    };
+    let client = RepoClient::new(config);
+    let index = match client.load_cached() {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("dracpkg upgrade: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let installed = match install::list_installed(&install_root) {
+        Ok(list) => list,
+        Err(e) => {
+            eprintln!("dracpkg upgrade: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let no_name_given = positional.is_empty();
+    let targets: Vec<String> = if no_name_given {
+        installed.iter().map(|p| p.name.clone()).collect()
+    } else {
+        positional
+    };
+    let source = RepoSource {
+        client: &client,
+        index: &index,
+    };
+    let mut roots: Vec<dracpkg::version::Constraint> = Vec::new();
+    let mut newest: Vec<String> = Vec::new();
+    for name in &targets {
+        let Some(inst) = installed.iter().find(|p| &p.name == name) else {
+            eprintln!("dracpkg upgrade: {name:?} is not installed");
+            return ExitCode::from(1);
+        };
+        let latest = source
+            .candidates(name, client.config.arch)
+            .into_iter()
+            .filter(|p| p.version > inst.version)
+            .max_by(|a, b| a.version.cmp(&b.version));
+        match latest {
+            Some(p) => roots.push(dracpkg::version::Constraint {
+                name: name.clone(),
+                op: Some((dracpkg::version::Op::Ge, p.version)),
+            }),
+            None => newest.push(format!("{name} {}", inst.version)),
+        }
+    }
+    if roots.is_empty() {
+        if no_name_given {
+            println!("all packages are up to date");
+        } else {
+            for n in &newest {
+                println!("{n} is already the newest version");
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
+    match install::solve(
+        &source,
+        client.config.arch,
+        installed,
+        &roots,
+        allow_downgrade,
+    )
+    .and_then(|p| install::apply_plan(&install_root, &p))
+    {
+        Ok(rep) => report_install(&rep),
+        Err(e) => {
+            eprintln!("dracpkg upgrade: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_list(args: &[String]) -> ExitCode {
+    let (root_arg, rest) = parse_root_opts(args);
+    let (state_arg, rest) = parse_state_dir(&rest);
+    if !rest.is_empty() {
+        usage();
+    }
+    let root = InstallRoot::resolve_with_root(root_arg, state_arg);
+    match install::list_installed(&root) {
+        Ok(list) => {
+            if list.is_empty() {
+                println!("no packages installed");
+            }
+            for p in &list {
+                println!("{} {} {}", p.name, p.version, p.arch.as_str());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("dracpkg list: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_verify_installed(args: &[String]) -> ExitCode {
+    let (root_arg, rest) = parse_root_opts(args);
+    let (state_arg, rest) = parse_state_dir(&rest);
+    if !rest.is_empty() {
+        usage();
+    }
+    let root = InstallRoot::resolve_with_root(root_arg, state_arg);
+    match install::verify_installed(&root) {
+        Ok(drifts) => {
+            if drifts.is_empty() {
+                let count = install::list_installed(&root).map(|l| l.len()).unwrap_or(0);
+                println!("installed files OK ({count} package(s))");
+                ExitCode::SUCCESS
+            } else {
+                for d in &drifts {
+                    println!("{}: {}: {}", d.package, d.path, d.problem);
+                }
+                eprintln!("{} drifted file(s)", drifts.len());
+                ExitCode::from(1)
+            }
+        }
+        Err(e) => {
+            eprintln!("dracpkg verify-installed: {e}");
             ExitCode::from(1)
         }
     }

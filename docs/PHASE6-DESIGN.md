@@ -253,6 +253,49 @@ whose sha256/size does not match the index is never installed.
   owned file, report drift). Host tests with a fake root
   (`$DRACPKG_ROOT` override, same pattern as
   `$DRACNET_PROFILE_DIR`).
+  **DONE 2026-11-26:** new `crates/dracpkg/src/install.rs`
+  (`InstallRoot`, DB format `installed/<name>.db` with
+  backslash-escaped paths, solver, staging/placement with
+  backup+rollback, hooks, remove/verify-installed) + CLI
+  (`install` from repo name or local `.drac`, `remove`,
+  `upgrade [name]`, `list`, `verify-installed`). Solver: exact,
+  highest version satisfying every accumulated constraint,
+  fails closed on conflict/missing/cycle, no silent downgrades
+  (`--allow-downgrade`), limited backtracking (up to 8 passes
+  re-picking with all constraints learned so far — proven by a
+  test where a later `< 1.5.0` constraint forces lib 1.0.0 over
+  the first pick 2.0.0). Virtual names resolve only against
+  installed providers (the index carries no `provides` data —
+  v1 limitation, recorded debt). Hooks (closed list, fixed
+  argv, tools looked up under the install root, skipped when
+  the tool or target dir is absent): `ldconfig`,
+  `refresh-mime-database`, `update-desktop-database`,
+  `update-icon-cache`; a hook failure leaves the package
+  installed but exits 1. VPS: full workspace 482 passed / 0
+  failed / 0 warnings (dracpkg lib 52 + fuzz_install 2 +
+  fuzz_parsers 2 + fuzz_http 2); CLI e2e on the VPS
+  (`build/phase6/m4-cli-e2e.sh`, fake root + file:// repo,
+  packages signed with the real repo key): 24/24 checks —
+  update/search/show, install with deps (libfoo 2.0.0),
+  already-installed, list, verify clean, tamper + missing
+  drift detected, reinstall repairs, upgrade 2.0.0 -> 3.0.0,
+  remove refused while depended on, local-file install.
+  Fixes this run: (1) M1/M2 tests shared fixed /tmp paths and
+  raced in parallel on the VPS (same class M3 fixed in its e2e
+  tests) — `fixture_dir` / `fixture_pkg_dir` / output files are
+  now per-test; (2) the M1 `phase0_dummy_still_reads` test still
+  asserted gzip framing, but M3 migrated the dummy to tar.zst —
+  it now asserts zstd for the current dummy and gzip for the
+  backed-up original (`build/phase6/*.gzip-orig`); (3) my own
+  e2e fixtures used a tag-prefixed filename, which the manifest
+  filename check rejects — files are now correctly named in
+  per-test dirs. New debt: no cross-package transaction
+  rollback in v1 (a multi-package install that fails halfway
+  leaves earlier packages installed and says so — M5
+  `sysupgrade` does the transactional group upgrade); index
+  carries no `provides` (virtual-name upgrades unsupported);
+  `dracpkg info | head` EPIPE panic + `build --key` 600-perms
+  gap carried (M7 hardening items, from M2).
 - **M5 — sysupgrade + rollback:** `dracpkg sysupgrade`
   (snapshot-first via `dracdisk` btrfs snapshot when the root is
   btrfs; upgrade the `drac-core` group as one transaction;
