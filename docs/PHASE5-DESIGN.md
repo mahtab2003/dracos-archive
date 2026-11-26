@@ -223,6 +223,33 @@ incremental rebuild adds only new objects.
   fixed commit fc80ffd, for the next resume). fetch DONE (13/13
   pins); elfutils in flight at 01:31 UTC. libcapng + openvpn +
   verify remain for the next resume (M3B4) after this run finishes.
+  **M3B3 (run 3) EXIT=1 2026-11-26 ~01:47 UTC — elfutils, iproute2,
+  mbedtls, wpa DONE; TWO new faults:** (1) nftables built + linked
+  fine (the .la fix works) but `assert_sysroot_only` failed: the
+  staged `nft` needs libnftables.so.1, which is installed into
+  STAGING, not the sysroot — the loader fell through to Ubuntu's
+  /lib/x86_64-linux-gnu/libnftables, which drags in host
+  libxtables/libjansson/libgmp. Fix (commit 358a714): LOADPATH =
+  LIBPATH + staging lib dirs, used by the assert and all 16
+  --version / functional-test loader invocations. Staging holds
+  only our own libs, so it cannot mask host linkage. (2) openvpn
+  configure FAILED (no libcap-ng yet — expected, M3B4's job).
+  Verify inventory at M3B3 exit: everything OK except openvpn.
+  **M3B4 (run 4) EXIT=1 2026-11-26 ~01:50 UTC — LIBCAPNG DONE
+  (caps test OK) + NFTABLES DONE (clean, LOADPATH fix verified);
+  ONE new fault:** openvpn configure "libpam required but missing"
+  — the auth-pam plugin is on by default. Fix (commit a92d5dd):
+  --disable-plugin-auth-pam (PAM is Phase 7's job; dracOS
+  authenticates OpenVPN by certificate, not PAM).
+  **M3B5 (run 5) EXIT=0 2026-11-26 ~01:54 UTC — OPENVPN DONE +
+  NETWORK VERIFY DONE. M3 COMPLETE.** All 11 tools staged and
+  sysroot-only verified under the loader: nftables v1.1.7, ip/tc
+  iproute2-6.18.0, wg v1.0.20260223, OpenVPN 2.7.8 (mbed TLS
+  3.6.8), wpa_supplicant v2.12 (+ wpa_cli, wpa_passphrase),
+  dropbear/dbclient/dropbearkey; sysroot libs libmnl/libnftnl/
+  libnl-3/libnl-genl-3/libmbedtls/libmbedx509/libmbedcrypto +
+  libelf 0.196 + libcap-ng 0.8.5. Disk 3.5 GB free (93%). Next:
+  M4 QEMU integration.
 - **M4 — QEMU integration:** QEMU user-net DHCP (built-in 10.0.2.0/24
   server), DNS via the host resolver, `dracwall` default-deny (inbound
   blocked, outbound + established allowed, loopback allowed), SSH login
