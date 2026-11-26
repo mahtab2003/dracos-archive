@@ -1040,10 +1040,14 @@ impl PackageSource for RepoSource<'_> {
     }
 
     fn fetch(&self, name: &str, version: Version) -> Result<VerifiedPackage, String> {
-        let path = self
+        // `download_verified` returns the package it already
+        // verified in memory; re-reading the cached file and
+        // verifying it again would double the cost of every
+        // install of a large package (M7).
+        let (_path, pkg) = self
             .client
-            .download(self.index, name, Some(version), None)?;
-        package::verify_package(&path, &self.client.config.pubkey)
+            .download_verified(self.index, name, Some(version), None)?;
+        Ok(pkg)
     }
 }
 
@@ -1387,6 +1391,85 @@ pub fn solve(
     Err(last_err.unwrap_or_else(|| "dependency resolution did not converge".to_string()))
 }
 
+/// Check a solved plan against every installed package's
+/// dependency constraints — including packages the plan does NOT
+/// touch. The solver only accumulates constraints for packages it
+/// resolves, so without this an upgrade picked for one package
+/// could break an installed dependent (M7 finding: `install
+/// appconf` upgraded libfoo 1.0.0 -> 2.0.0 under installed libbar,
+/// which needs libfoo < 2.0.0 — the install succeeded and left
+/// libbar broken). Fails closed, naming the conflict.
+///
+/// The check uses each plan item's NEW manifest for packages the
+/// plan touches, so upgrading the dependent itself to a version
+/// with looser constraints still passes. Called at plan time by
+/// every planning entry point (install/upgrade/group/sysupgrade/
+/// local install) and again as a backstop at the top of
+/// [`apply_plan`], which re-reads the installed set from disk.
+pub fn verify_plan_against_installed(
+    installed: &[InstalledPackage],
+    plan: &Plan,
+) -> Result<(), String> {
+    use std::collections::HashMap;
+    // Post-plan version + provides map (real name and virtual
+    // names -> owning package + version).
+    let mut versions: HashMap<String, Version> = HashMap::new();
+    let mut providers: HashMap<String, String> = HashMap::new();
+    for pkg in installed {
+        versions.insert(pkg.name.clone(), pkg.version);
+        for p in &pkg.provides {
+            providers
+                .entry(p.clone())
+                .or_insert_with(|| pkg.name.clone());
+        }
+    }
+    // The plan's manifests (new versions, new provides, new deps).
+    let mut new_depends: HashMap<String, Vec<Constraint>> = HashMap::new();
+    for item in &plan.items {
+        let m = &item.package.manifest;
+        versions.insert(m.name.clone(), m.version);
+        for p in &m.provides {
+            providers.insert(p.clone(), m.name.clone());
+        }
+        new_depends.insert(m.name.clone(), m.depends.clone());
+    }
+    let depends_of = |name: &str| -> Vec<Constraint> {
+        if let Some(d) = new_depends.get(name) {
+            return d.clone();
+        }
+        installed
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| p.depends.clone())
+            .unwrap_or_default()
+    };
+    for pkg in installed {
+        for dep in depends_of(&pkg.name) {
+            let owner = versions
+                .get(&dep.name)
+                .map(|v| (dep.name.clone(), *v))
+                .or_else(|| {
+                    providers
+                        .get(&dep.name)
+                        .and_then(|o| versions.get(o).map(|v| (o.clone(), *v)))
+                });
+            let Some((owner, version)) = owner else {
+                return Err(format!(
+                    "plan would break {}: {:?} would no longer be provided",
+                    pkg.name, dep.name
+                ));
+            };
+            if !dep.satisfied_by(version) {
+                return Err(format!(
+                    "plan would break {}: it needs {} but {} would be {}",
+                    pkg.name, dep, owner, version
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Applying a plan + the public operations
 // ---------------------------------------------------------------------------
@@ -1447,6 +1530,12 @@ fn apply_item(
 /// Apply a whole plan in order. Items already applied stay
 /// applied if a later item fails — the error lists what landed.
 pub fn apply_plan(root: &InstallRoot, plan: &Plan) -> Result<InstallReport, String> {
+    // Backstop: refuse a plan that would break an installed
+    // dependent. Callers verify at plan time too; this re-reads
+    // the installed set, so a plan built against stale state is
+    // still refused before anything is placed.
+    let installed = list_installed(root)?;
+    verify_plan_against_installed(&installed, plan)?;
     let mut report = InstallReport::default();
     let mut done: Vec<String> = Vec::new();
     for item in &plan.items {
@@ -1705,7 +1794,7 @@ pub fn plan_local_install(
         .filter(|d| d.name != *name && !pkg.manifest.provides.iter().any(|p| p == &d.name))
         .cloned()
         .collect();
-    let mut plan = solve(source, arch, installed, &roots, allow_downgrade)?;
+    let mut plan = solve(source, arch, installed.clone(), &roots, allow_downgrade)?;
     if plan.items.iter().any(|i| &i.package.manifest.name == name) {
         return Err(format!(
             "a dependency of {name} requires a different version of {name} itself"
@@ -1715,6 +1804,10 @@ pub fn plan_local_install(
         package: pkg.clone(),
         action,
     });
+    // The local package itself can supersede an installed
+    // dependent's pin (its new manifest replaces the old one), so
+    // this runs after the push, not inside solve().
+    verify_plan_against_installed(&installed, &plan)?;
     Ok(plan)
 }
 
@@ -1903,13 +1996,21 @@ mod tests {
         }
     }
 
-    fn installed_fixture(name: &str, version: &str, provides: &[&str]) -> InstalledPackage {
+    fn installed_fixture(
+        name: &str,
+        version: &str,
+        depends: &[&str],
+        provides: &[&str],
+    ) -> InstalledPackage {
         InstalledPackage {
             name: name.to_string(),
             version: Version::parse(version).unwrap(),
             arch: Arch::X86_64,
             group: None,
-            depends: vec![],
+            depends: depends
+                .iter()
+                .map(|d| Constraint::parse(d).unwrap())
+                .collect(),
             provides: provides.iter().map(|s| s.to_string()).collect(),
             files: vec![],
         }
@@ -2046,7 +2147,7 @@ mod tests {
         let plan = solve(
             &src,
             Arch::X86_64,
-            vec![installed_fixture("lib", "1.0.0", &[])],
+            vec![installed_fixture("lib", "1.0.0", &[], &[])],
             &[Constraint::parse("app").unwrap()],
             false,
         )
@@ -2062,7 +2163,7 @@ mod tests {
         let plan = solve(
             &src,
             Arch::X86_64,
-            vec![installed_fixture("lib", "2.0.0", &[])],
+            vec![installed_fixture("lib", "2.0.0", &[], &[])],
             &[Constraint::parse("app").unwrap()],
             false,
         )
@@ -2075,7 +2176,7 @@ mod tests {
         let err = solve(
             &src,
             Arch::X86_64,
-            vec![installed_fixture("lib", "2.0.0", &[])],
+            vec![installed_fixture("lib", "2.0.0", &[], &[])],
             &[Constraint::parse("lib (= 1.0.0)").unwrap()],
             false,
         )
@@ -2084,7 +2185,7 @@ mod tests {
         let plan = solve(
             &src,
             Arch::X86_64,
-            vec![installed_fixture("lib", "2.0.0", &[])],
+            vec![installed_fixture("lib", "2.0.0", &[], &[])],
             &[Constraint::parse("lib (= 1.0.0)").unwrap()],
             true,
         )
@@ -2097,12 +2198,159 @@ mod tests {
         let plan = solve(
             &src,
             Arch::X86_64,
-            vec![installed_fixture("hello-drac", "0.1.0", &["hello"])],
+            vec![installed_fixture("hello-drac", "0.1.0", &[], &["hello"])],
             &[Constraint::parse("hello").unwrap()],
             false,
         )
         .unwrap();
         assert!(plan.is_empty());
+    }
+
+    // -- Plans must not break installed dependents (M7) --------------------
+    //
+    // The solver only accumulates constraints for packages it
+    // resolves, so `verify_plan_against_installed` is the check
+    // that stops an upgrade picked for one package breaking an
+    // installed dependent. Regression tests for the M7 gate
+    // finding: `install appconf` upgraded libfoo 1.0.0 -> 2.0.0
+    // under installed libbar (libfoo < 2.0.0) and succeeded.
+
+    fn m7_source() -> MemSource {
+        MemSource::new(vec![
+            fake_pkg("libfoo", "1.0.0", &[], &[]),
+            fake_pkg("libfoo", "2.0.0", &[], &[]),
+            fake_pkg("libbar", "1.0.0", &["libfoo (< 2.0.0)"], &[]),
+            fake_pkg("appconf", "1.0.0", &["libfoo (>= 2.0.0)"], &[]),
+        ])
+    }
+
+    fn m7_installed() -> Vec<InstalledPackage> {
+        vec![
+            installed_fixture("libfoo", "1.0.0", &[], &[]),
+            installed_fixture("libbar", "1.0.0", &["libfoo (< 2.0.0)"], &[]),
+        ]
+    }
+
+    #[test]
+    fn plan_refuses_install_breaking_installed_dependent() {
+        let src = m7_source();
+        let installed = m7_installed();
+        let plan = solve(
+            &src,
+            Arch::X86_64,
+            installed.clone(),
+            &[Constraint::parse("appconf").unwrap()],
+            false,
+        )
+        .unwrap();
+        // The solver picks libfoo 2.0.0 for appconf; the plan-time
+        // check refuses it because installed libbar pins libfoo.
+        let err = verify_plan_against_installed(&installed, &plan).unwrap_err();
+        assert!(
+            err.contains("would break libbar"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn plan_refuses_upgrade_breaking_installed_dependent() {
+        let src = m7_source();
+        let installed = m7_installed();
+        let plan = solve(
+            &src,
+            Arch::X86_64,
+            installed.clone(),
+            &[Constraint::parse("libfoo (> 1.0.0)").unwrap()],
+            false,
+        )
+        .unwrap();
+        let err = verify_plan_against_installed(&installed, &plan).unwrap_err();
+        assert!(
+            err.contains("would break libbar"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn plan_allows_install_once_blocker_is_gone() {
+        let src = m7_source();
+        let installed = vec![installed_fixture("libfoo", "1.0.0", &[], &[])];
+        let plan = solve(
+            &src,
+            Arch::X86_64,
+            installed.clone(),
+            &[Constraint::parse("appconf").unwrap()],
+            false,
+        )
+        .unwrap();
+        verify_plan_against_installed(&installed, &plan).unwrap();
+        assert_eq!(
+            plan_names(&plan),
+            vec![
+                ("libfoo".to_string(), "2.0.0".to_string(), Action::Upgrade),
+                ("appconf".to_string(), "1.0.0".to_string(), Action::Install),
+            ]
+        );
+    }
+
+    #[test]
+    fn plan_allows_upgrade_when_dependent_also_upgraded() {
+        // appfoo 1.0.0 pins libfoo < 2.0.0, but appfoo 2.0.0 allows
+        // libfoo >= 2.0.0: upgrading both must pass, because the
+        // check reads the dependent's NEW manifest.
+        let src = MemSource::new(vec![
+            fake_pkg("libfoo", "2.0.0", &[], &[]),
+            fake_pkg("appfoo", "2.0.0", &["libfoo (>= 2.0.0)"], &[]),
+        ]);
+        let installed = vec![
+            installed_fixture("libfoo", "1.0.0", &[], &[]),
+            installed_fixture("appfoo", "1.0.0", &["libfoo (< 2.0.0)"], &[]),
+        ];
+        let plan = solve(
+            &src,
+            Arch::X86_64,
+            installed.clone(),
+            &[
+                Constraint::parse("appfoo (> 1.0.0)").unwrap(),
+                Constraint::parse("libfoo (> 1.0.0)").unwrap(),
+            ],
+            false,
+        )
+        .unwrap();
+        verify_plan_against_installed(&installed, &plan).unwrap();
+    }
+
+    #[test]
+    fn local_install_allows_upgrading_the_blocker_itself() {
+        // Installing libbar 2.0.0 from a local file supersedes
+        // libbar 1.0.0's pin on libfoo, so the libfoo upgrade its
+        // new manifest needs is allowed.
+        let src = MemSource::new(vec![fake_pkg("libfoo", "2.0.0", &[], &[])]);
+        let installed = m7_installed();
+        let pkg = fake_pkg("libbar", "2.0.0", &["libfoo (>= 2.0.0)"], &[]);
+        let plan = plan_local_install(&src, Arch::X86_64, installed, &pkg, false, false).unwrap();
+        assert_eq!(
+            plan_names(&plan),
+            vec![
+                ("libfoo".to_string(), "2.0.0".to_string(), Action::Upgrade),
+                ("libbar".to_string(), "2.0.0".to_string(), Action::Upgrade),
+            ]
+        );
+    }
+
+    #[test]
+    fn local_install_refuses_breaking_installed_dependent() {
+        // Same fixture, but the local package is appconf: libbar
+        // stays installed and pins libfoo, so this must fail.
+        let src = m7_source();
+        let installed = m7_installed();
+        let pkg = fake_pkg("appconf", "1.0.0", &["libfoo (>= 2.0.0)"], &[]);
+        let err =
+            plan_local_install(&src, Arch::X86_64, installed, &pkg, false, false).unwrap_err();
+        assert!(
+            err.contains("would break libbar"),
+            "unexpected error: {err}"
+        );
     }
 
     // -- End-to-end install / upgrade / remove (needs zstd) ---------------

@@ -12,6 +12,8 @@
 //! GNU longname (`L`) entries are supported (they only rename the
 //! next entry); longlink (`K`) and all other extensions are rejected.
 
+use std::collections::HashSet;
+
 pub const MAX_ENTRIES: usize = 100_000;
 pub const MAX_TAR_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
 pub const MAX_ENTRY_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB per file
@@ -221,7 +223,13 @@ pub fn read_tar(data: &[u8]) -> Result<Vec<Entry>, String> {
         return Err("tar stream exceeds 2 GiB".to_string());
     }
     let mut entries = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
+    // Duplicate-path detection must be O(1) per entry: the old
+    // `Vec<String>` + linear `contains` was O(n^2) — 72M string
+    // comparisons for the 12,000-file hello-drac 0.4.0, which
+    // made `verify` take ~7 s on the host and minutes under the
+    // TCG-emulated QEMU guest (M7 gate run 2: the power-cut poll
+    // expired before the install ever reached staging).
+    let mut seen: HashSet<String> = HashSet::new();
     let mut off = 0usize;
     let mut pending_longname: Option<String> = None;
     let mut end_markers = 0usize;
@@ -298,7 +306,7 @@ pub fn read_tar(data: &[u8]) -> Result<Vec<Entry>, String> {
                 if seen.contains(&path) {
                     return Err(format!("duplicate tar entry {path:?}"));
                 }
-                seen.push(path.clone());
+                seen.insert(path.clone());
                 entries.push(Entry {
                     path,
                     kind: EntryKind::File,
@@ -316,7 +324,7 @@ pub fn read_tar(data: &[u8]) -> Result<Vec<Entry>, String> {
                 if seen.contains(&path) {
                     return Err(format!("duplicate tar entry {path:?}"));
                 }
-                seen.push(path.clone());
+                seen.insert(path.clone());
                 entries.push(Entry {
                     path,
                     kind: EntryKind::Dir,
@@ -334,7 +342,7 @@ pub fn read_tar(data: &[u8]) -> Result<Vec<Entry>, String> {
                 if seen.contains(&path) {
                     return Err(format!("duplicate tar entry {path:?}"));
                 }
-                seen.push(path.clone());
+                seen.insert(path.clone());
                 entries.push(Entry {
                     path,
                     kind: EntryKind::Symlink,
@@ -430,6 +438,55 @@ mod tests {
         let tar = write_tar(&entries).unwrap();
         let back = read_tar(&tar).unwrap();
         assert_eq!(back[0].path, long);
+    }
+
+    #[test]
+    fn many_entries_parse() {
+        // Regression test for the M7 gate run-2 power-cut miss:
+        // duplicate detection used a linear `Vec` scan (O(n^2) —
+        // 72M comparisons at 12,000 entries), which made `verify`
+        // take ~7 s on the host and minutes under the TCG guest,
+        // so the install never reached staging inside the poll
+        // window. 12,002 entries must parse, and a duplicate at
+        // the end must still be rejected.
+        let mut entries: Vec<Entry> = Vec::with_capacity(12_002);
+        for i in 0..12_000 {
+            entries.push(Entry {
+                path: format!("usr/share/hello-drac/file-{i:05}"),
+                kind: EntryKind::File,
+                mode: 0o644,
+                size: 1,
+                data: b"x".to_vec(),
+            });
+        }
+        entries.push(Entry {
+            path: "usr/bin/hello-drac".to_string(),
+            kind: EntryKind::File,
+            mode: 0o755,
+            size: 1,
+            data: b"x".to_vec(),
+        });
+        entries.push(Entry {
+            path: "usr/share/doc/hello-drac/readme.txt".to_string(),
+            kind: EntryKind::File,
+            mode: 0o644,
+            size: 1,
+            data: b"x".to_vec(),
+        });
+        let tar = write_tar(&entries).unwrap();
+        let back = read_tar(&tar).unwrap();
+        assert_eq!(back.len(), 12_002);
+        assert_eq!(back[11_999].path, "usr/share/hello-drac/file-11999");
+        // Duplicate at the tail is still caught.
+        entries.push(Entry {
+            path: "usr/share/hello-drac/file-00000".to_string(),
+            kind: EntryKind::File,
+            mode: 0o644,
+            size: 1,
+            data: b"x".to_vec(),
+        });
+        let err = read_tar(&write_tar(&entries).unwrap()).unwrap_err();
+        assert!(err.contains("duplicate"), "unexpected error: {err}");
     }
 
     fn corrupt_tar() -> Vec<u8> {

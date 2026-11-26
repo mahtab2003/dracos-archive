@@ -275,8 +275,12 @@ def scenario_powercut_boot1(guest, chk, cut_flag):
            "'echo INSTALL_STARTED' > /tmp/launch.sh",
            "write /tmp/launch.sh")
     send_cmd(guest, "sh /tmp/launch.sh\n")
+    # 150 polls at ~2-4 s each (~5-10 min): the pre-staging
+    # verifies of the 12,000-file package are slow under the
+    # TCG guest even after the M7 verify fixes, so the window
+    # must comfortably cover them plus the staging itself.
     cut = False
-    for _ in range(90):
+    for _ in range(150):
         mark = send_marked(guest, "sh /tmp/poll.sh; echo RC=$?\n")
         if expect_fresh(guest, r"RC=0\r\n", mark, timeout=2):
             cut = True

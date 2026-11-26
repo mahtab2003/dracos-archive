@@ -1081,7 +1081,9 @@ fn cmd_install(args: &[String]) -> ExitCode {
         installed.clone(),
         &[constraint],
         allow_downgrade,
-    ) {
+    )
+    .and_then(|p| install::verify_plan_against_installed(&installed, &p).map(|_| p))
+    {
         Ok(plan) => {
             if plan.is_empty() {
                 let v = installed
@@ -1215,10 +1217,11 @@ fn cmd_upgrade(args: &[String]) -> ExitCode {
     match install::solve(
         &source,
         client.config.arch,
-        installed,
+        installed.clone(),
         &roots,
         allow_downgrade,
     )
+    .and_then(|p| install::verify_plan_against_installed(&installed, &p).map(|_| p))
     .and_then(|p| install::apply_plan(&install_root, &p))
     {
         Ok(rep) => report_install(&rep),
@@ -1419,10 +1422,12 @@ fn cmd_group_install(args: &[String]) -> ExitCode {
     match install::solve(
         &source,
         client.config.arch,
-        installed,
+        installed.clone(),
         &roots,
         allow_downgrade,
-    ) {
+    )
+    .and_then(|p| install::verify_plan_against_installed(&installed, &p).map(|_| p))
+    {
         Ok(plan) => {
             if plan.is_empty() {
                 println!("group {name} is already installed");

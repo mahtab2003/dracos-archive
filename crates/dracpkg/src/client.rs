@@ -1101,6 +1101,27 @@ impl RepoClient {
         version: Option<Version>,
         out: Option<&Path>,
     ) -> Result<PathBuf, String> {
+        Ok(self.download_verified(index, name, version, out)?.0)
+    }
+
+    /// Like [`Self::download`], but also returns the package
+    /// verified in memory during the download — so a caller that
+    /// needs the parsed package (the solver) does not re-read the
+    /// file and verify it a second time. The bytes verified here
+    /// are exactly the bytes written to `dest` (atomic write), and
+    /// staging re-checks the payload digest from the staged tree,
+    /// so no integrity check is lost. (M7: the solver used to
+    /// download-verify and then `verify_package` the same
+    /// 12,000-file package again — two ~7 s verifies on the host,
+    /// minutes under the TCG guest — and the power-cut poll
+    /// expired before the install ever reached staging.)
+    pub fn download_verified(
+        &self,
+        index: &RepoIndex,
+        name: &str,
+        version: Option<Version>,
+        out: Option<&Path>,
+    ) -> Result<(PathBuf, package::VerifiedPackage), String> {
         let mut candidates: Vec<&IndexPackage> =
             index.packages.iter().filter(|p| p.name == name).collect();
         if candidates.is_empty() {
@@ -1165,13 +1186,12 @@ impl RepoClient {
             .map_err(|e| format!("downloaded package fails verification: {e}"))?;
         let tar_bytes = package::decompress_drac(&bytes)
             .map_err(|e| format!("downloaded package fails verification: {e}"))?;
-        if let Err(e) = package::verify_tar(&tar_bytes, file_name, &self.config.pubkey, framing) {
-            return Err(format!("downloaded package fails verification: {e}"));
-        }
+        let verified = package::verify_tar(&tar_bytes, file_name, &self.config.pubkey, framing)
+            .map_err(|e| format!("downloaded package fails verification: {e}"))?;
         if let Err(e) = write_atomic(&dest, &bytes) {
             return Err(format!("cannot place {dest:?}: {e}"));
         }
-        Ok(dest)
+        Ok((dest, verified))
     }
 }
 
@@ -1515,6 +1535,16 @@ mod tests {
                 None
             )
             .is_err());
+        // download_verified returns the same path plus the
+        // package verified in memory (M7: the solver uses this
+        // so it does not verify the same bytes twice).
+        let (vpath, verified) = client
+            .download_verified(&cached, "alpha", None, None)
+            .unwrap();
+        assert_eq!(vpath, client.download_dir().join("alpha_0.2.0_x86_64.drac"));
+        assert_eq!(verified.manifest.name, "alpha");
+        assert_eq!(verified.manifest.version.to_string(), "0.2.0");
+        assert!(!verified.entries.is_empty());
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&state);
     }

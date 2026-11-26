@@ -90,8 +90,8 @@
 use crate::crypto::{sha256, to_hex};
 use crate::install::{
     apply_plan, drop_installed, escape_field, installed_from_verified, list_installed,
-    load_installed, parse_db, render_db, save_installed, solve, InstallRoot, InstalledPackage,
-    OwnedFile, OwnedKind, PackageSource, Plan,
+    load_installed, parse_db, render_db, save_installed, solve, verify_plan_against_installed,
+    InstallRoot, InstalledPackage, OwnedFile, OwnedKind, PackageSource, Plan,
 };
 use crate::manifest::Arch;
 use crate::version::{Constraint, Op, Version};
@@ -524,76 +524,11 @@ pub fn plan_sysupgrade(
         return Ok(Plan::default());
     }
     let plan = solve(source, arch, installed.clone(), &roots, allow_downgrade)?;
-    verify_post_upgrade(&installed, &plan)?;
+    // Shared with install/upgrade/group/local-install: the same
+    // post-solve check now lives in `install` (M7: the install
+    // path was missing it).
+    verify_plan_against_installed(&installed, &plan)?;
     Ok(plan)
-}
-
-/// Check the solved plan against every installed package's
-/// dependency constraints — including packages the plan does NOT
-/// touch. The solver only accumulates constraints for packages it
-/// resolves, so without this an upgrade could break an installed
-/// dependent (e.g. `appfoo` needs `libfoo (< 3.0.0)` while the
-/// upgrade picks `libfoo 3.0.0`). Fails closed, naming the
-/// conflict.
-fn verify_post_upgrade(installed: &[InstalledPackage], plan: &Plan) -> Result<(), String> {
-    use std::collections::HashMap;
-    // Post-upgrade version + provides map (real name and virtual
-    // names -> owning package + version).
-    let mut versions: HashMap<String, Version> = HashMap::new();
-    let mut providers: HashMap<String, String> = HashMap::new();
-    for pkg in installed {
-        versions.insert(pkg.name.clone(), pkg.version);
-        for p in &pkg.provides {
-            providers
-                .entry(p.clone())
-                .or_insert_with(|| pkg.name.clone());
-        }
-    }
-    // The plan's manifests (new versions, new provides, new deps).
-    let mut new_depends: HashMap<String, Vec<Constraint>> = HashMap::new();
-    for item in &plan.items {
-        let m = &item.package.manifest;
-        versions.insert(m.name.clone(), m.version);
-        for p in &m.provides {
-            providers.insert(p.clone(), m.name.clone());
-        }
-        new_depends.insert(m.name.clone(), m.depends.clone());
-    }
-    let depends_of = |name: &str| -> Vec<Constraint> {
-        if let Some(d) = new_depends.get(name) {
-            return d.clone();
-        }
-        installed
-            .iter()
-            .find(|p| p.name == name)
-            .map(|p| p.depends.clone())
-            .unwrap_or_default()
-    };
-    for pkg in installed {
-        for dep in depends_of(&pkg.name) {
-            let owner = versions
-                .get(&dep.name)
-                .map(|v| (dep.name.clone(), *v))
-                .or_else(|| {
-                    providers
-                        .get(&dep.name)
-                        .and_then(|o| versions.get(o).map(|v| (o.clone(), *v)))
-                });
-            let Some((owner, version)) = owner else {
-                return Err(format!(
-                    "sysupgrade would break {}: {:?} would no longer be provided",
-                    pkg.name, dep.name
-                ));
-            };
-            if !dep.satisfied_by(version) {
-                return Err(format!(
-                    "sysupgrade would break {}: it needs {} but {} would be {}",
-                    pkg.name, dep, owner, version
-                ));
-            }
-        }
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
