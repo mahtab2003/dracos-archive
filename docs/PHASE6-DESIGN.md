@@ -209,6 +209,41 @@ whose sha256/size does not match the index is never installed.
   as tar.zst, re-sign, re-publish the index, deploy to Vercel,
   and verify the live index + package byte-identical + signature
   valid from the VPS (same live checks as Phase 0 §5).
+  **DONE 2026-11-26:** client in `crates/dracpkg/src/client.rs`
+  (`update`/`search`/`show`/`download`, `RepoClient`,
+  native HTTP/1.1 client with redirect + chunked support,
+  `file://`/`http://` native, `https://` via `curl` with fixed
+  argv; index 1 MiB cap, headers 64 KiB, body 512 MiB;
+  `fuzz_http.rs` 2 tests / 6,000 mutations). VPS: full workspace
+  471 passed / 0 failed, fmt clean; dracpkg 43 lib + 2 fuzz_http
+  + 4 fuzz_parsers. Dummy migrated: rebuilt from source with
+  the real repo key at level 19 (tar.zst, 475 bytes, sha256
+  `1f02d1e2…`, `verify` OK), index re-signed (generated
+  2026-11-26), deployed to Vercel (dpl_FY3t2sQCBLMc4bRFpPUBx58PsxGm,
+  READY, production alias live), live-verified from the VPS:
+  index + sig + package byte-identical to the published tree,
+  signatures valid, and the new client `update`/`search`/`show`/
+  `download` run end to end against the live repo (downloaded
+  file sha256 matches). Findings fixed this run: (1) the default
+  repo base wrongly included `/stable`, doubling the channel
+  segment in every URL — base is now the tree root
+  `https://dracos-repo.vercel.app`; (2) the three client e2e
+  tests shared fixed `/tmp` dirs and deleted each other's trees
+  in parallel — fixtures are now per-test; (3) `download`
+  verified via a temp file whose `.tmp` name failed the
+  manifest filename check — it now verifies in memory with
+  `verify_tar` and writes atomically; (4) the dummy's manifest
+  had no `license` (required by the strict parser) — the
+  migration source adds `license = "GPL-3.0-or-later"` (the
+  provisional project licence); the original gzip dummy is
+  backed up at `build/phase6/hello-drac_0.1.0_x86_64.drac.gzip-orig`.
+  Deploy mechanism recorded: Vercel MCP `create_deployment`
+  with the 11 repo files inlined (project
+  prj_4hwDaoY6gHQPuIeDZpRDjvdeZuKn, team
+  team_ygVpRM6PaHszPccf3Wb1VUJ6, target production); do NOT
+  rsync the whole VPS tree back — it is gigabytes of generated
+  artefacts and `-a` chowns fail locally; sync `repo/` (and
+  `build/phase6/` logs) only, with `--no-owner --no-group`.
 - **M4 — install/remove/upgrade + ownership DB:**
   `/var/lib/dracpkg/` layout (DB: installed packages + owned
   files + sha256 per file; staging dir; cache dir),
@@ -260,7 +295,10 @@ whose sha256/size does not match the index is never installed.
 
 ## Open items / debt carried in
 
-- Dummy `.drac` is tar.gz, not tar.zst (Phase 0) — closed in M3.
+- Dummy `.drac` is tar.gz, not tar.zst (Phase 0) — closed in M3
+  (re-packed tar.zst, re-signed, live on Vercel 2026-11-26).
+- `fuzz_http.rs` (M3) joins the M7 gate fuzz set (manifest + tar
+  + version + index + HTTP/URL parsers).
 - glibc 2.44 has 5 CVEs, none exploitable as shipped (Phase 4
   review) — upgrade to 2.45 is maintenance debt.
 - xfs_admin CVE-2026-108472 has no upstream fix yet (Phase 4).
