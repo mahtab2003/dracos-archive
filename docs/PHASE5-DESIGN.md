@@ -417,6 +417,7 @@ incremental rebuild adds only new objects.
   `wpa_cli` cross-check, disconnect/connect cycle, genconf 64-hex
   PSK check. No association expected (no AP in the simulated
   medium) — the control-interface path is what is proven.
+  **M5 DONE 2026-11-26 (this run): scenario run 5 38/38 PASS, EXIT=0.** Run 3 (22/23) failed the wpa_supplicant start RC=255 on a driver double-send: send_marked resent after a slow char-by-char echo and the duplicate instance died on the live control socket ('ctrl_iface exists and seems to be in use'); fixed by a 10 s echo wait + judging the start by outcome (RC=0 or a live socket). Run 4 (36/38) exposed two real dracnet bugs, both fixed and unit-tested this run: `wifi connect` ADD_NETWORK-ed a duplicate network on every call (now reuses the network already configured for the SSID, credentials re-applied from the profile; fake ADD_NETWORK returns id 7 so the reuse test discriminates) and `wifi status` printed no interface (now prints interface=<iface> first). Also fixed this run: the m5b sysroot build failed to compile on a missing `use std::io` in dracinit (E0433) — the /var/run fix had been 'unit-tested' without ever compiling the binary. Lesson: a fix is not tested until the binary that ships it builds and its tests run.
   **Health check 2026-11-26 06:02 UTC (this run):** rebuild still in
   the final link stage — objtool on vmlinux.o since 05:48, CPU time
   only 0:56 after 13:34 elapsed (D state, RAM pressure: 73 MB free,
