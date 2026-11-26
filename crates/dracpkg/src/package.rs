@@ -440,9 +440,9 @@ pub fn check_key_permissions(path: &Path) -> Result<(), String> {
 }
 
 /// Load a signing key with the permission check enforced. This is
-/// the entry point for repo signing (`sign`, `repo-index`); the
-/// dev-oriented `build` command keeps the unchecked loader so a
-/// throwaway test key in /tmp still works.
+/// the entry point for every CLI command that takes a signing key
+/// (`build`, `sign`, `repo-index`); the unchecked `load_signing_seed`
+/// stays available for library/test use only.
 pub fn load_signing_seed_checked(path: &Path) -> Result<[u8; 32], String> {
     check_key_permissions(path)?;
     load_signing_seed(path)

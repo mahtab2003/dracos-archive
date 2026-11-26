@@ -189,6 +189,95 @@ EOF
   cp -a "$WORK/repo-v3" "$DST/opt/dracpkg-test-repo-v3"
   echo "test repos installed: /opt/dracpkg-test-repo-v2 (0.1.0+0.2.0+draclog), /opt/dracpkg-test-repo-v3 (+0.3.0, 4000 files), both with signed groups.toml (drac-tui)" | tee -a "$LOG"
 
+  # --- M7 adversarial staging (Phase 6 M7 gate) ---------------------------
+  # repo-v4: conflicting-dependency fixtures (libbar pins libfoo
+  # < 2.0.0, appconf needs libfoo >= 2.0.0, ghostdep needs a package
+  # that does not exist) + the unsigned package in its pool (it
+  # indexes fine — signatures are checked at install/download time,
+  # not at index time). /opt/dracpkg-bad holds the four crafted
+  # adversarial packages (corrupt / unsigned / traversal / setuid)
+  # for local-file install refusals. repo-v4-tampered is a copy of
+  # repo-v4 with one byte flipped in index.json (signature
+  # untouched) for the tampered-index refusal.
+  mkdir -p "$WORK/repo-v4/stable/x86_64/pool" "$WORK/bad"
+  mkpkg_dep() { # mkpkg_dep <name> <version> [depends...] -> repo-v4 pool
+    local name="$1" ver="$2"; shift 2
+    local dir="$WORK/src-$name-$ver"
+    rm -rf "$dir"; mkdir -p "$dir/usr/bin" "$dir/usr/share/doc/$name"
+    {
+      echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
+      echo "description = \"Phase 6 M7 QEMU fixture\""
+      echo "license = \"GPL-3.0-or-later\""
+      if [ "$#" -gt 0 ]; then
+        printf 'depends = ['
+        local first=1
+        for d in "$@"; do [ $first -eq 1 ] && first=0 || printf ', '; printf '"%s"' "$d"; done
+        printf ']\n'
+      fi
+    } > "$dir/manifest.toml"
+    printf '%s %s\n' "$name" "$ver" > "$dir/usr/bin/$name"
+    printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
+    $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
+      -o "$WORK/repo-v4/stable/x86_64/pool/${name}_${ver}_x86_64.drac" \
+      > "$WORK/build-$name-$ver.log" 2>&1 || { echo "dracpkg build failed for $name $ver:"; cat "$WORK/build-$name-$ver.log"; exit 1; }
+    rm -rf "$dir"
+  }
+  mkpkg_dep libfoo 1.0.0
+  mkpkg_dep libfoo 2.0.0
+  mkpkg_dep libbar 1.0.0 "libfoo (< 2.0.0)"
+  mkpkg_dep appconf 1.0.0 "libfoo (>= 2.0.0)"
+  mkpkg_dep ghostdep 1.0.0 "ghost (>= 1.0.0)"
+  python3 "$PWD/mk-bad-pkgs.py" --key "$KEY" --out "$WORK/bad" \
+    > "$WORK/mk-bad-pkgs.log" 2>&1 || { echo "mk-bad-pkgs.py failed:"; cat "$WORK/mk-bad-pkgs.log"; exit 1; }
+  cat "$WORK/mk-bad-pkgs.log" | tee -a "$LOG"
+  # hello-drac 0.4.0: 12,000 files — the M7 power-cut target. The
+  # 4,000-file 0.3.0 stages too fast to catch reliably; staging
+  # 12,000 files (write + digest read-back) keeps the driver poll
+  # inside the window. It lives in repo-v4 only, so the M6
+  # sysupgrade assertions (0.2.0 -> 0.3.0 in repo-v3) are unaffected.
+  BIG4_DIR="$WORK/src-hello-drac-0.4.0"
+  rm -rf "$BIG4_DIR"; mkdir -p "$BIG4_DIR/usr/bin" "$BIG4_DIR/usr/share/doc/hello-drac" "$BIG4_DIR/usr/share/hello-drac"
+  {
+    echo 'name = "hello-drac"'; echo 'version = "0.4.0"'; echo 'arch = "x86_64"'
+    echo 'description = "Phase 6 M7 QEMU fixture (12000 files, power-cut target)"'
+    echo 'license = "GPL-3.0-or-later"'
+  } > "$BIG4_DIR/manifest.toml"
+  printf 'hello-drac 0.4.0\n' > "$BIG4_DIR/usr/bin/hello-drac"
+  printf 'readme hello-drac 0.4.0\n' > "$BIG4_DIR/usr/share/doc/hello-drac/readme.txt"
+  python3 - "$BIG4_DIR/usr/share/hello-drac" <<'PYEOF'
+import os, sys
+d = sys.argv[1]
+os.makedirs(d, exist_ok=True)
+for i in range(1, 12001):
+    with open(os.path.join(d, "file-%05d" % i), "w") as f:
+        f.write(("hello-drac 0.4.0 data file %05d\n" % i) * 300)
+PYEOF
+  $DRACPKG_RUN build "$BIG4_DIR" --key "$KEY" --level 3 \
+    -o "$WORK/repo-v4/stable/x86_64/pool/hello-drac_0.4.0_x86_64.drac" \
+    > "$WORK/build-hello-drac-0.4.0.log" 2>&1 || { echo "dracpkg build failed for hello-drac 0.4.0:"; cat "$WORK/build-hello-drac-0.4.0.log"; exit 1; }
+  echo "built hello-drac 0.4.0: $(stat -c %s "$WORK/repo-v4/stable/x86_64/pool/hello-drac_0.4.0_x86_64.drac") bytes (12000 files)" | tee -a "$LOG"
+  rm -rf "$BIG4_DIR"
+  cp "$WORK/bad/bad-unsigned_1.0.0_x86_64.drac" "$WORK/repo-v4/stable/x86_64/pool/"
+  $DRACPKG_RUN repo-index "$WORK/repo-v4/stable/x86_64" --key "$KEY" \
+    --channel stable --generated 2026-11-26 \
+    > "$WORK/repo-index-v4.log" 2>&1 || { echo "repo-index failed for v4:"; cat "$WORK/repo-index-v4.log"; exit 1; }
+  $DRACPKG_RUN verify-index "$WORK/repo-v4/stable/x86_64/index.json" --pubkey "$PUB" \
+    > "$WORK/verify-index-v4.log" 2>&1 || { echo "verify-index failed for v4:"; cat "$WORK/verify-index-v4.log"; exit 1; }
+  echo "repo-v4 index signed + verified: $(python3 -c "import json;print(len(json.load(open('$WORK/repo-v4/stable/x86_64/index.json'))['packages']))") packages (libfoo 1.0.0/2.0.0, libbar, appconf, ghostdep, bad-unsigned, hello-drac 0.4.0)" | tee -a "$LOG"
+  cp -a "$WORK/repo-v4" "$WORK/repo-v4-tampered"
+  python3 - "$WORK/repo-v4-tampered/stable/x86_64/index.json" <<'PYEOF'
+import sys
+p = sys.argv[1]
+b = bytearray(open(p, "rb").read())
+b[100] ^= 0x01
+open(p, "wb").write(bytes(b))
+PYEOF
+  mkdir -p "$DST/opt/dracpkg-bad"
+  cp -a "$WORK/repo-v4" "$DST/opt/dracpkg-test-repo-v4"
+  cp -a "$WORK/repo-v4-tampered" "$DST/opt/dracpkg-test-repo-v4-tampered"
+  cp "$WORK/bad/"*.drac "$DST/opt/dracpkg-bad/"
+  echo "M7 adversarial staging: /opt/dracpkg-test-repo-v4 (conflicts + bad-unsigned), /opt/dracpkg-test-repo-v4-tampered (flipped index), /opt/dracpkg-bad (corrupt/unsigned/traversal/setuid)" | tee -a "$LOG"
+
   # Runtime libs: every NEEDED entry of every new binary must be
   # present in /lib64, copied from the sysroot — same fixed-point
   # loop as Phase 4 M6 / Phase 5 M6. libgcc_s is not part of the
@@ -314,7 +403,15 @@ EOF
       opt/dracpkg-test-repo-v2/stable/x86_64/pool/hello-drac_0.2.0_x86_64.drac \
       opt/dracpkg-test-repo-v2/stable/x86_64/pool/draclog_0.1.0_x86_64.drac \
       opt/dracpkg-test-repo-v3/stable/x86_64/pool/hello-drac_0.3.0_x86_64.drac \
-      opt/dracpkg-test-repo-v3/stable/x86_64/pool/draclog_0.1.0_x86_64.drac; do
+      opt/dracpkg-test-repo-v3/stable/x86_64/pool/draclog_0.1.0_x86_64.drac \
+      opt/dracpkg-test-repo-v4/stable/x86_64/index.json \
+      opt/dracpkg-test-repo-v4/stable/x86_64/pool/libfoo_2.0.0_x86_64.drac \
+      opt/dracpkg-test-repo-v4/stable/x86_64/pool/bad-unsigned_1.0.0_x86_64.drac \
+      opt/dracpkg-test-repo-v4/stable/x86_64/pool/hello-drac_0.4.0_x86_64.drac \
+      opt/dracpkg-test-repo-v4-tampered/stable/x86_64/index.json \
+      opt/dracpkg-bad/bad-corrupt_1.0.0_x86_64.drac \
+      opt/dracpkg-bad/bad-traversal_1.0.0_x86_64.drac \
+      opt/dracpkg-bad/bad-setuid_1.0.0_x86_64.drac; do
     n=$(zcat "$OUT/initramfs-p6m6-6.18.65-dracos.cpio.gz" | cpio -t 2>/dev/null | grep -F -x -c "$entry")
     [ "${n:-0}" -ge 1 ] \
       || { echo "FATAL: $entry missing from packed initramfs" | tee -a "$LOG"; exit 1; }

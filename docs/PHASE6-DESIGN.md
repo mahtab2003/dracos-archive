@@ -407,6 +407,41 @@ whose sha256/size does not match the index is never installed.
   security review → `docs/PHASE6-REPORT.md` → commit. Gate
   script `build/phase6/run-m7-gate.sh`, run in screen, one fix
   per run, re-run until EXIT=0.
+  **Gate infrastructure built 2026-11-26 (this run):**
+  `run-m7-gate.sh` (workspace → fmt → 4 dracpkg fuzz targets →
+  debug build → M4/M5/M6-group e2e regression → `m7-cli-e2e.sh`
+  → sysroot build+verify → rootfs repack → QEMU breakit →
+  QEMU powercut), `m7-cli-e2e.sh` (host break-it: the §M7 list
+  plus the two hardening fixes), `test-m7-boot.py` (guest
+  break-it + power-cut mid-`install`), `mk-bad-pkgs.py`
+  (crafts corrupt/unsigned/traversal/setuid `.drac` files with
+  correct payload digests; traversal/setuid are signed with the
+  repo key via `openssl pkeyutl -sign -rawin` so the refusal is
+  provably the tar rule, not the signature — `dracpkg sign`
+  re-reads the tar and would refuse them itself). Rootfs
+  staging extended (`build-rootfs-m6.sh` M7 section): repo-v4
+  (libfoo 1.0.0/2.0.0, libbar, appconf, ghostdep, bad-unsigned,
+  hello-drac 0.4.0 with 12,000 files — the power-cut target;
+  0.3.0 stages too fast to catch), repo-v4-tampered (one
+  flipped index byte), /opt/dracpkg-bad (the four crafted
+  packages). QEMU power cut targets the *staging* phase of
+  `install` (files are staged before any go live): the driver
+  polls the staging-dir file count with the live tree still
+  empty, and boot2 asserts the DB still records 0.1.0, the
+  live tree is untouched, no 0-byte .db records, and a re-run
+  completes cleanly.
+  **M7 hardening fixes landed this run:** (1) EPIPE — `dracpkg
+  info | head` no longer panics: `main` resets SIGPIPE to
+  SIG_DFL with a direct `signal(2)` FFI call (the workspace's
+  no-external-crates pattern from dracinit `sys.rs`), because
+  `#[unix_sigpipe]` is rejected by the toolchains here (rustc
+  1.99.1, stable + nightly both: "cannot find attribute
+  `unix_sigpipe`"). (2) `build --key` now uses
+  `load_signing_seed_checked` (600-or-stricter enforced, like
+  `sign` / `repo-index`); the stale "build keeps the unchecked
+  loader" comment is corrected. Local pre-sync check: fmt
+  clean, dracpkg lib 75/75. **Gate RUN 1 STARTED this run in
+  screen `dracos-p6m7-gate1` (log build/phase6/m7-gate1.log).**
 
 ## Attack surface (for the M7 security review)
 

@@ -25,7 +25,8 @@
 //!
 //! `build` reads `<src-dir>/manifest.toml` (without payload fields —
 //! they are computed) plus the payload tree, and writes a signed
-//! `.drac`. Without `--key` it signs with the throwaway test seed
+//! `.drac`. A `--key` file must be owner-private, mode 600 or
+//! stricter (same rule as `sign` / `repo-index`). Without `--key` it
 //! (all-zero except the last byte) and prints a warning — test
 //! packages only, never for the repo. `verify` checks framing, tar
 //! rules, manifest schema + filename, payload digest and the Ed25519
@@ -113,7 +114,32 @@ fn usage() -> ! {
     std::process::exit(2);
 }
 
+/// Reset SIGPIPE to its default disposition (Unix only). Rust
+/// ignores SIGPIPE by default, so `dracpkg info … | head -1`
+/// panics inside `println!` ("failed printing to stdout: Broken
+/// pipe") instead of dying on the signal like any Unix filter.
+/// This is the same `signal(2)` call the `#[unix_sigpipe]`
+/// attribute would emit — that attribute is not available on the
+/// toolchains here (rustc 1.99.1 rejects it) — so the workspace's
+/// own no-external-crates FFI pattern (dracinit `sys.rs`) is used.
+/// No-op on non-Unix targets.
+#[cfg(unix)]
+fn reset_sigpipe() {
+    extern "C" {
+        fn signal(signum: i32, handler: usize) -> usize;
+    }
+    const SIGPIPE: i32 = 13;
+    const SIG_DFL: usize = 0;
+    unsafe {
+        signal(SIGPIPE, SIG_DFL);
+    }
+}
+
+#[cfg(not(unix))]
+fn reset_sigpipe() {}
+
 fn main() -> ExitCode {
+    reset_sigpipe();
     let argv: Vec<String> = std::env::args().collect();
     if argv.len() < 2 {
         usage();
@@ -207,8 +233,12 @@ fn cmd_build(args: &[String]) -> ExitCode {
         i += 1;
     }
     let src = src.unwrap_or_else(|| usage());
+    // The key file must be owner-private (600 or stricter), like
+    // `sign` / `repo-index` — a signing key readable by other users
+    // on the build host is a compromised key (M7 hardening: `build
+    // --key` used the unchecked loader until M7).
     let seed = match &key {
-        Some(k) => match package::load_signing_seed(k) {
+        Some(k) => match package::load_signing_seed_checked(k) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("dracpkg build: {e}");
