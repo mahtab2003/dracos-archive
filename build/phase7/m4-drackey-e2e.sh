@@ -21,7 +21,8 @@ check() { # check <desc> <cmd...>
     if "$@" >/tmp/m4-e2e.out 2>/tmp/m4-e2e.err; then
         PASS=$((PASS+1)); log "PASS: $desc"
     else
-        FAIL=$((FAIL+1)); log "FAIL: $desc (rc=$?, see /tmp/m4-e2e.out /tmp/m4-e2e.err)"
+        local rc=$?
+        FAIL=$((FAIL+1)); log "FAIL: $desc (rc=$rc, see /tmp/m4-e2e.out /tmp/m4-e2e.err)"
         cat /tmp/m4-e2e.out /tmp/m4-e2e.err | sed 's/^/    /'
     fi
 }
@@ -55,6 +56,21 @@ check_rc() {
         cat /tmp/m4-e2e.out /tmp/m4-e2e.err | sed 's/^/    /'
     fi
 }
+# check_file_sudo <desc> <path> <mode-octal> <uid-or-empty> — like
+# check_file but stats as root: the session-key dir is 0700 owned by
+# the fixture user, so the invoking user cannot stat through it (an
+# unprivileged stat fails even when the file is exactly right).
+check_file_sudo() {
+    local desc="$1" path="$2" mode="$3" uid="$4"
+    local got_mode got_uid
+    got_mode="$(sudo -n stat -c %a "$path" 2>/dev/null)"
+    got_uid="$(sudo -n stat -c %u "$path" 2>/dev/null)"
+    if [ "$got_mode" = "$mode" ] && { [ -z "$uid" ] || [ "$got_uid" = "$uid" ]; }; then
+        PASS=$((PASS+1)); log "PASS: $desc (mode=$got_mode uid=$got_uid)"
+    else
+        FAIL=$((FAIL+1)); log "FAIL: $desc (mode=$got_mode want $mode, uid=$got_uid want ${uid:-any})"
+    fi
+}
 # check_file <desc> <path> <mode-octal> <uid-or-empty>
 check_file() {
     local desc="$1" path="$2" mode="$3" uid="$4"
@@ -85,16 +101,23 @@ root:x:0:
 drac:x:60001:
 EOF
 
-# The CLI under setsid: no controlling terminal, so /dev/tty is
-# unavailable and passwords come from stdin (one line per prompt).
+# The CLI under setsid --wait: no controlling terminal, so /dev/tty
+# is unavailable and passwords come from stdin (one line per prompt).
+# --wait is REQUIRED, not cosmetic: under sudo (which puts the child
+# in its own process group) a bare setsid forks when it is a group
+# leader and the parent exits 0 at once — the shell then measures a
+# phantom rc=0 and races the real process, which is still deriving
+# the key. Verified on the VPS: `sudo setsid sleep 5` under screen
+# returned in 19 ms with rc=0, while `setsid --wait` took the full
+# 5 s. (M3/M2 never hit this: they never combine sudo + setsid.)
 # run_key feeds stdin from the given file (or /dev/null).
 run_key() { # run_key <stdin-file> <args...>
     local in="$1"; shift
-    setsid "$KEY" "$@" < "$in"
+    setsid --wait "$KEY" "$@" < "$in"
 }
 run_key_sudo() { # run_key_sudo <stdin-file> <args...>
     local in="$1"; shift
-    sudo -n env DRACKEY_ROOT="$ROOT" DRACKEY_UID=60001 setsid "$KEY" "$@" < "$in"
+    sudo -n env DRACKEY_ROOT="$ROOT" DRACKEY_UID=60001 setsid --wait "$KEY" "$@" < "$in"
 }
 feed() { # feed <file> <lines...>: write lines to a temp stdin file
     local f="$1"; shift
@@ -197,9 +220,9 @@ check_rc "vault restored after tamper checks" 0 run_key "$IN" get wifi-home
 # --- login flow: --login writes the session key ---------------------------
 feed "$IN" "$PW"
 check_rc "unlock --login succeeds" 0 run_key_sudo "$IN" unlock --login drac
-check_file "session key file mode 0600 owner 60001" "$KEYFILE" 600 60001
-check_file "session key dir mode 0700 owner 60001" "$ROOT/run/user/60001" 700 60001
-check "session key is 32 bytes" test "$(stat -c %s "$KEYFILE")" = "32"
+check_file_sudo "session key file mode 0600 owner 60001" "$KEYFILE" 600 60001
+check_file_sudo "session key dir mode 0700 owner 60001" "$ROOT/run/user/60001" 700 60001
+check "session key is 32 bytes" test "$(sudo -n stat -c %s "$KEYFILE" 2>/dev/null)" = "32"
 # With a valid session key, commands must NOT prompt: stdin is
 # /dev/null, so any password prompt would read EOF and fail.
 run_key_sudo /dev/null get wifi-home > /tmp/m4-e2e.out 2>/tmp/m4-e2e.err

@@ -703,40 +703,43 @@ mod tests {
         // Exercise write/read/remove with a fake root. When the test
         // process runs as root the chown paths run too and the file
         // is owned by the fixture uid; as a non-root user (the VPS
-        // runs tests as uid 1001) the chown is skipped and the file
-        // stays owned by the test process.
+        // runs tests as uid 1001) the chown is skipped, so the
+        // fixture user must be the caller itself — a key file for
+        // another uid could never be read back (read_key_file
+        // requires the file to be owned by its uid), exactly as in
+        // production, where the login-time writer runs as root.
+        let uid = if asys::euid() == 0 {
+            60001
+        } else {
+            asys::ruid()
+        };
         let root = std::env::temp_dir().join(format!("drackey-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let user = User {
             name: "drac".to_string(),
-            uid: 60001,
-            gid: 60001,
+            uid,
+            gid: uid,
             home: root.join("home/drac"),
         };
         let mut key = [0x77u8; 32];
         write_key_file(&root, &user, &key).unwrap();
-        let path = key_path(&root, 60001);
+        let path = key_path(&root, uid);
         let md = fs::metadata(&path).unwrap();
         assert_eq!(md.permissions().mode() & 0o777, 0o600);
-        let expect_uid = if asys::euid() == 0 {
-            60001
-        } else {
-            asys::ruid()
-        };
-        assert_eq!(md.uid(), expect_uid);
-        assert_eq!(read_key_file(&root, 60001).unwrap(), key);
+        assert_eq!(md.uid(), uid);
+        assert_eq!(read_key_file(&root, uid).unwrap(), key);
         // Wrong mode -> refused.
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(read_key_file(&root, 60001).is_none());
+        assert!(read_key_file(&root, uid).is_none());
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         // Wrong length -> refused.
         fs::write(&path, [0u8; 16]).unwrap();
-        assert!(read_key_file(&root, 60001).is_none());
+        assert!(read_key_file(&root, uid).is_none());
         crypto::zeroize(&mut key);
-        remove_key_file(&root, 60001);
+        remove_key_file(&root, uid);
         assert!(!path.exists());
-        remove_key_file(&root, 60001); // missing file is fine
+        remove_key_file(&root, uid); // missing file is fine
         let _ = fs::remove_dir_all(&root);
     }
 }

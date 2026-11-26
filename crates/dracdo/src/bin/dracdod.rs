@@ -599,9 +599,32 @@ fn handle_connection(conn: i32, paths: &DaemonPaths, policy: &Policy, log: &Logg
                         if timeout > 0 && start.elapsed().as_secs() >= timeout as u64 && !killed {
                             let _ = isys::do_kill(pid, isys::SIGTERM);
                             killed = true;
-                            // Give it 5 s to die gracefully, then
-                            // SIGKILL (checked by the same loop).
-                            std::thread::sleep(std::time::Duration::from_secs(5));
+                            // Grace period: poll so a child that dies
+                            // on SIGTERM is reaped immediately instead
+                            // of burning the whole 5 s (the old code
+                            // slept 5 s unconditionally, so every
+                            // timed-out command took timeout + 5 s);
+                            // SIGKILL only if it is still alive when
+                            // the grace expires.
+                            let grace_start = std::time::Instant::now();
+                            while grace_start.elapsed().as_secs() < 5 {
+                                match waitpid_nonblock(pid) {
+                                    Ok(Some(s)) => {
+                                        status = Some(s);
+                                        break;
+                                    }
+                                    Ok(None) => {
+                                        std::thread::sleep(std::time::Duration::from_millis(100))
+                                    }
+                                    Err(e) => {
+                                        log.error("dracdod", &format!("waitpid failed: {e}"));
+                                        break;
+                                    }
+                                }
+                            }
+                            if status.is_some() {
+                                break;
+                            }
                             let _ = isys::do_kill(pid, isys::SIGKILL);
                         }
                         std::thread::sleep(std::time::Duration::from_millis(100));
