@@ -62,15 +62,27 @@
 //!
 //! ```text
 //! <name>.db          the old DB record (upgrades only)
-//! <name>.newfiles    owned paths of the NEW version, one per line
+//! <name>.newdb       the NEW version's DB record (upgrades and new
+//!                    installs alike) — its per-file sha256 /
+//!                    symlink targets prove which files the upgrade
+//!                    actually placed, so the restore deletes only
+//!                    those (see `restore_backup`)
 //! files/<name>/<rel> copies of the old version's regular files
 //! ```
 //!
-//! `newfiles` is what makes a mid-apply power cut restorable: the
+//! `newdb` is what makes a mid-apply power cut restorable: the
 //! old DB record does not list files the new version added, so the
 //! restore deletes the union of the current record's files and the
-//! new version's file list before putting the old files back.
+//! new version's file list before putting the old files back. A
+//! new-version file is deleted only when the bytes on disk match
+//! the new record (hash for files, target for symlinks): a file
+//! the new package merely *claims* — because preflight refused
+//! to place it over a file another package or the user owns —
+//! must never be deleted by the rollback. Deleting it would
+//! destroy data the upgrade never touched (found by the VPS
+//! run of `sysupgrade_failed_new_dep_rolls_back`, 2026-11-26).
 
+use crate::crypto::{sha256, to_hex};
 use crate::install::{
     apply_plan, drop_installed, escape_field, installed_from_verified, list_installed,
     load_installed, parse_db, render_db, save_installed, solve, InstallRoot, InstalledPackage,
@@ -663,17 +675,15 @@ fn create_backup(
     for item in &plan.items {
         let name = &item.package.manifest.name;
         let new_record = installed_from_verified(&item.package);
-        // The new version's owned paths (for the restore's delete
-        // set — the old record cannot list files the new version
-        // added, and a power cut mid-apply can leave them placed
-        // with the old DB still in place).
-        let mut newfiles = String::new();
-        for f in &new_record.files {
-            newfiles.push_str(&f.path);
-            newfiles.push('\n');
-        }
-        fs::write(backup.join(format!("{name}.newfiles")), newfiles)
-            .map_err(|e| format!("cannot write backup file list for {name}: {e}"))?;
+        // The new version's record (for the restore's delete set —
+        // the old record cannot list files the new version added,
+        // and a power cut mid-apply can leave them placed with the
+        // old DB still in place). The record carries the per-file
+        // sha256 / symlink targets, which is how the restore
+        // proves a file was placed by this upgrade before deleting
+        // it.
+        fs::write(backup.join(format!("{name}.newdb")), render_db(&new_record))
+            .map_err(|e| format!("cannot write backup new-record for {name}: {e}"))?;
         if let Some(old) = installed_before.iter().find(|p| &p.name == name) {
             fs::write(backup.join(format!("{name}.db")), render_db(old))
                 .map_err(|e| format!("cannot write backup DB record for {name}: {e}"))?;
@@ -739,9 +749,33 @@ fn prune_empty_parents(root: &InstallRoot, pkg: &InstalledPackage) {
     }
 }
 
+/// Did this upgrade place the file on disk? A new-version file
+/// is deleted on rollback only when the bytes on disk match the
+/// new record — the file's sha256, or the symlink's target. A
+/// file the new package merely claims (preflight refused to place
+/// it over a file another package or the user owns, or it was
+/// never reached before a power cut) has different bytes, or is
+/// missing, and is left alone. Fail safe: when in doubt, keep the
+/// file — the old version's restore overwrites its own paths
+/// anyway, and `verify-installed` flags anything left over.
+fn placed_by_upgrade(root: &InstallRoot, f: &OwnedFile) -> bool {
+    let dest = root.dest(&f.path);
+    match f.kind {
+        OwnedKind::File => match fs::read(&dest) {
+            Ok(bytes) => to_hex(&sha256(&bytes)) == f.sha256,
+            Err(_) => false,
+        },
+        OwnedKind::Symlink => match fs::read_link(&dest) {
+            Ok(target) => target == Path::new(&f.target),
+            Err(_) => false,
+        },
+    }
+}
+
 /// Restore the pre-upgrade state from the transaction backup.
 /// Deletes the union of the current record's files and the new
-/// version's file list, then puts the old files back and rewrites
+/// version's files *that the upgrade provably placed* (see
+/// `placed_by_upgrade`), then puts the old files back and rewrites
 /// the old DB records. The marker and backup are left in place on
 /// failure so the operator can retry.
 fn restore_backup(root: &InstallRoot, marker: &Marker) -> Result<RestoreReport, String> {
@@ -751,6 +785,21 @@ fn restore_backup(root: &InstallRoot, marker: &Marker) -> Result<RestoreReport, 
             "cannot roll back: transaction backup {backup:?} is missing (snapshot {:?} remains for manual recovery with `dracdisk snapshot rollback`)",
             marker.snapshot.as_deref().unwrap_or("none")
         ));
+    }
+    // Paths owned by packages OUTSIDE this transaction: the
+    // restore must never delete those, even if the new version's
+    // record claims the same path (a failed preflight leaves the
+    // other package's file in place).
+    let in_transaction: std::collections::HashSet<&str> =
+        marker.packages.iter().map(|p| p.name.as_str()).collect();
+    let mut outsider_owned: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for other in list_installed(root)? {
+        if in_transaction.contains(other.name.as_str()) {
+            continue;
+        }
+        for f in &other.files {
+            outsider_owned.insert(f.path.clone());
+        }
     }
     let mut report = RestoreReport::default();
     let mut failures: Vec<String> = Vec::new();
@@ -763,8 +812,8 @@ fn restore_backup(root: &InstallRoot, marker: &Marker) -> Result<RestoreReport, 
         let mut to_delete: Vec<String> = Vec::new();
         // The record currently on disk (if any): a power cut
         // between placement and the DB write leaves the old record
-        // in place, so this may be the OLD version — the newfiles
-        // list below covers what the new version added.
+        // in place, so this may be the OLD version — the newdb
+        // check below covers what the new version added.
         let current = load_installed(root, name)?;
         if let Some(current) = &current {
             for f in &current.files {
@@ -773,11 +822,26 @@ fn restore_backup(root: &InstallRoot, marker: &Marker) -> Result<RestoreReport, 
                 }
             }
         }
-        if let Ok(list) = fs::read_to_string(backup.join(format!("{name}.newfiles"))) {
-            for line in list.lines() {
-                if !line.is_empty() && !to_delete.contains(&line.to_string()) {
-                    to_delete.push(line.to_string());
-                }
+        let newdb_text = match fs::read_to_string(backup.join(format!("{name}.newdb"))) {
+            Ok(t) => t,
+            Err(e) => {
+                failures.push(format!("{name}: cannot read backup new-record: {e}"));
+                continue;
+            }
+        };
+        let new_record = match parse_db(&newdb_text) {
+            Ok(r) => r,
+            Err(e) => {
+                failures.push(format!("{name}: backup new-record is corrupt: {e}"));
+                continue;
+            }
+        };
+        for f in &new_record.files {
+            if to_delete.contains(&f.path) || outsider_owned.contains(&f.path) {
+                continue;
+            }
+            if placed_by_upgrade(root, f) {
+                to_delete.push(f.path.clone());
             }
         }
         let phantom = InstalledPackage {
@@ -1565,17 +1629,27 @@ mod tests {
         let bad_v1 = build_fixture("failnewdep", "badpkg", "1.0.0", &[], &[]);
         let other = build_fixture("failnewdep", "other", "1.0.0", &[], &[]);
         install_all(&root, vec![bad_v1, other]);
+        // An unowned user file that the new package also claims:
+        // the rollback must leave it alone, not delete it as a
+        // "new file".
+        fs::create_dir_all(root.dest("usr/bin")).unwrap();
+        fs::write(root.dest("usr/bin/userfile"), "user data\n").unwrap();
         // badpkg 2.0.0 pulls in newdep 1.0.0 — but newdep ships
-        // usr/bin/other, which `other` already owns, so the new
-        // install fails preflight BEFORE its DB record is written.
-        // The rollback must not trip on the missing record.
+        // usr/bin/other, which `other` already owns, and
+        // usr/bin/userfile, which nobody owns, so the new install
+        // fails preflight BEFORE its DB record is written. The
+        // rollback must not trip on the missing record, and must
+        // not delete either file it never placed.
         let bad_v2 = build_fixture("failnewdep", "badpkg", "2.0.0", &["newdep (>= 1.0.0)"], &[]);
         let newdep = build_fixture(
             "failnewdep",
             "newdep",
             "1.0.0",
             &[],
-            &[("usr/bin/other", "newdep 1.0.0 squats here")],
+            &[
+                ("usr/bin/other", "newdep 1.0.0 squats here"),
+                ("usr/bin/userfile", "newdep 1.0.0 squats here too"),
+            ],
         );
         let source = MemSource::new(vec![bad_v2, newdep]);
         let installed = list_installed(&root).unwrap();
@@ -1591,6 +1665,7 @@ mod tests {
         assert!(!root.dest("usr/bin/newdep").exists());
         assert_eq!(content(&root, "usr/bin/badpkg"), "badpkg 1.0.0\n");
         assert_eq!(content(&root, "usr/bin/other"), "other 1.0.0\n");
+        assert_eq!(content(&root, "usr/bin/userfile"), "user data\n");
         assert_eq!(installed_version(&root, "badpkg"), "1.0.0");
         assert!(load_marker(&root).unwrap().is_none());
         assert!(!backup_path(&root).exists());
