@@ -1,0 +1,436 @@
+#!/bin/bash
+# dracOS Phase 5 M3b — networking tools built from source (pinned).
+#
+# Pins (verified in M3a, 2026-11-26 00:10 UTC — fetch-network-tools.sh;
+# the same SHA256 pins are re-verified here before any build):
+#   iproute2        6.18.0     (kernel.org; matches kernel 6.18.65)
+#   libmnl          1.0.5      (netfilter.org + Debian orig)
+#   libnftnl        1.3.2      (netfilter.org + Debian orig)
+#   nftables        1.1.7      (netfilter.org + Ubuntu orig)
+#   libnl           3.12.0     (GitHub thom311/libnl, tag libnl3_12_0)
+#   wpa_supplicant  2.12       (w1.fi + tag hostap_2_12)
+#   wireguard-tools 1.0.20260223 (zx2c4 + FreeBSD distinfo pin)
+#   dropbear        2026.94    (matt.ucc.asn.au + SHA256SUM.asc)
+#   mbedtls         3.6.8      (GitHub Mbed-TLS/mbedtls, tag mbedtls-3.6.8)
+#   openvpn         2.7.8      (swupdate.openvpn.org + Debian orig)
+#
+# Decisions (design doc M3): SSH = dropbear (no OpenSSL build — disk);
+# OpenVPN = 2.7.8 + mbedTLS 3.6.8; wpa_supplicant = internal TLS
+# (CONFIG_TLS=internal, CONFIG_CRYPTO=internal, bundled libtommath);
+# NO OpenSSL anywhere in M3.
+#
+# Build model follows Phase 4 M3 (build-storage-tools.sh): cross-configure
+# (--host != --build) so configure never tries to RUN a sysroot-linked
+# test program (host loader 2.35 cannot load glibc 2.44 binaries), CC is
+# the sysroot wrapper (gcc-12 --sysroot + -L flags — load-bearing, see
+# build/phase3/x86_64-dracos-gcc), CC_FOR_BUILD is the plain host gcc.
+#
+# Install model: libraries go into the sysroot (build inputs for later
+# packages — libmnl for libnftnl/nftables/iproute2, libnl for
+# wpa_supplicant, mbedtls for openvpn); tools go into one shared staging
+# dir build/phase5/staging/network/ (DESTDIR, --prefix=/usr), which a
+# later rootfs script copies into the QEMU test image. Build
+# intermediates are removed after each package installs (disk is the
+# binding constraint: ~3.5 GB free at M3b start).
+#
+# Order is load-bearing: libmnl first (libnftnl + nftables + iproute2
+# need it), then libnftnl, nftables, libnl, iproute2, wireguard-tools
+# (vendored mini-libmnl — no external dep, but built after libmnl
+# anyway), mbedtls, openvpn, dropbear, wpa_supplicant.
+#
+# Known configure facts (verified against the extracted tarballs on the
+# VPS 2026-11-26 before writing this script):
+# - nftables: --with-mini-gmp (builtin mini-gmp, no external gmp needed),
+#   --without-xtables, --without-json (no libxtables/jansson in sysroot),
+#   --disable-man-doc (no asciidoc). readline is auto-detected and absent
+#   in the sysroot, so the interactive CLI is not built (nft -f/-c work).
+# - openvpn: --with-crypto-library=mbedtls, --disable-lzo --disable-lz4
+#   (neither in the sysroot), --enable-iproute2 (uses `ip`, disables DCO
+#   — no ovpn-dco module in the kernel). MBEDTLS_CFLAGS/MBEDTLS_LIBS are
+#   passed explicitly (mbedtls ships no .pc file from its Makefile).
+# - dropbear: --enable-bundled-libtom (bundled libtomcrypt/libtommath),
+#   zlib found in the sysroot (Phase 4 zlib 1.4, /usr/lib64 + headers).
+#   --disable-utmp/--disable-wtmp/--disable-lastlog/--disable-loginfunc:
+#   the guest has no utmp daemon; dracinit does not maintain utmp.
+# - wpa_supplicant: .config starts from defconfig; the two dbus lines are
+#   DELETED (no dbus in the sysroot) and CONFIG_TLS=internal +
+#   CONFIG_CRYPTO=internal + CONFIG_INTERNAL_LIBTOMMATH=y are appended
+#   (internal TLS bundles libtommath.c; -ltomcrypt/-ltfm belong to the
+#   CONFIG_CRYPTO=libtomcrypt branch, not ours). driver_nl80211 links
+#   -lnl-3 -lnl-genl-3 and uses the hardcoded -I/usr/include/libnl3,
+#   which the --sysroot wrapper remaps into the sysroot.
+# - mbedtls: the top-level Makefile has no .pc install and `make install`
+#   would also copy demo programs into the sysroot; the libraries are
+#   installed MANUALLY here (libs to /usr/lib64, headers to
+#   /usr/include, plus a hand-written mbedtls.pc). `make lib` builds the
+#   libraries only.
+# - wireguard-tools vendors a minimal libmnl in src/netlink.h — no
+#   external libmnl link.
+# - iproute2: ./configure detects libmnl via pkg-config (HAVE_MNL=y);
+#   SBINDIR is absolute /sbin, so DESTDIR staging lands in
+#   staging/network/sbin/ip. libcap/libelf/libdb are absent from the
+#   sysroot and are auto-disabled (no host linkage: PKG_CONFIG_SYSROOT_DIR
+#   hides host .pc files).
+#
+# Usage (runs on the VPS in ~/dracos/build/phase5):
+#   build-network-tools.sh fetch|libmnl|libnftnl|nftables|libnl|iproute2|wgtools|mbedtls|openvpn|dropbear|wpa|verify
+#   build-network-tools.sh all        fetch + all builds + verify
+set -uo pipefail
+cd ~/dracos/build/phase5
+SYSROOT=${DRACOS_SYSROOT:-$HOME/dracos/sysroot/x86_64}
+LOADER=$SYSROOT/lib64/ld-linux-x86-64.so.2
+LIBPATH=$SYSROOT/lib64:$SYSROOT/usr/lib64:$SYSROOT/usr/lib
+STAGING=$PWD/staging/network
+WRAP="$HOME/dracos/build/phase3/x86_64-dracos-gcc"
+WRAPXX="$HOME/dracos/build/phase3/x86_64-dracos-g++"
+LOG=$PWD/m3b-$1.log
+IPROUTE2_VER=6.18.0
+LIBMNL_VER=1.0.5
+LIBNFTNL_VER=1.3.2
+NFTABLES_VER=1.1.7
+LIBNL_VER=3.12.0
+WPA_VER=2.12
+WGTOOLS_VER=1.0.20260223
+DROPBEAR_VER=2026.94
+MBEDTLS_VER=3.6.8
+OPENVPN_VER=2.7.8
+PIN_IPROUTE2=6ba520e1975e4c50dc931eeae91ea37c198b8a173744885f8895b84325f9d456
+PIN_LIBMNL=274b9b919ef3152bfb3da3a13c950dd60d6e2bcd54230ffeca298d03b40d0525
+PIN_LIBNFTNL=c97abc3409f8fa396b4462b2bb7f147a3a47a4ddc97cfa0b2f18890c9cfde8b0
+PIN_NFTABLES=a6fbf060d8d4fff001517a2b94f356bb4366bfbf0ba366366f9d27cc38caa58f
+PIN_LIBNL=fc51ca7196f1a3f5fdf6ffd3864b50f4f9c02333be28be4eeca057e103c0dd18
+PIN_WPA=08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6
+PIN_WGTOOLS=af459827b80bfd31b83b08077f4b5843acb7d18ad9a33a2ef532d3090f291fbf
+PIN_DROPBEAR=e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81
+PIN_MBEDTLS=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
+PIN_OPENVPN=c070d1d2440b5a6fca6c2c68645c98cd492116ac36ef4f0946177115532c8e36
+export PATH="$HOME/.cargo/bin:$PATH"
+export PKG_CONFIG_PATH="$SYSROOT/usr/lib64/pkgconfig:$SYSROOT/usr/lib/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+export PKG_CONFIG=pkg-config
+
+need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1"; exit 1; }; }
+
+# assert_sysroot_only $binary — every NEEDED lib must resolve under
+# the sysroot (the Phase 3 M4c guard against silent host linkage).
+assert_sysroot_only() {
+  local bin="$1"
+  [ -x "$bin" ] || { echo "missing binary: $bin"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" --list "$bin" > /tmp/m3b-ldd.out 2>&1 \
+    || { echo "sysroot-only ldd FAILED for $bin"; cat /tmp/m3b-ldd.out; exit 1; }
+  awk -v sysroot="$SYSROOT" '
+    /=>/ { p=$3; if (index(p, sysroot) != 1) { print "  HOST-RESOLVED: " $0; bad=1 } }
+    END { if (bad) exit 1 }
+  ' /tmp/m3b-ldd.out || { echo "FAIL: $bin resolves a library outside the sysroot"; exit 1; }
+  echo "  sysroot-only: $bin"
+}
+
+# check_pin $file $pin — tarball already fetched in M3a; re-verify.
+check_pin() {
+  local file="$1" pin="$2"
+  [ -f "sources/$file" ] || { echo "MISSING tarball: sources/$file (M3a fetch?)"; exit 1; }
+  local h; h=$(sha256sum "sources/$file" | awk '{print $1}')
+  [ "$h" = "$pin" ] || { echo "SHA256 MISMATCH for $file: $h != $pin"; exit 1; }
+  echo "  SHA256 OK: $file"
+}
+
+# unpack $file $dir — extract into src/, fresh each time.
+unpack() {
+  local file="$1" dir="$2"
+  mkdir -p src
+  rm -rf "src/$dir"
+  tar xf "sources/$file" -C src || { echo "extract failed: $file"; exit 1; }
+  [ -d "src/$dir" ] || { echo "extract produced no src/$dir"; exit 1; }
+}
+
+# clean_src $dir — remove the extracted tree after a successful install.
+clean_src() { rm -rf "src/$1"; echo "  cleaned src/$1"; }
+
+# autotools cross-configure helper: $1=srcdir $2=extra configure args...
+# Runs ./configure --host/--build/--prefix/--libdir/--sysconfdir with CC.
+cross_configure() {
+  local dir="$1"; shift
+  ( cd "src/$dir" && ./configure \
+      --host=x86_64-dracos-linux-gnu --build=x86_64-linux-gnu \
+      --prefix=/usr --libdir=/usr/lib64 --sysconfdir=/etc \
+      CC="$WRAP" "$@" ) || { echo "configure FAILED in src/$dir"; exit 1; }
+}
+
+step_fetch() {
+  need curl; need sha256sum; need make; need gcc-12; need tar
+  [ -d "$SYSROOT/lib64" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  [ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+  check_pin "libmnl-${LIBMNL_VER}.tar.bz2" "$PIN_LIBMNL"
+  check_pin "libnftnl-${LIBNFTNL_VER}.tar.xz" "$PIN_LIBNFTNL"
+  check_pin "nftables-${NFTABLES_VER}.tar.xz" "$PIN_NFTABLES"
+  check_pin "libnl-${LIBNL_VER}.tar.gz" "$PIN_LIBNL"
+  check_pin "iproute2-${IPROUTE2_VER}.tar.xz" "$PIN_IPROUTE2"
+  check_pin "wireguard-tools-${WGTOOLS_VER}.tar.xz" "$PIN_WGTOOLS"
+  check_pin "mbedtls-${MBEDTLS_VER}.tar.bz2" "$PIN_MBEDTLS"
+  check_pin "openvpn-${OPENVPN_VER}.tar.gz" "$PIN_OPENVPN"
+  check_pin "dropbear-${DROPBEAR_VER}.tar.bz2" "$PIN_DROPBEAR"
+  check_pin "wpa_supplicant-${WPA_VER}.tar.gz" "$PIN_WPA"
+  echo "FETCH DONE: all 10 tarballs re-verified against M3a pins"
+}
+
+step_libmnl() {
+  unpack "libmnl-${LIBMNL_VER}.tar.bz2" "libmnl-${LIBMNL_VER}"
+  cross_configure "libmnl-${LIBMNL_VER}" --disable-static
+  ( cd "src/libmnl-${LIBMNL_VER}" && make -j2 ) || { echo "libmnl make FAILED"; exit 1; }
+  ( cd "src/libmnl-${LIBMNL_VER}" && make DESTDIR="$SYSROOT" install ) || { echo "libmnl install FAILED"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libmnl.so.0" ] || { echo "libmnl.so.0 not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/libmnl.pc" ] || { echo "libmnl.pc not installed"; exit 1; }
+  echo "LIBMNL DONE"
+  clean_src "libmnl-${LIBMNL_VER}"
+}
+
+step_libnftnl() {
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/libmnl.pc" ] || { echo "libmnl.pc missing — run libmnl first"; exit 1; }
+  unpack "libnftnl-${LIBNFTNL_VER}.tar.xz" "libnftnl-${LIBNFTNL_VER}"
+  cross_configure "libnftnl-${LIBNFTNL_VER}" --disable-static
+  ( cd "src/libnftnl-${LIBNFTNL_VER}" && make -j2 ) || { echo "libnftnl make FAILED"; exit 1; }
+  ( cd "src/libnftnl-${LIBNFTNL_VER}" && make DESTDIR="$SYSROOT" install ) || { echo "libnftnl install FAILED"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libnftnl.so.11" ] || { echo "libnftnl.so.11 not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/libnftnl.pc" ] || { echo "libnftnl.pc not installed"; exit 1; }
+  echo "LIBNFTNL DONE"
+  clean_src "libnftnl-${LIBNFTNL_VER}"
+}
+
+step_nftables() {
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/libnftnl.pc" ] || { echo "libnftnl.pc missing — run libnftnl first"; exit 1; }
+  unpack "nftables-${NFTABLES_VER}.tar.xz" "nftables-${NFTABLES_VER}"
+  cross_configure "nftables-${NFTABLES_VER}" --disable-static --disable-man-doc \
+    --without-xtables --without-json --with-mini-gmp
+  ( cd "src/nftables-${NFTABLES_VER}" && make -j2 ) || { echo "nftables make FAILED"; exit 1; }
+  mkdir -p "$STAGING"
+  ( cd "src/nftables-${NFTABLES_VER}" && make DESTDIR="$STAGING" install ) || { echo "nftables install FAILED"; exit 1; }
+  [ -x "$STAGING/usr/sbin/nft" ] || { echo "nft not staged"; exit 1; }
+  assert_sysroot_only "$STAGING/usr/sbin/nft"
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/nft" --version || { echo "nft --version FAILED under sysroot loader"; exit 1; }
+  echo "NFTABLES DONE"
+  clean_src "nftables-${NFTABLES_VER}"
+}
+
+step_libnl() {
+  unpack "libnl-${LIBNL_VER}.tar.gz" "libnl-${LIBNL_VER}"
+  cross_configure "libnl-${LIBNL_VER}" --disable-static
+  ( cd "src/libnl-${LIBNL_VER}" && make -j2 ) || { echo "libnl make FAILED"; exit 1; }
+  ( cd "src/libnl-${LIBNL_VER}" && make DESTDIR="$SYSROOT" install ) || { echo "libnl install FAILED"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libnl-3.so.200" ] || { echo "libnl-3.so.200 not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/libnl-genl-3.so.200" ] || { echo "libnl-genl-3.so.200 not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/include/libnl3/netlink/netlink.h" ] || { echo "libnl3 headers not installed"; exit 1; }
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/libnl-3.0.pc" ] || { echo "libnl-3.0.pc not installed"; exit 1; }
+  echo "LIBNL DONE"
+  clean_src "libnl-${LIBNL_VER}"
+}
+
+step_iproute2() {
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/libmnl.pc" ] || { echo "libmnl.pc missing — run libmnl first"; exit 1; }
+  need flex; need bison
+  unpack "iproute2-${IPROUTE2_VER}.tar.xz" "iproute2-${IPROUTE2_VER}"
+  ( cd "src/iproute2-${IPROUTE2_VER}" && ./configure CC="$WRAP" ) || { echo "iproute2 configure FAILED"; exit 1; }
+  grep -q "HAVE_MNL.*y" "src/iproute2-${IPROUTE2_VER}/config.mk" 2>/dev/null \
+    || grep -q "HAVE_LIBMNL" "src/iproute2-${IPROUTE2_VER}/Config" 2>/dev/null \
+    || { echo "NOTE: libmnl not detected by iproute2 configure (check Config)"; grep -i mnl "src/iproute2-${IPROUTE2_VER}/Config" || true; }
+  ( cd "src/iproute2-${IPROUTE2_VER}" && make -j2 ) || { echo "iproute2 make FAILED"; exit 1; }
+  mkdir -p "$STAGING"
+  ( cd "src/iproute2-${IPROUTE2_VER}" && make DESTDIR="$STAGING" install ) || { echo "iproute2 install FAILED"; exit 1; }
+  [ -x "$STAGING/sbin/ip" ] || { echo "ip not staged"; exit 1; }
+  assert_sysroot_only "$STAGING/sbin/ip"
+  [ -x "$STAGING/sbin/tc" ] && assert_sysroot_only "$STAGING/sbin/tc"
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/ip" -V || { echo "ip -V FAILED under sysroot loader"; exit 1; }
+  echo "IPROUTE2 DONE"
+  clean_src "iproute2-${IPROUTE2_VER}"
+}
+
+step_wgtools() {
+  unpack "wireguard-tools-${WGTOOLS_VER}.tar.xz" "wireguard-tools-${WGTOOLS_VER}"
+  ( cd "src/wireguard-tools-${WGTOOLS_VER}/src" && make -j2 CC="$WRAP" WITH_SYSTEMDUNITS= ) \
+    || { echo "wireguard-tools make FAILED"; exit 1; }
+  mkdir -p "$STAGING"
+  ( cd "src/wireguard-tools-${WGTOOLS_VER}/src" && make DESTDIR="$STAGING" PREFIX=/usr install CC="$WRAP" WITH_SYSTEMDUNITS= ) \
+    || { echo "wireguard-tools install FAILED"; exit 1; }
+  [ -x "$STAGING/usr/bin/wg" ] || { echo "wg not staged"; exit 1; }
+  assert_sysroot_only "$STAGING/usr/bin/wg"
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/wg" --version || { echo "wg --version FAILED under sysroot loader"; exit 1; }
+  echo "WGTOOLS DONE"
+  clean_src "wireguard-tools-${WGTOOLS_VER}"
+}
+
+step_mbedtls() {
+  unpack "mbedtls-${MBEDTLS_VER}.tar.bz2" "mbedtls-${MBEDTLS_VER}"
+  ( cd "src/mbedtls-${MBEDTLS_VER}" && make -j2 lib CC="$WRAP" ) || { echo "mbedtls make lib FAILED"; exit 1; }
+  # Manual install (the Makefile's `make install` would also copy demo
+  # programs into the sysroot and installs no .pc file).
+  mkdir -p "$SYSROOT/usr/include/mbedtls" "$SYSROOT/usr/include/psa" \
+    "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib64/pkgconfig"
+  cp -r "src/mbedtls-${MBEDTLS_VER}/include/mbedtls/." "$SYSROOT/usr/include/mbedtls/"
+  cp -r "src/mbedtls-${MBEDTLS_VER}/include/psa/." "$SYSROOT/usr/include/psa/"
+  for lib in mbedtls mbedx509 mbedcrypto; do
+    cp -P "src/mbedtls-${MBEDTLS_VER}/library/lib${lib}.so"* "$SYSROOT/usr/lib64/" \
+      || { echo "lib${lib}.so missing after make lib"; exit 1; }
+    cp "src/mbedtls-${MBEDTLS_VER}/library/lib${lib}.a" "$SYSROOT/usr/lib64/" \
+      || { echo "lib${lib}.a missing after make lib"; exit 1; }
+  done
+  cat > "$SYSROOT/usr/lib64/pkgconfig/mbedtls.pc" <<'EOF'
+prefix=/usr
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib64
+includedir=${prefix}/include
+Name: mbedtls
+Description: Mbed TLS (hand-written .pc — upstream Makefile installs none)
+Version: 3.6.8
+Libs: -L${libdir} -lmbedtls -lmbedx509 -lmbedcrypto
+Cflags: -I${includedir}
+EOF
+  # Functional test: SHA-256("abc") must be the FIPS 180-4 vector, run
+  # under the sysroot loader (same model as Phase 4 libinih/liblzo tests).
+  cat > /tmp/m3b-mbedtls-test.c <<'EOF'
+#include <stdio.h>
+#include <string.h>
+#include <mbedtls/sha256.h>
+#include <mbedtls/version.h>
+int main(void) {
+  unsigned char out[32];
+  const char *want = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+  char hex[65];
+  mbedtls_sha256((const unsigned char *)"abc", 3, out, 0);
+  for (int i = 0; i < 32; i++) sprintf(hex + 2*i, "%02x", out[i]);
+  hex[64] = 0;
+  printf("mbedtls %s sha256(abc)=%s\n", mbedtls_version_get_string(), hex);
+  return strcmp(hex, want) ? 1 : 0;
+}
+EOF
+  "$WRAP" -I"$SYSROOT/usr/include" /tmp/m3b-mbedtls-test.c -o /tmp/m3b-mbedtls-test \
+    -L"$SYSROOT/usr/lib64" -lmbedcrypto || { echo "mbedtls functional test COMPILE FAILED"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" /tmp/m3b-mbedtls-test || { echo "mbedtls functional test FAILED"; exit 1; }
+  rm -f /tmp/m3b-mbedtls-test /tmp/m3b-mbedtls-test.c
+  echo "MBEDTLS DONE"
+  clean_src "mbedtls-${MBEDTLS_VER}"
+}
+
+step_openvpn() {
+  [ -f "$SYSROOT/usr/lib64/pkgconfig/mbedtls.pc" ] || { echo "mbedtls.pc missing — run mbedtls first"; exit 1; }
+  unpack "openvpn-${OPENVPN_VER}.tar.gz" "openvpn-${OPENVPN_VER}"
+  ( cd "src/openvpn-${OPENVPN_VER}" && \
+    MBEDTLS_CFLAGS="-I$SYSROOT/usr/include" \
+    MBEDTLS_LIBS="-L$SYSROOT/usr/lib64 -lmbedtls -lmbedx509 -lmbedcrypto" \
+    ./configure --host=x86_64-dracos-linux-gnu --build=x86_64-linux-gnu \
+      --prefix=/usr --libdir=/usr/lib64 --sysconfdir=/etc \
+      --disable-static --with-crypto-library=mbedtls \
+      --disable-lzo --disable-lz4 --enable-iproute2 \
+      CC="$WRAP" ) || { echo "openvpn configure FAILED"; exit 1; }
+  ( cd "src/openvpn-${OPENVPN_VER}" && make -j2 ) || { echo "openvpn make FAILED"; exit 1; }
+  mkdir -p "$STAGING"
+  ( cd "src/openvpn-${OPENVPN_VER}" && make DESTDIR="$STAGING" install ) || { echo "openvpn install FAILED"; exit 1; }
+  [ -x "$STAGING/usr/sbin/openvpn" ] || { echo "openvpn not staged"; exit 1; }
+  assert_sysroot_only "$STAGING/usr/sbin/openvpn"
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/openvpn" --version | head -2 \
+    || { echo "openvpn --version FAILED under sysroot loader"; exit 1; }
+  echo "OPENVPN DONE"
+  clean_src "openvpn-${OPENVPN_VER}"
+}
+
+step_dropbear() {
+  [ -f "$SYSROOT/usr/include/zlib.h" ] || { echo "zlib.h missing from sysroot (Phase 4)"; exit 1; }
+  unpack "dropbear-${DROPBEAR_VER}.tar.bz2" "dropbear-${DROPBEAR_VER}"
+  cross_configure "dropbear-${DROPBEAR_VER}" --enable-bundled-libtom \
+    --disable-utmp --disable-wtmp --disable-lastlog --disable-loginfunc
+  ( cd "src/dropbear-${DROPBEAR_VER}" && make -j2 ) || { echo "dropbear make FAILED"; exit 1; }
+  mkdir -p "$STAGING"
+  ( cd "src/dropbear-${DROPBEAR_VER}" && make DESTDIR="$STAGING" install ) || { echo "dropbear install FAILED"; exit 1; }
+  [ -x "$STAGING/usr/sbin/dropbear" ] || { echo "dropbear not staged"; exit 1; }
+  [ -x "$STAGING/usr/bin/dbclient" ] || { echo "dbclient not staged"; exit 1; }
+  [ -x "$STAGING/usr/bin/dropbearkey" ] || { echo "dropbearkey not staged"; exit 1; }
+  assert_sysroot_only "$STAGING/usr/sbin/dropbear"
+  assert_sysroot_only "$STAGING/usr/bin/dbclient"
+  # Functional test: generate an ed25519 host key under the sysroot loader.
+  rm -f /tmp/m3b-dropbear-testkey
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/dropbearkey" \
+    -t ed25519 -f /tmp/m3b-dropbear-testkey || { echo "dropbearkey FAILED under sysroot loader"; exit 1; }
+  [ -s /tmp/m3b-dropbear-testkey ] || { echo "dropbearkey produced no key"; exit 1; }
+  head -1 /tmp/m3b-dropbear-testkey
+  rm -f /tmp/m3b-dropbear-testkey
+  echo "DROPBEAR DONE"
+  clean_src "dropbear-${DROPBEAR_VER}"
+}
+
+step_wpa() {
+  [ -f "$SYSROOT/usr/lib64/libnl-3.so.200" ] || { echo "libnl-3 missing — run libnl first"; exit 1; }
+  unpack "wpa_supplicant-${WPA_VER}.tar.gz" "wpa_supplicant-${WPA_VER}"
+  local wdir="src/wpa_supplicant-${WPA_VER}/wpa_supplicant"
+  cp "$wdir/defconfig" "$wdir/.config"
+  # No dbus in the sysroot: delete (not comment — `ifdef` is true even
+  # for an empty definition) the dbus lines defconfig enables.
+  sed -i '/^CONFIG_CTRL_IFACE_DBUS_NEW=y$/d;/^CONFIG_CTRL_IFACE_DBUS_INTRO=y$/d' "$wdir/.config"
+  grep -q "CONFIG_CTRL_IFACE_DBUS" "$wdir/.config" && { echo "dbus lines still in .config"; exit 1; }
+  cat >> "$wdir/.config" <<'EOF'
+CONFIG_TLS=internal
+CONFIG_CRYPTO=internal
+CONFIG_INTERNAL_LIBTOMMATH=y
+EOF
+  ( cd "$wdir" && make -j2 CC="$WRAP" ) || { echo "wpa_supplicant make FAILED"; exit 1; }
+  mkdir -p "$STAGING/usr/sbin"
+  for b in wpa_supplicant wpa_cli wpa_passphrase; do
+    [ -x "$wdir/$b" ] || { echo "$b not built"; exit 1; }
+    cp "$wdir/$b" "$STAGING/usr/sbin/$b"
+    assert_sysroot_only "$STAGING/usr/sbin/$b"
+  done
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/wpa_supplicant" -v \
+    || { echo "wpa_supplicant -v FAILED under sysroot loader"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/wpa_cli" -v \
+    || { echo "wpa_cli -v FAILED under sysroot loader"; exit 1; }
+  echo "WPA DONE"
+  clean_src "wpa_supplicant-${WPA_VER}"
+}
+
+step_verify() {
+  echo "=== STAGED NETWORK TOOLS INVENTORY ==="
+  ( cd "$STAGING" && find . -type f | sort )
+  echo "=== LINKAGE + VERSION CHECKS ==="
+  local fail=0
+  for b in usr/sbin/nft sbin/ip usr/bin/wg usr/sbin/openvpn usr/sbin/dropbear usr/bin/dbclient usr/bin/dropbearkey usr/sbin/wpa_supplicant usr/sbin/wpa_cli usr/sbin/wpa_passphrase; do
+    [ -x "$STAGING/$b" ] || { echo "MISSING staged binary: $b"; fail=1; continue; }
+    assert_sysroot_only "$STAGING/$b" || fail=1
+  done
+  [ -x "$STAGING/sbin/tc" ] && assert_sysroot_only "$STAGING/sbin/tc"
+  echo "--- versions (under sysroot loader) ---"
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/nft" --version
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/ip" -V
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/bin/wg" --version
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/openvpn" --version | head -1
+  "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/wpa_supplicant" -v
+  [ "$fail" = 0 ] || { echo "VERIFY FAILED"; exit 1; }
+  echo "NETWORK VERIFY DONE"
+}
+
+case "${1:-all}" in
+  fetch)      step_fetch ;;
+  libmnl)     step_libmnl ;;
+  libnftnl)   step_libnftnl ;;
+  nftables)   step_nftables ;;
+  libnl)      step_libnl ;;
+  iproute2)   step_iproute2 ;;
+  wgtools)    step_wgtools ;;
+  mbedtls)    step_mbedtls ;;
+  openvpn)    step_openvpn ;;
+  dropbear)   step_dropbear ;;
+  wpa)        step_wpa ;;
+  verify)     step_verify ;;
+  all)
+    step_fetch
+    step_libmnl
+    step_libnftnl
+    step_nftables
+    step_libnl
+    step_iproute2
+    step_wgtools
+    step_mbedtls
+    step_openvpn
+    step_dropbear
+    step_wpa
+    step_verify
+    echo "M3B-ALL-EXIT=0"
+    ;;
+  *) echo "usage: $0 fetch|libmnl|libnftnl|nftables|libnl|iproute2|wgtools|mbedtls|openvpn|dropbear|wpa|verify|all"; exit 1 ;;
+esac
