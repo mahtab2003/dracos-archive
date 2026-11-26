@@ -451,6 +451,18 @@ pub fn down(nl: &mut Netlink, interface: &str) -> io::Result<()> {
     nl.link_del(interface)
 }
 
+/// Names of the live WireGuard interfaces (`wg show interfaces`).
+/// An absent `wg` binary is not an error here — without the
+/// tooling no tunnel could have been brought up by dracnet, so the
+/// answer is simply "none".
+pub fn list_interfaces() -> io::Result<Vec<String>> {
+    match run_wg(&["show", "interfaces"]) {
+        Ok(out) => Ok(out.split_whitespace().map(|s| s.to_string()).collect()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
 /// `wg show` output: for one interface, or all interfaces when
 /// `interface` is `None`.
 pub fn status(interface: Option<&str>) -> io::Result<String> {
@@ -599,5 +611,29 @@ mod tests {
         let p = parse_vpn_profile(&text, "office", "office.conf").unwrap();
         assert_eq!(p.persistent_keepalive, None);
         assert!(!render_wg_conf(&p).contains("PersistentKeepalive"));
+    }
+
+    /// `list_interfaces` through `$DRACNET_WG_BIN` fakes. One test
+    /// only: the env var is process-global and the tests run in
+    /// parallel, so no other test may touch it while this one runs.
+    #[test]
+    fn list_interfaces_via_fake_wg() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("dracnet-wg-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("wg");
+        std::fs::write(&fake, "#!/bin/sh\necho 'wg0 dractest0'\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("DRACNET_WG_BIN", &fake);
+        let listed = list_interfaces().unwrap();
+        assert_eq!(listed, vec!["wg0".to_string(), "dractest0".to_string()]);
+        // A wg binary that prints nothing: no interfaces.
+        std::env::set_var("DRACNET_WG_BIN", "/bin/true");
+        assert!(list_interfaces().unwrap().is_empty());
+        // A missing wg binary is not an error — no tooling, no tunnels.
+        std::env::set_var("DRACNET_WG_BIN", "/nonexistent-wg-binary");
+        assert!(list_interfaces().unwrap().is_empty());
+        std::env::remove_var("DRACNET_WG_BIN");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

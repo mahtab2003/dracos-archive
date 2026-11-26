@@ -303,19 +303,92 @@ fn mask_to_prefix(mask: Ipv4Addr) -> u8 {
     u32::from(mask).count_ones() as u8
 }
 
+/// Tear an interface's network state down completely: flush every
+/// address, delete every route via the interface, bring the link
+/// down. Loopback is refused — deleting 127.0.0.1 would break the
+/// local system. A route or address that is already gone is not an
+/// error (the goal state is "gone"). Returns the actions taken, in
+/// the order they happened.
+///
+/// This is what makes `apply()` a real profile *switch*: an
+/// interface's old addresses and routes are removed before the new
+/// profile is applied, so a static→DHCP (or static→static) change
+/// never leaves stale state behind.
+pub fn teardown(nl: &mut Netlink, interface: &str) -> io::Result<Vec<String>> {
+    let mut actions = Vec::new();
+    let index = nl.link_index(interface)?;
+    let link = nl
+        .list_links()?
+        .into_iter()
+        .find(|l| l.name == interface)
+        .ok_or_else(|| err(format!("no such interface '{interface}'")))?;
+    if link.is_loopback() {
+        return Err(err("refusing to tear down the loopback interface"));
+    }
+    // Addresses first: the kernel removes the connected routes for
+    // them, so the route pass below only sees the routes we added
+    // (default, static, VPN allowed-ips).
+    for addr in nl.list_addrs(crate::sys::AF_UNSPEC)? {
+        if addr.index == index as u32 {
+            match nl.addr_del(interface, addr.address, addr.prefixlen) {
+                Ok(()) => actions.push(format!(
+                    "addr del {}/{} dev {interface}",
+                    addr.address, addr.prefixlen
+                )),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    for route in nl.list_routes(crate::sys::AF_UNSPEC)? {
+        // Kernel-owned routes (connected, multicast ff00::/8,
+        // local) are not deleted by userspace: the kernel removes
+        // them when the address or interface goes away, and a
+        // delete request for one fails with ESRCH. Only routes
+        // userspace added (static, DHCP, VPN) are deleted here.
+        if route.protocol == crate::sys::RTPROT_KERNEL {
+            continue;
+        }
+        if route.oif == Some(index as u32) {
+            let dst = route
+                .dst
+                .map(|d| format!("{d}/{}", route.dst_len))
+                .unwrap_or_else(|| "default".to_string());
+            let gw = route
+                .gateway
+                .map(|g| format!(" via {g}"))
+                .unwrap_or_default();
+            match nl.route_del(
+                route.dst.map(|d| (d, route.dst_len)),
+                route.gateway,
+                Some(interface),
+            ) {
+                Ok(()) => actions.push(format!("route del {dst}{gw} dev {interface}")),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    nl.link_set_up(interface, false)?;
+    actions.push(format!("link {interface} down"));
+    Ok(actions)
+}
+
 /// Apply a profile through netlink. Needs `CAP_NET_ADMIN` (root in
 /// the guest). For `Dhcp` the exchange runs here (M4): DISCOVER →
 /// OFFER → REQUEST → ACK, then the leased address, the router as
 /// default route, and the lease DNS servers (falling back to the
 /// profile's `dns` list when the lease names none) are installed.
+///
+/// Every apply starts with [`teardown`]: the interface's old
+/// addresses and routes are removed first, so applying a different
+/// profile to an already-configured interface is a switch, not a
+/// layering. `mode = off` is teardown alone.
 pub fn apply(nl: &mut Netlink, prof: &Profile) -> io::Result<Applied> {
     let mut applied = Applied::default();
+    applied.actions.append(&mut teardown(nl, &prof.interface)?);
     match prof.mode {
         Mode::Off => {
-            nl.link_set_up(&prof.interface, false)?;
-            applied
-                .actions
-                .push(format!("link {} down", prof.interface));
             return Ok(applied);
         }
         _ => {

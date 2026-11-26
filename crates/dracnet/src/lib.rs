@@ -22,12 +22,16 @@
 //! profiles, renders `wg setconf` configs and brings tunnels up
 //! over netlink + the `wg` binary; captive-portal detection
 //! ([`portal`], M6) probes a plain-HTTP URL and classifies the
-//! answer as online, portal, or offline.
+//! answer as online, portal, or offline. Offline mode
+//! ([`offline`], M6b) tears every non-loopback interface down
+//! (tunnels deleted, Wi-Fi disconnected) while the firewall stays
+//! up, and restores the network by re-applying the profiles.
 
 pub mod crypto;
 pub mod dhcp;
 pub mod dns;
 pub mod netlink;
+pub mod offline;
 pub mod portal;
 pub mod profile;
 pub mod sys;
@@ -104,6 +108,11 @@ pub struct Route {
     pub oif: Option<u32>,
     pub metric: Option<u32>,
     pub table: u8,
+    /// Origin protocol (`rtm_protocol`): `RTPROT_KERNEL` routes
+    /// are owned by the kernel (connected, multicast, local) and
+    /// must not be deleted by userspace — they go away on their own
+    /// when the address or interface does.
+    pub protocol: u8,
 }
 
 /// Parse `Link` from one `RTM_NEWLINK` body (ifinfomsg + attributes).
@@ -185,6 +194,7 @@ pub fn parse_route(body: &[u8]) -> io::Result<Route> {
         oif: None,
         metric: None,
         table: info.table,
+        protocol: info.protocol,
     };
     for attr in &attrs {
         match attr.attr_type {
@@ -563,7 +573,11 @@ impl Netlink {
             src_len: 0,
             tos: 0,
             table: sys::RT_TABLE_MAIN,
-            protocol: 2, // RTPROT_BOOT
+            // RTPROT_STATIC, like `ip route add`: the route is ours,
+            // not the kernel's. (M2 sent 2 here with a "RTPROT_BOOT"
+            // comment — 2 is RTPROT_KERNEL, which made our routes
+            // show as "proto kernel" and mislabelled their origin.)
+            protocol: sys::RTPROT_STATIC,
             scope: sys::RT_SCOPE_UNIVERSE,
             route_type: sys::RTN_UNICAST,
             flags: 0,
@@ -592,6 +606,16 @@ impl Netlink {
     }
 
     /// Delete a route (`RTM_DELROUTE`). Needs `CAP_NET_ADMIN`.
+    ///
+    /// `protocol` and `route_type` are sent as UNSPEC (0), exactly
+    /// like `ip route del`: the kernel only matches a delete
+    /// request whose protocol is the wildcard — verified 2026-11-26
+    /// on the VPS host (kernel 6.8.0-1057-oracle), where `ip route
+    /// del ... proto static` and `... proto kernel` both failed
+    /// with ESRCH on routes that plain `ip route del` (protocol 0)
+    /// deleted, and `dracnet route del` failed the same way until
+    /// this fix. A nonzero protocol never matches, not even the
+    /// route's own — so a delete must not name one.
     pub fn route_del(
         &mut self,
         dst: Option<(IpAddr, u8)>,
@@ -617,9 +641,9 @@ impl Netlink {
             src_len: 0,
             tos: 0,
             table: sys::RT_TABLE_MAIN,
-            protocol: 2,
+            protocol: sys::RTPROT_UNSPEC,
             scope: sys::RT_SCOPE_UNIVERSE,
-            route_type: sys::RTN_UNICAST,
+            route_type: sys::RTN_UNSPEC,
             flags: 0,
         };
         let mut msg = netlink::build_mutation_request(
@@ -809,6 +833,7 @@ mod tests {
         assert_eq!(route.oif, Some(2));
         assert_eq!(route.metric, Some(100));
         assert_eq!(route.table, sys::RT_TABLE_MAIN);
+        assert_eq!(route.protocol, 2);
     }
 
     #[test]

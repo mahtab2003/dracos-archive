@@ -93,11 +93,19 @@ pub const RTA_PRIORITY: u16 = 6;
 pub const RTA_METRICS: u16 = 8;
 pub const RTA_TABLE: u16 = 9;
 
-/// Route types / scopes / tables.
+/// Route types / scopes / tables / protocols.
+pub const RTN_UNSPEC: u8 = 0;
 pub const RTN_UNICAST: u8 = 1;
 pub const RT_SCOPE_UNIVERSE: u8 = 0;
 pub const RT_SCOPE_LINK: u8 = 253;
 pub const RT_TABLE_MAIN: u8 = 254;
+/// Route origin protocols (`rtm_protocol`). `RTPROT_KERNEL` (2) is
+/// what the kernel itself uses for connected routes — a userspace
+/// route must not claim it (see `route_add`).
+pub const RTPROT_UNSPEC: u8 = 0;
+pub const RTPROT_KERNEL: u8 = 2;
+pub const RTPROT_BOOT: u8 = 3;
+pub const RTPROT_STATIC: u8 = 4;
 
 /// `struct nlmsgerr` — the payload of an `NLMSG_ERROR` message — is
 /// `i32 error` followed by the original `nlmsghdr`.

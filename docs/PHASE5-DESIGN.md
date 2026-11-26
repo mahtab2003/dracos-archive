@@ -455,8 +455,44 @@ incremental rebuild adds only new objects.
   the two scripts moved to `build/phase5/`. The hard rule stands
   and I broke it twice now: **one rsync per destination, always
   with the full dest path — never two sources into a bare
-  directory.** Next: M6b offline mode + profile switching, then
-  the M5 QEMU scenario once the kernel-p5wifi rebuild lands.
+  directory.**
+  **M6b DONE 2026-11-26 (this run):** offline mode + profile
+  switching. `profile::teardown` (flush addresses, delete
+  userspace routes via the interface, link down; loopback refused)
+  + `apply()` now starts with teardown, so every apply is a real
+  switch (static→DHCP/static→static leaves no stale address or
+  route; `mode = off` is teardown alone). New `offline.rs`:
+  `dracnet offline on` (WireGuard tunnels deleted via
+  `vpn::list_interfaces` + `down`, every other non-loopback
+  interface torn down, Wi-Fi disconnected best-effort, loopback
+  untouched, firewall NOT touched — nft rules are independent of
+  link state), `offline off` (re-applies every profile in
+  `/etc/dracnet` except `mode = off`; one bad profile fails the
+  run but does not block the good ones; VPN tunnels stay down
+  until `vpn up`), `offline status` (per-interface up/down +
+  offline yes/no + firewall line). No on-disk offline flag —
+  state is derived from the kernel. CLI `dracnet offline
+  on|off|status`. Verify `build/phase5/verify-dracnet-m6b.sh`:
+  **55/55 PASS** — live tests in a throwaway netns `dracnet-m6b`
+  (never on the host's own interfaces: `offline on` would take
+  down eth0 and the live VPN with it). **Two real bugs found
+  and fixed this run (both pre-existing, in M2's netlink layer,
+  never exercised until now):** (1) `route_add` sent protocol 2
+  with a "RTPROT_BOOT" comment — 2 is RTPROT_KERNEL, so our
+  routes showed as "proto kernel"; now RTPROT_STATIC (4), like
+  `ip`. (2) `route_del` sent protocol 2 / type UNICAST — the
+  kernel only matches a delete whose protocol/type are the
+  UNSPEC wildcard (proven by strace of `ip route del` and by
+  `ip route del ... proto static|kernel` both failing ESRCH on
+  routes plain `ip route del` deletes); now protocol/type 0.
+  (3) teardown skipped kernel-owned routes (`RTPROT_KERNEL` —
+  connected, multicast ff00::/8, local): deleting ff00::/8
+  returns ESRCH, which is how the second failure surfaced;
+  `Route` gained a `protocol` field to tell them apart. New
+  regression checks in the verify script: route add/del
+  round-trip on dracnet-added and ip-added routes. Next: M6
+  QEMU scenario (sysroot rebuild + rootfs rebuild + guest
+  offline/DHCP/VPN/portal), then M7 gate.
 - **M7 — gate:** fuzz (DHCP/DNS parsers), break-it (malformed network
   input, killed dracnet, corrupt profile, firewall bypass attempts,
   power-cut mid-lease), security review (CVE re-check on pins, attack

@@ -18,6 +18,7 @@
 //!   dracnet wifi genconf <profile>|connect <if> <profile>|disconnect <if>
 //!   dracnet vpn show <name>|genconf <name>|up <name>|down <if>|status [if]
 //!   dracnet portal <url> [--expect MARKER] [--timeout SECS]
+//!   dracnet offline on|off|status
 //!
 //! Read operations need no privileges; `set`/`add`/`del`/`apply`
 //! need `CAP_NET_ADMIN` (root in the guest); `time set` needs
@@ -30,8 +31,12 @@
 //! control socket in `/var/run/wpa_supplicant`, or
 //! `$DRACNET_WPA_CTRL_DIR` when set. `portal` exits 0 only when the
 //! probe verdict is Online, so it works as a connectivity check.
+//! `offline on` tears every non-loopback interface down (tunnels
+//! deleted) and leaves the firewall up; `offline off` re-applies
+//! the profiles — VPN tunnels stay down until `vpn up`.
 
 use dracnet::dns;
+use dracnet::offline;
 use dracnet::portal::{self, Verdict};
 use dracnet::profile::{self, PROFILE_DIR};
 use dracnet::time;
@@ -63,7 +68,19 @@ fn usage() -> ! {
     eprintln!("  dracnet wifi genconf <profile>|connect <if> <profile>|disconnect <if>");
     eprintln!("  dracnet vpn show <name>|genconf <name>|up <name>|down <if>|status [if]");
     eprintln!("  dracnet portal <url> [--expect MARKER] [--timeout SECS]");
+    eprintln!("  dracnet offline on|off|status");
     std::process::exit(2);
+}
+
+/// Print the firewall state line shared by `offline on` and
+/// `offline status`: the firewall is independent of link state,
+/// so it must still be up after going offline.
+fn print_firewall_line() {
+    match offline::firewall_up() {
+        Some(true) => println!("firewall: up (dracwall rules present)"),
+        Some(false) => println!("firewall: not applied"),
+        None => println!("firewall: unknown (nft unavailable)"),
+    }
 }
 
 /// Where resolv.conf is written after a DHCP lease or profile
@@ -513,6 +530,55 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     println!("verdict: offline — {reason}");
                     return Err("no network: probe failed".into());
                 }
+            }
+            return Ok(());
+        }
+        "offline" => {
+            match args.get(1).map(|s| s.as_str()) {
+                Some("on") => {
+                    let mut nl = Netlink::open()?;
+                    for step in offline::set_offline(&mut nl)? {
+                        println!("offline: {step}");
+                    }
+                    println!("offline: all interfaces down");
+                    print_firewall_line();
+                }
+                Some("off") => {
+                    let mut nl = Netlink::open()?;
+                    let (applied, failures) = offline::restore(&mut nl, &profile_dir());
+                    for (name, app) in &applied {
+                        println!("profile {name}:");
+                        report_applied(app)?;
+                    }
+                    for (name, e) in &failures {
+                        eprintln!("offline: profile {name} failed: {e}");
+                    }
+                    if !failures.is_empty() {
+                        return Err("one or more profiles failed to restore".into());
+                    }
+                    println!(
+                        "offline: off — network restored (VPN tunnels stay down until vpn up)"
+                    );
+                }
+                Some("status") => {
+                    let mut nl = Netlink::open()?;
+                    for l in nl.list_links()? {
+                        if l.is_loopback() {
+                            continue;
+                        }
+                        println!("{:<10} {}", l.name, if l.is_up() { "up" } else { "down" });
+                    }
+                    println!(
+                        "offline: {}",
+                        if offline::is_offline(&mut nl)? {
+                            "yes"
+                        } else {
+                            "no"
+                        }
+                    );
+                    print_firewall_line();
+                }
+                _ => usage(),
             }
             return Ok(());
         }
