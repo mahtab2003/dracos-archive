@@ -3,10 +3,14 @@
 
 Serves ONE canned HTTP response on 127.0.0.1:<port>, then exits.
 Usage: fake-portal-server.py <port> <mode>
-Modes: 204 | redirect | login200 | ok200
+Modes: 204 | redirect | login200 | ok200 | slow
+"slow" waits 20 s before answering 204 — the M7 killed-dracnet
+scenario kills the probe mid-flight, so the server must not
+answer at once.
 """
 import socket
 import sys
+import time
 
 RESPONSES = {
     "204": b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n",
@@ -24,6 +28,8 @@ RESPONSES = {
         b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
         b"Connection: close\r\n\r\nSuccess\n"
     ),
+    # "slow" reuses the 204 response after a 20 s delay (see main).
+    "slow": b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n",
 }
 
 
@@ -43,6 +49,8 @@ def main():
                 conn.recv(4096)
             except OSError:
                 pass
+            if sys.argv[2] == "slow":
+                time.sleep(20)
             conn.sendall(RESPONSES[sys.argv[2]])
     return 0
 

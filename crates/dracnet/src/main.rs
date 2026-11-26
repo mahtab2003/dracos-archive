@@ -358,7 +358,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Some("show") => {
                     let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
-                    let prof = profile::load_profile(&dir.join(format!("{name}.conf")))?;
+                    let prof = profile::load_profile(&profile::profile_path(&dir, name)?)?;
                     println!("interface: {}", prof.interface);
                     println!(
                         "mode: {}",
@@ -396,7 +396,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Some("apply") => {
                     let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
-                    let prof = profile::load_profile(&dir.join(format!("{name}.conf")))?;
+                    let prof = profile::load_profile(&profile::profile_path(&dir, name)?)?;
                     let mut nl = Netlink::open()?;
                     let applied = profile::apply(&mut nl, &prof)?;
                     report_applied(&applied)?;
@@ -446,18 +446,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             match args.get(1).map(|s| s.as_str()) {
                 Some("show") => {
                     let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
-                    let prof = vpn::load_vpn_profile(&dir.join(format!("{name}.conf")))?;
+                    let prof = vpn::load_vpn_profile(&profile::profile_path(&dir, name)?)?;
                     println!("{}", vpn::describe(&prof));
                 }
                 Some("genconf") => {
                     let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
-                    let prof = vpn::load_vpn_profile(&dir.join(format!("{name}.conf")))?;
+                    let prof = vpn::load_vpn_profile(&profile::profile_path(&dir, name)?)?;
                     eprintln!("warning: this config contains the private key — keep the file 0600");
                     print!("{}", vpn::render_wg_conf(&prof));
                 }
                 Some("up") => {
                     let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
-                    let prof = vpn::load_vpn_profile(&dir.join(format!("{name}.conf")))?;
+                    let prof = vpn::load_vpn_profile(&profile::profile_path(&dir, name)?)?;
                     let mut nl = Netlink::open()?;
                     for step in vpn::up(&mut nl, &prof)? {
                         println!("vpn: {step}");
@@ -630,7 +630,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Some("genconf") => {
                     let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
-                    let prof = profile::load_profile(&profile_dir().join(format!("{name}.conf")))?;
+                    let prof =
+                        profile::load_profile(&profile::profile_path(&profile_dir(), name)?)?;
                     let net = match wifi::from_profile(&prof) {
                         Some(Ok(net)) => net,
                         Some(Err(e)) => return Err(e.into()),
@@ -652,7 +653,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Some("connect") => {
                     let iface = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
                     let name = args.get(3).map(|s| s.as_str()).unwrap_or_else(|| usage());
-                    let prof = profile::load_profile(&profile_dir().join(format!("{name}.conf")))?;
+                    let prof =
+                        profile::load_profile(&profile::profile_path(&profile_dir(), name)?)?;
                     let net = match wifi::from_profile(&prof) {
                         Some(Ok(net)) => net,
                         Some(Err(e)) => return Err(e.into()),

@@ -85,6 +85,34 @@ pub fn valid_ifname(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
 }
 
+/// Validate a profile NAME (the file stem under `/etc/dracnet` or
+/// `/etc/dracnet/vpn`): a plain stem — `[A-Za-z0-9_.-]`, not `.` or
+/// `..`, no `/`, no NUL. Without this, `dracnet profile show
+/// ../../../etc/dracnet/eth0` read an arbitrary `.conf` file, and
+/// `dracnet vpn genconf` with the same trick printed a private key
+/// (found by the M7 gate, 2026-11-26 — the CLI took the name
+/// straight into `dir.join(format!("{name}.conf"))`).
+pub fn valid_profile_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\0')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+}
+
+/// Resolve `dir/<name>.conf`, rejecting names that would escape
+/// `dir`. Every CLI profile lookup (network and VPN) goes through
+/// here — never `dir.join(format!("{name}.conf"))` directly.
+pub fn profile_path(dir: &Path, name: &str) -> io::Result<PathBuf> {
+    if !valid_profile_name(name) {
+        return Err(err(format!("invalid profile name '{name}'")));
+    }
+    Ok(dir.join(format!("{name}.conf")))
+}
+
 fn parse_mode(value: &str) -> io::Result<Mode> {
     match value {
         "dhcp" => Ok(Mode::Dhcp),
@@ -475,6 +503,44 @@ mod tests {
 
     const DHCP: &str = "# comment\ninterface = eth0\nmode = dhcp\ndns = 10.0.2.3\n";
     const STATIC: &str = "interface = wlan0\nmode = static\naddress = 192.168.1.20/24\ngateway = 192.168.1.1\ndns = 192.168.1.1, 1.1.1.1\nwifi-ssid = home-net\nwifi-psk = correct-horse-battery\nmtu = 1400\n";
+
+    #[test]
+    fn profile_path_rejects_traversal() {
+        // M7 gate finding: an unvalidated name escaped the profile
+        // directory — `../../../etc/dracnet/eth0` read the real
+        // eth0.conf, and the same trick on `vpn genconf` printed a
+        // private key. Every traversal spelling must fail here, so
+        // no CLI lookup can ever leave its directory.
+        let dir = Path::new("/etc/dracnet");
+        assert_eq!(
+            profile_path(dir, "eth0").unwrap(),
+            PathBuf::from("/etc/dracnet/eth0.conf")
+        );
+        assert!(profile_path(dir, "eth0.100").is_ok());
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../eth0",
+            "../../etc/dracnet/eth0",
+            "../../../etc/dracnet/eth0",
+            "vpn/test",
+            "eth0;id",
+            "eth0 id",
+            "eth0\0x",
+        ] {
+            assert!(
+                profile_path(dir, bad).is_err(),
+                "profile_path accepted {bad:?}"
+            );
+            assert!(
+                !valid_profile_name(bad),
+                "valid_profile_name accepted {bad:?}"
+            );
+        }
+        assert!(valid_profile_name("eth0"));
+        assert!(valid_profile_name("wg-test_1"));
+    }
 
     #[test]
     fn parse_dhcp() {

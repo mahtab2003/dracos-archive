@@ -526,6 +526,33 @@ incremental rebuild adds only new objects.
   power-cut mid-lease), security review (CVE re-check on pins, attack
   surface list), `docs/PHASE5-REPORT.md`, commit. Phase 5 DONE only
   when the gate passes.
+  **Gate infrastructure DONE 2026-11-26 (this run):**
+  `crates/dracnet/tests/fuzz_parsers_m7.rs` (7 tests, 21,000 mutated
+  inputs: profile + VPN-profile + wifi STATUS/SCAN_RESULTS/
+  LIST_NETWORKS + portal URL + SNTP reply + portal classify +
+  wall `validate_script` with the required-lines invariant;
+  local 7/7, fmt clean) + `build/phase5/test-m7-boot.py`
+  (scenarios `breakit` / `powercut`, reusing the M4 driver) +
+  `build/phase5/run-m7-gate.sh` (workspace → fmt → fuzz M2 → fuzz
+  M7 → breakit → powercut) + `fake-portal-server.py` gains a
+  `slow` mode (20 s before answering, for the killed-probe case).
+  **Real finding fixed before the gate run (code inspection,
+  2026-11-26): profile-name path traversal.** `dracnet profile
+  show/apply` and `dracnet vpn show/genconf/up` (plus `wifi
+  connect/genconf`) built the path as
+  `dir.join(format!("{name}.conf"))` with no validation, so
+  `dracnet profile show ../../../etc/dracnet/eth0` read an
+  arbitrary `.conf` file and `dracnet vpn genconf` with the same
+  trick printed a private key. Fix: `profile::valid_profile_name`
+  + `profile::profile_path` (plain stem only: `[A-Za-z0-9_.-]`,
+  not `.`/`..`, no `/`, no NUL) used at all 7 call sites in
+  `main.rs`, with unit test `profile_path_rejects_traversal`
+  (local lib 23/23 profile tests pass). The break-it driver
+  carries the traversal names as regression checks. Note: the
+  6 local-only lib failures (dhcp/dns fake-server + live NTP
+  tests) are pre-existing sandbox failures — verified identical
+  on the clean tree — the VPS gate run is the arbiter.
+  **Gate run 1 started 2026-11-26 09:20 UTC in screen `dracos-m7-gate`** (log `build/phase5/m7-gate.log`); next run checks M7-GATE-EXIT.
 
 ## Known limits / debt carried into this phase
 
