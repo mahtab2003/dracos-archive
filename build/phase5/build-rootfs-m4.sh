@@ -208,6 +208,15 @@ EOF
   sudo -n chmod 600 "$DST/root/.ssh/authorized_keys" "$DST/home/drac/.ssh/authorized_keys"
   echo "authorized_keys installed for root + drac" | tee -a "$LOG"
 
+  # Test keypair private half, for the guest-side loopback SSH check
+  # (dbclient from the guest to 127.0.0.1, in the M4 QEMU driver).
+  # Test image only — the key is a throwaway generated on the VPS,
+  # and the image itself never leaves the VPS or enters git.
+  cp "$KEY" "$DST/root/.ssh/id_ed25519"
+  sudo -n chown 0:0 "$DST/root/.ssh/id_ed25519"
+  sudo -n chmod 600 "$DST/root/.ssh/id_ed25519"
+  echo "test private key installed at /root/.ssh/id_ed25519 (test image only)" | tee -a "$LOG"
+
   # Pack the initramfs.
   mkdir -p "$OUT"
   echo "rootfs-p5m4 entries: $(find "$DST" | wc -l), size: $(du -sh "$DST" | cut -f1)" | tee -a "$LOG"
