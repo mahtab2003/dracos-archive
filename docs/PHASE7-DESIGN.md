@@ -286,8 +286,15 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
 - **M5 — Audit + `dracpol`.** `draclog` audit facility (hash chain,
   `/var/log/dracaudit.log`); `dracpol` crate + `/etc/dracpol.conf`;
   audit events wired into login/dracdo/dracpol/account tools.
-  **Implementation DONE 2026-11-27, VPS verify pending (screen
-  `dracos-p7m5-verify`, log `build/phase7/m5-verify.log`):**
+  **DONE 2026-11-27 (verify RUN 3, screen `dracos-p7m5-verify3`,
+  log `build/phase7/m5-verify3.log`):** fmt EXIT=0, workspace 591
+  passed / 0 failed (61 suites), M5 e2e 73/73, M4 regression 66/66,
+  M3 45/45, M2 23/23, sysroot build+verify EXIT=0. All three verify
+  runs found test-harness bugs only, no code bug: run 1 — drackey
+  read /dev/tty first when piped under screen (fixed: tty only when
+  stdin is a terminal) + fixture lacked bob; run 2 — DRIVER/LOGIN
+  never exported (§F) + root-owned account DB broke the non-root
+  self-change (§C chown-back). Implementation:
   `crates/draclog/src/audit.rs` — append-only hash-chained log
   (`v1|seq|ts|actor|event|subject|result|detail|prev|hash`, SHA-256
   over the line minus the hash, genesis prev = 64 zeros, `flock`
