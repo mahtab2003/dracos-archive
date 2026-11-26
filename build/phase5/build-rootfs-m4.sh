@@ -248,6 +248,10 @@ EOF
   # guest-side loopback SSH check uses this one. Converted fresh
   # every build with the sysroot dropbearconvert (never committed —
   # a throwaway derived from the test keypair, like the key itself).
+  # dropbearconvert refuses to overwrite an existing output file, so
+  # a stale .db from a previous build must go first (found
+  # 2026-11-26: the rebuild died here with "File exists").
+  rm -f "$PWD/ssh-test-key.db"
   "$SYSROOT/lib64/ld-linux-x86-64.so.2" --library-path "$SYSROOT/lib64:$SYSROOT/usr/lib64:$SYSROOT/usr/lib" \
     "$STAGE/usr/bin/dropbearconvert" openssh dropbear "$KEY" "$PWD/ssh-test-key.db" \
     >"$LOG.dbconvert" 2>&1 || { echo "dropbearconvert failed:"; cat "$LOG.dbconvert"; exit 1; }

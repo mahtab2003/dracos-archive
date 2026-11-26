@@ -71,6 +71,10 @@ pub const IFLA_ADDRESS: u16 = 1;
 pub const IFLA_IFNAME: u16 = 3;
 pub const IFLA_MTU: u16 = 4;
 pub const IFLA_OPERSTATE: u16 = 16;
+pub const IFLA_LINKINFO: u16 = 18;
+/// `IFLA_LINKINFO` nested attributes.
+pub const IFLA_INFO_KIND: u16 = 1;
+pub const IFLA_INFO_DATA: u16 = 2;
 
 /// `struct ifaddrmsg` attributes.
 pub const IFA_UNSPEC: u16 = 0;

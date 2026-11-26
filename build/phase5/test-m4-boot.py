@@ -136,7 +136,14 @@ def send_marked(guest, text):
     mark = len(guest.buf)
     guest.send(text)
     tail = text.rstrip("\n")[-25:]
-    end = time.time() + 3
+    # dracsh echoes char-by-char and re-renders the line per keystroke,
+    # so a ~100-char command needs well over 3 s for its echo to land;
+    # the old 3 s window fired a duplicate resend on nearly every long
+    # command (M5 run 3: the wpa_supplicant start ran twice, the second
+    # instance failing 255 on the live control socket). 10 s still
+    # resends promptly when the echo is genuinely lost to the
+    # input-window race.
+    end = time.time() + 10
     while time.time() < end:
         guest._drain()
         if tail.encode() in guest.buf[mark:]:

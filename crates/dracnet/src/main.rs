@@ -16,20 +16,26 @@
 //!   dracnet time query <server>|set <server>
 //!   dracnet wifi status <if>|scan <if>|scan-results <if>|list <if>
 //!   dracnet wifi genconf <profile>|connect <if> <profile>|disconnect <if>
+//!   dracnet vpn show <name>|genconf <name>|up <name>|down <if>|status [if]
+//!   dracnet portal <url> [--expect MARKER] [--timeout SECS]
 //!
 //! Read operations need no privileges; `set`/`add`/`del`/`apply`
 //! need `CAP_NET_ADMIN` (root in the guest); `time set` needs
 //! `CAP_SYS_TIME`. Profiles live in `/etc/dracnet` or
-//! `$DRACNET_PROFILE_DIR`. A profile apply (or `dracnet dhcp`)
+//! `$DRACNET_PROFILE_DIR`. VPN profiles live in `/etc/dracnet/vpn`
+//! or `$DRACNET_VPN_DIR`. A profile apply (or `dracnet dhcp`)
 //! writes the DNS servers it learned to `/etc/resolv.conf` — or to
 //! `$DRACNET_RESOLV_CONF` when set, so host tests never touch the
 //! host's resolver config. Wi-Fi talks to wpa_supplicant over its
 //! control socket in `/var/run/wpa_supplicant`, or
-//! `$DRACNET_WPA_CTRL_DIR` when set.
+//! `$DRACNET_WPA_CTRL_DIR` when set. `portal` exits 0 only when the
+//! probe verdict is Online, so it works as a connectivity check.
 
 use dracnet::dns;
+use dracnet::portal::{self, Verdict};
 use dracnet::profile::{self, PROFILE_DIR};
 use dracnet::time;
+use dracnet::vpn;
 use dracnet::wall::{self, WallConfig};
 use dracnet::wifi;
 use dracnet::{parse_cidr, Addr, Link, Netlink, Route};
@@ -55,6 +61,8 @@ fn usage() -> ! {
     eprintln!("  dracnet time query <server>|set <server>");
     eprintln!("  dracnet wifi status <if>|scan <if>|scan-results <if>|list <if>");
     eprintln!("  dracnet wifi genconf <profile>|connect <if> <profile>|disconnect <if>");
+    eprintln!("  dracnet vpn show <name>|genconf <name>|up <name>|down <if>|status [if]");
+    eprintln!("  dracnet portal <url> [--expect MARKER] [--timeout SECS]");
     std::process::exit(2);
 }
 
@@ -416,6 +424,98 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             return Ok(());
         }
+        "vpn" => {
+            let dir = vpn::vpn_dir();
+            match args.get(1).map(|s| s.as_str()) {
+                Some("show") => {
+                    let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let prof = vpn::load_vpn_profile(&dir.join(format!("{name}.conf")))?;
+                    println!("{}", vpn::describe(&prof));
+                }
+                Some("genconf") => {
+                    let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let prof = vpn::load_vpn_profile(&dir.join(format!("{name}.conf")))?;
+                    eprintln!("warning: this config contains the private key — keep the file 0600");
+                    print!("{}", vpn::render_wg_conf(&prof));
+                }
+                Some("up") => {
+                    let name = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let prof = vpn::load_vpn_profile(&dir.join(format!("{name}.conf")))?;
+                    let mut nl = Netlink::open()?;
+                    for step in vpn::up(&mut nl, &prof)? {
+                        println!("vpn: {step}");
+                    }
+                    println!("vpn: {} up", prof.interface);
+                }
+                Some("down") => {
+                    let iface = args.get(2).map(|s| s.as_str()).unwrap_or_else(|| usage());
+                    let mut nl = Netlink::open()?;
+                    vpn::down(&mut nl, iface)?;
+                    println!("vpn: interface {iface} deleted");
+                }
+                Some("status") => {
+                    let iface = args.get(2).map(|s| s.as_str());
+                    print!("{}", vpn::status(iface)?);
+                }
+                _ => usage(),
+            }
+            return Ok(());
+        }
+        "portal" => {
+            let url = args.get(1).map(|s| s.as_str()).unwrap_or_else(|| usage());
+            let mut expected: Option<&str> = None;
+            let mut timeout = Duration::from_secs(5);
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--expect" => {
+                        i += 1;
+                        if i >= args.len() {
+                            usage();
+                        }
+                        expected = Some(args[i].as_str());
+                    }
+                    "--timeout" => {
+                        i += 1;
+                        if i >= args.len() {
+                            usage();
+                        }
+                        match args[i].parse::<u64>() {
+                            Ok(s) if s > 0 => timeout = Duration::from_secs(s),
+                            _ => {
+                                eprintln!("dracnet: invalid timeout '{}'", args[i]);
+                                usage();
+                            }
+                        }
+                    }
+                    other => {
+                        eprintln!("dracnet: unexpected portal argument '{other}'");
+                        usage();
+                    }
+                }
+                i += 1;
+            }
+            let result = portal::probe(url, expected, timeout)?;
+            match result.status {
+                Some(code) => println!("status: {code}"),
+                None => println!("status: (no response)"),
+            }
+            if let Some(loc) = &result.location {
+                println!("location: {loc}");
+            }
+            match &result.verdict {
+                Verdict::Online => println!("verdict: online"),
+                Verdict::Portal(reason) => {
+                    println!("verdict: portal — {reason}");
+                    return Err("captive portal detected".into());
+                }
+                Verdict::Offline(reason) => {
+                    println!("verdict: offline — {reason}");
+                    return Err("no network: probe failed".into());
+                }
+            }
+            return Ok(());
+        }
         "wifi" => {
             match args.get(1).map(|s| s.as_str()) {
                 Some("status") => {
@@ -425,6 +525,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         return Err("wpa_supplicant did not answer PING".into());
                     }
                     let st = ctrl.status()?;
+                    // The daemon's STATUS reply carries no interface
+                    // field; name the interface this report is about.
+                    println!("interface={iface}");
                     for (k, v) in &st.fields {
                         println!("{k}={v}");
                     }

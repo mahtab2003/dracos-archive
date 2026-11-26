@@ -403,6 +403,14 @@ incremental rebuild adds only new objects.
   M1 options re-verified); incremental rebuild started 05:47 UTC in
   screen `dracos-kernel-p5wifi` (hwsim.o built 05:48, objtool pass
   running 05:55 — slow under VPS RAM pressure, not stalled).
+  **Lesson (M5 run 1, 2026-11-26): a crate verified on the host build
+  is NOT in the guest until the sysroot target is rebuilt
+  (`build/phase3/build-sysroot.sh build`) AND the rootfs is rebuilt
+  (`build/phase5/build-rootfs-m4.sh`). The p5m4 image carried the
+  M4-era dracnet (no `wifi` subcommand) and the first scenario run
+  failed every wifi check on usage errors — diagnosed by `strings`
+  on the extracted initrd binary. Always verify the sysroot binary
+  carries a new subcommand before running its QEMU scenario.**
   Driver `build/phase5/test-m5-boot.py` (commit 5b1d99e, synced):
   boots the p5m4 image with `mac80211_hwsim.radios=2`, real
   wpa_supplicant + `dracnet wifi status/list/scan/scan-results`,
@@ -419,6 +427,35 @@ incremental rebuild adds only new objects.
 - **M6 — VPN clients + profiles + captive-portal detection + offline
   mode:** `dracnet vpn up/down`, profile switching, captive-portal HTTP
   probe, offline mode (all interfaces down, firewall stays up).
+  **M6a DONE 2026-11-26 (this run):** `crates/dracnet/src/vpn.rs`
+  (`VpnProfile` strict parser — 44-char base64 keys validated to
+  decode to 32 bytes, `render_wg_conf` for `wg setconf`, `VpnCtl`
+  up/down/status via the M3 `wg` binary; `up` mirrors the M4-proven
+  sequence: netlink `link_add_wireguard` → `wg setconf` (0600 temp
+  file, deleted after) → address → one route per allowed-ips →
+  link up; `down` deletes the interface) + `link_add_wireguard` /
+  `link_del` netlink ops (`lib.rs`, pure builder
+  `build_link_add_wireguard` in `netlink.rs`, shape-tested) +
+  `crates/dracnet/src/portal.rs` (plain-HTTP probe, `classify`:
+  2xx/4xx/5xx or same-host 3xx = Online, cross-host redirect or
+  200-without-expected-marker = Portal, DNS/connect/timeout =
+  Offline; HTTPS out of scope — no TLS stack, recorded as debt).
+  CLI: `dracnet vpn show|genconf|up|down|status [if]`,
+  `dracnet portal <url> [--expect MARKER] [--timeout SECS]`
+  (exit 0 only when Online). Verify
+  `build/phase5/verify-dracnet-m6a.sh` + fake portal server
+  `build/phase5/fake-portal-server.py`. **Incident this run (my
+  error, same as the M4b one):** a multi-source rsync
+  (`crates/dracnet/ build/phase5/*.sh build/phase5/*.py ...:~/dracos/`)
+  scattered the crate into the VPS repo root again — overwrote
+  `~/dracos/Cargo.toml` with the dracnet manifest, created stray
+  `~/dracos/src/` + `~/dracos/tests/`. Repaired this run: workspace
+  Cargo.toml restored from local (md5-verified), strays removed,
+  the two scripts moved to `build/phase5/`. The hard rule stands
+  and I broke it twice now: **one rsync per destination, always
+  with the full dest path — never two sources into a bare
+  directory.** Next: M6b offline mode + profile switching, then
+  the M5 QEMU scenario once the kernel-p5wifi rebuild lands.
 - **M7 — gate:** fuzz (DHCP/DNS parsers), break-it (malformed network
   input, killed dracnet, corrupt profile, firewall bypass attempts,
   power-cut mid-lease), security review (CVE re-check on pins, attack

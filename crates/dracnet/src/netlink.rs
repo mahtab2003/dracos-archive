@@ -64,6 +64,33 @@ pub fn build_mutation_request(msg_type: u16, extra_flags: u16, seq: u32, body: &
     )
 }
 
+/// Build an `RTM_NEWLINK` request creating a WireGuard interface
+/// named `name`: `IFLA_IFNAME` plus nested `IFLA_LINKINFO` with
+/// `IFLA_INFO_KIND="wireguard"`. `NLM_F_CREATE | NLM_F_EXCL` so a
+/// taken name fails instead of silently reusing the interface.
+pub fn build_link_add_wireguard(name: &str, seq: u32) -> Vec<u8> {
+    let info = IfInfoMsg {
+        family: sys::AF_UNSPEC,
+        if_type: 0,
+        index: 0,
+        flags: 0,
+        change: 0,
+    };
+    let mut msg = build_mutation_request(
+        sys::RTM_NEWLINK,
+        sys::NLM_F_CREATE | sys::NLM_F_EXCL,
+        seq,
+        &info.to_bytes(),
+    );
+    let mut ifname = name.as_bytes().to_vec();
+    ifname.push(0);
+    push_attr(&mut msg, sys::IFLA_IFNAME, &ifname);
+    let mut linkinfo = Vec::new();
+    append_attr(&mut linkinfo, sys::IFLA_INFO_KIND, b"wireguard\0");
+    push_attr(&mut msg, sys::IFLA_LINKINFO, &linkinfo);
+    msg
+}
+
 pub fn build_request(msg_type: u16, flags: u16, seq: u32, body: &[u8]) -> Vec<u8> {
     let mut msg = Vec::with_capacity(sys::NLMSG_HDRLEN + body.len());
     msg.extend_from_slice(&(sys::NLMSG_HDRLEN as u32 + body.len() as u32).to_le_bytes());
@@ -364,6 +391,27 @@ mod tests {
         assert_eq!(align4(5), 8);
         assert_eq!(align4(16), 16);
         assert_eq!(align4(17), 20);
+    }
+
+    #[test]
+    fn build_link_add_wireguard_shape() {
+        let msg = build_link_add_wireguard("wg0", 9);
+        let hdr = parse_header(&msg).unwrap();
+        assert_eq!(hdr.msg_type, sys::RTM_NEWLINK);
+        assert_ne!(hdr.flags & sys::NLM_F_REQUEST, 0);
+        assert_ne!(hdr.flags & sys::NLM_F_ACK, 0);
+        assert_ne!(hdr.flags & sys::NLM_F_CREATE, 0);
+        assert_ne!(hdr.flags & sys::NLM_F_EXCL, 0);
+        assert_eq!(hdr.seq, 9);
+        let attrs = parse_attrs(&msg[sys::NLMSG_HDRLEN + 16..]).unwrap();
+        assert_eq!(attrs.len(), 2);
+        assert_eq!(attrs[0].attr_type, sys::IFLA_IFNAME);
+        assert_eq!(attrs[0].payload, b"wg0\0");
+        assert_eq!(attrs[1].attr_type, sys::IFLA_LINKINFO);
+        let nested = parse_attrs(&attrs[1].payload).unwrap();
+        assert_eq!(nested.len(), 1);
+        assert_eq!(nested[0].attr_type, sys::IFLA_INFO_KIND);
+        assert_eq!(nested[0].payload, b"wireguard\0");
     }
 
     #[test]

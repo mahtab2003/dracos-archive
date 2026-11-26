@@ -634,12 +634,23 @@ impl Drop for WpaCtrl {
     }
 }
 
-/// Connect to `net` on the interface behind `ctrl`: add a network,
-/// set its SSID/key management/credentials, enable it. Returns the
-/// network id. Association itself happens in the daemon; the caller
-/// checks `status()` for `wpa_state=COMPLETED`.
+/// Connect to `net` on the interface behind `ctrl`: reuse the
+/// network already configured for this SSID when one exists (the
+/// daemon loads its config file at startup, so re-adding would
+/// duplicate the entry on every connect), otherwise add a network;
+/// then set its SSID/key management/credentials from the profile
+/// and enable it. Returns the network id. Association itself happens
+/// in the daemon; the caller checks `status()` for
+/// `wpa_state=COMPLETED`.
 pub fn connect(ctrl: &WpaCtrl, net: &WifiNetwork) -> io::Result<u32> {
-    let id = ctrl.add_network()?;
+    let (id, added) = match ctrl
+        .list_networks()?
+        .into_iter()
+        .find(|n| n.ssid == net.ssid)
+    {
+        Some(existing) => (existing.id, false),
+        None => (ctrl.add_network()?, true),
+    };
     ctrl.set_network(id, "ssid", &quote_config_string(&net.ssid)?)?;
     match net.security {
         WifiSecurity::Open => {
@@ -661,7 +672,11 @@ pub fn connect(ctrl: &WpaCtrl, net: &WifiNetwork) -> io::Result<u32> {
             }
         }
         other => {
-            let _ = ctrl.remove_network(id);
+            // Only remove a network this call added; a reused one
+            // belongs to the daemon's config, not to us.
+            if added {
+                let _ = ctrl.remove_network(id);
+            }
             return Err(err(format!(
                 "cannot connect to a {} network from a profile",
                 other.label()
@@ -891,7 +906,9 @@ mod tests {
             } else if cmd == "LIST_NETWORKS" {
                 NETWORKS_CANNED.to_string()
             } else if cmd == "ADD_NETWORK" {
-                "0\n".into()
+                // Deliberately unlike any id in NETWORKS_CANNED, so a
+                // test can tell reuse (id 0) from add (id 7).
+                "7\n".into()
             } else if cmd.starts_with("SET_NETWORK")
                 || cmd.starts_with("ENABLE_NETWORK")
                 || cmd.starts_with("DISABLE_NETWORK")
@@ -947,6 +964,37 @@ mod tests {
             assert!(ctrl
                 .command("BOGUS_COMMAND_XYZ", Duration::from_secs(2))
                 .is_err());
+            Ok(())
+        };
+        let result = run();
+        stop.store(true, Ordering::Relaxed);
+        let _ = server.join();
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+    }
+
+    /// `connect` adds a network only when no configured network has
+    /// the SSID: a fresh SSID gets the ADD_NETWORK id (7 in the fake
+    /// daemon), and a second connect to the same SSID reuses it
+    /// instead of duplicating the entry.
+    #[test]
+    fn connect_adds_only_when_ssid_absent() {
+        let dir = std::env::temp_dir().join(format!("dracnet-wifi-add-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let dir2 = dir.clone();
+        let server = std::thread::spawn(move || run_fake_server(&dir2, stop2));
+        std::thread::sleep(Duration::from_millis(100));
+
+        let run = || -> io::Result<()> {
+            let ctrl = WpaCtrl::open(&dir, "wlan0")?;
+            // SSID not in LIST_NETWORKS: added, id 7 from the fake.
+            let fresh = WifiNetwork::psk("new-net", "correct-horse-battery").unwrap();
+            assert_eq!(connect(&ctrl, &fresh)?, 7);
+            // SSID already configured at id 0: reused, not re-added.
+            let known = WifiNetwork::psk("home-net", "correct-horse-battery").unwrap();
+            assert_eq!(connect(&ctrl, &known)?, 0);
             Ok(())
         };
         let result = run();

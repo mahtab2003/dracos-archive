@@ -1,9 +1,11 @@
 //! dracinit — dracOS PID 1 (Phase 2).
 //!
 //! Boot: mount /proc + /sys + /dev/pts (devpts — Phase 5 M4, for pty
-//! allocation), read the kernel cmdline, load unit files from
-//! `/etc/dracinit/services/`, start the target's services in dependency
-//! order, then supervise them until a shutdown signal arrives.
+//! allocation) + tmpfs on /run with /var/run -> /run (Phase 5 M5 —
+//! wpa_supplicant's ctrl_interface lives under /var/run), read the
+//! kernel cmdline, load unit files from `/etc/dracinit/services/`,
+//! start the target's services in dependency order, then supervise
+//! them until a shutdown signal arrives.
 //!
 //! Refuses to run as anything but PID 1 (exit 2 otherwise). Long-running
 //! services are forked into their own sessions and reaped with
@@ -17,6 +19,7 @@ use dracinit::sys::*;
 use dracinit::unit::{boot_order, parse_unit, Output, RestartPolicy, ServiceType, Unit};
 use draclog::{Level, Logger};
 use std::collections::HashMap;
+use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -433,6 +436,35 @@ fn schedule_restart(rs: &mut RunningService, log: &Logger, why: &str) {
     rs.state = State::RestartPending;
 }
 
+/// Ensure the legacy runtime-state path `var_run` points at
+/// `run_dir`: create the parent directory, link when missing,
+/// replace a link that points elsewhere, and leave a real directory
+/// alone (removing one could delete daemon state). Returns the
+/// state found, for logging.
+fn ensure_var_run_link(run_dir: &Path, var_run: &Path) -> io::Result<&'static str> {
+    use std::os::unix::fs::symlink;
+    if let Some(parent) = var_run.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::read_link(var_run) {
+        Ok(target) if target == run_dir => Ok("already linked"),
+        Ok(_) => {
+            std::fs::remove_file(var_run)?;
+            symlink(run_dir, var_run)?;
+            Ok("relinked")
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            symlink(run_dir, var_run)?;
+            Ok("linked")
+        }
+        Err(_) => {
+            // Not a symlink (a real directory, most likely) — leave
+            // it alone; daemons can use it as-is.
+            Ok("real directory present")
+        }
+    }
+}
+
 /// Mount a filesystem; EBUSY (already mounted) is fine, anything else is
 /// an error.
 fn mount_or_warn(log: &Logger, source: &str, target: &str, fstype: &str) {
@@ -640,6 +672,24 @@ fn main() -> ExitCode {
         Err(e) => early.error("dracinit", &format!("cannot create /dev/pts: {e}")),
     }
 
+    // /run: tmpfs for runtime state (Phase 5 M5 — wpa_supplicant's
+    // ctrl_interface lives under /var/run, and the image ships no
+    // /var at all, so the daemon's mkdir failed with ENOENT). The
+    // tmpfs mount hides the image's /run/draclog, so recreate it
+    // before the ring log opens below; if the mount fails the image
+    // directory is still there and create_dir_all is a no-op. Then
+    // link the legacy /var/run path at /run, as on any Linux system.
+    mount_or_warn(&early, "tmpfs", "/run", "tmpfs");
+    match std::fs::create_dir_all("/run/draclog") {
+        Ok(()) => {}
+        Err(e) => early.error("dracinit", &format!("cannot create /run/draclog: {e}")),
+    }
+    if let Err(e) = ensure_var_run_link(Path::new("/run"), Path::new("/var/run")) {
+        early.error("dracinit", &format!("cannot set up /var/run: {e}"));
+    } else {
+        early.info("dracinit", "/var/run ready");
+    }
+
     // Loopback up: the kernel leaves `lo` DOWN and nothing else in
     // Core brings it up, so 127.0.0.1 traffic never flows (Phase 5
     // M4: guest SSH to itself timed out). Non-fatal — services that
@@ -729,11 +779,51 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn status_description() {
         assert_eq!(describe_status(0), "exit 0");
         assert_eq!(describe_status(1 << 8), "exit 1");
         assert_eq!(describe_status(9), "killed by signal 9");
+    }
+
+    fn test_tmpdir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("dracinit-test-{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn ensure_var_run_link_cases() {
+        // Missing entirely: parent created, link made.
+        let base = test_tmpdir("var-run-missing");
+        let run = base.join("run");
+        fs::create_dir_all(&run).unwrap();
+        let var_run = base.join("var").join("run");
+        assert_eq!(ensure_var_run_link(&run, &var_run).unwrap(), "linked");
+        assert_eq!(fs::read_link(&var_run).unwrap(), run);
+        // Already correct: no change.
+        assert_eq!(
+            ensure_var_run_link(&run, &var_run).unwrap(),
+            "already linked"
+        );
+        // Wrong target: replaced.
+        let other = base.join("elsewhere");
+        fs::create_dir_all(&other).unwrap();
+        fs::remove_file(&var_run).unwrap();
+        std::os::unix::fs::symlink(&other, &var_run).unwrap();
+        assert_eq!(ensure_var_run_link(&run, &var_run).unwrap(), "relinked");
+        assert_eq!(fs::read_link(&var_run).unwrap(), run);
+        // A real directory: left alone.
+        fs::remove_file(&var_run).unwrap();
+        fs::create_dir_all(&var_run).unwrap();
+        assert_eq!(
+            ensure_var_run_link(&run, &var_run).unwrap(),
+            "real directory present"
+        );
+        assert!(var_run.is_dir() && fs::read_link(&var_run).is_err());
+        let _ = fs::remove_dir_all(&base);
     }
 }

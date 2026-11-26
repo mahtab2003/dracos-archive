@@ -123,7 +123,7 @@ def scenario_wifi(guest, chk):
     # 3. Write the wifi profile (single printf line — no heredoc over
     # the serial console, Phase 3 input-window race) and show it.
     prof = (
-        f"printf 'interface = wlan0\\nmode = wifi\\n"
+        f"printf 'interface = wlan0\\nmode = dhcp\\n"
         f"wifi-ssid = {SSID}\\n"
         f"wifi-psk = {PSK}\\n' > /etc/dracnet/{PROFILE_NAME}.conf"
     )
@@ -162,12 +162,26 @@ def scenario_wifi(guest, chk):
            f"grep -q 'ssid=\"{SSID}\"' /etc/wpa_supplicant.conf",
            "generated conf has the SSID")
     # 5. Start the REAL wpa_supplicant on wlan0 with that config.
-    ok, _ = run_rc(
-        guest, chk,
+    # Checked once, by outcome: either this invocation exits 0, or a
+    # live control socket proves the daemon is up. The second case is
+    # the driver-resend race (send_marked resends after a slow echo,
+    # Phase 3 dracsh input-window debt): the duplicate instance exits
+    # 255 with "ctrl_iface exists and seems to be in use" while the
+    # first instance owns the socket — a live daemon, not a failed
+    # start. A stale socket cannot occur on a fresh boot, and the
+    # status/list/scan checks below verify the daemon is functional.
+    mark = send_marked(
+        guest,
         "wpa_supplicant -B -i wlan0 -D nl80211 "
-        "-c /etc/wpa_supplicant.conf -f /tmp/wpa.log",
-        "real wpa_supplicant starts on wlan0")
-    if not ok:
+        "-c /etc/wpa_supplicant.conf -f /tmp/wpa.log; echo RC=$?\n")
+    started = expect_fresh(guest, r"RC=0\r\n", mark, timeout=60)
+    if not started:
+        ok2, _ = run_rc(guest, chk,
+                         "test -S /var/run/wpa_supplicant/wlan0",
+                         "daemon control socket exists after start")
+        started = ok2
+    chk.record("real wpa_supplicant starts on wlan0", started)
+    if not started:
         mark = send_marked(guest, "cat /tmp/wpa.log; echo RC=$?\n")
         expect_fresh(guest, r"RC=0\r\n", mark, timeout=30)
         return

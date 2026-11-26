@@ -18,15 +18,21 @@
 //! lease, `nft` apply, clock set) is exercised in M4. Wi-Fi
 //! ([`wifi`], M5) renders `wpa_supplicant.conf` and drives the
 //! daemon over its control interface; the radio itself is exercised
-//! in the M5 QEMU scenario.
+//! in the M5 QEMU scenario. VPN ([`vpn`], M6) parses WireGuard
+//! profiles, renders `wg setconf` configs and brings tunnels up
+//! over netlink + the `wg` binary; captive-portal detection
+//! ([`portal`], M6) probes a plain-HTTP URL and classifies the
+//! answer as online, portal, or offline.
 
 pub mod crypto;
 pub mod dhcp;
 pub mod dns;
 pub mod netlink;
+pub mod portal;
 pub mod profile;
 pub mod sys;
 pub mod time;
+pub mod vpn;
 pub mod wall;
 pub mod wifi;
 
@@ -430,6 +436,34 @@ impl Netlink {
         };
         let msg =
             netlink::build_mutation_request(sys::RTM_NEWLINK, 0, self.next_seq(), &info.to_bytes());
+        sys::send_all(self.fd, &msg)?;
+        self.await_ack(self.seq)?;
+        Ok(())
+    }
+
+    /// Create a WireGuard interface (`RTM_NEWLINK` with
+    /// `IFLA_INFO_KIND=wireguard`). Needs `CAP_NET_ADMIN`. Fails
+    /// with `EEXIST` when the name is already taken.
+    pub fn link_add_wireguard(&mut self, name: &str) -> io::Result<()> {
+        let msg = netlink::build_link_add_wireguard(name, self.next_seq());
+        sys::send_all(self.fd, &msg)?;
+        self.await_ack(self.seq)?;
+        Ok(())
+    }
+
+    /// Delete an interface (`RTM_DELLINK`). Its addresses and routes
+    /// go with it. Needs `CAP_NET_ADMIN`.
+    pub fn link_del(&mut self, name: &str) -> io::Result<()> {
+        let index = self.link_index(name)?;
+        let info = netlink::IfInfoMsg {
+            family: sys::AF_UNSPEC,
+            if_type: 0,
+            index,
+            flags: 0,
+            change: 0,
+        };
+        let msg =
+            netlink::build_mutation_request(sys::RTM_DELLINK, 0, self.next_seq(), &info.to_bytes());
         sys::send_all(self.fd, &msg)?;
         self.await_ack(self.seq)?;
         Ok(())
