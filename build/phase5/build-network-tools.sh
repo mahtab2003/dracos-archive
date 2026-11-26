@@ -79,7 +79,10 @@
 #   passed explicitly (mbedtls ships no .pc file from its Makefile).
 #   CORRECTION (M3b run 2): configure hard-fails without libcap-ng
 #   ("libcap-ng package not found") — libcap-ng 0.8.5 is built into the
-#   sysroot first (step_libcapng).
+#   sysroot first (step_libcapng). CORRECTION (M3b run 4): configure
+#   also hard-fails "libpam required but missing" — the auth-pam plugin
+#   is enabled by default. --disable-plugin-auth-pam: PAM is Phase 7's
+#   job and dracOS authenticates OpenVPN by certificate, not PAM.
 # - dropbear: --enable-bundled-libtom (bundled libtomcrypt/libtommath),
 #   zlib found in the sysroot (Phase 4 zlib 1.4, /usr/lib64 + headers).
 #   --disable-utmp/--disable-wtmp/--disable-lastlog/--disable-loginfunc:
@@ -575,6 +578,7 @@ step_openvpn() {
       --prefix=/usr --libdir=/usr/lib64 --sysconfdir=/etc \
       --disable-static --with-crypto-library=mbedtls \
       --disable-lzo --disable-lz4 --enable-iproute2 \
+      --disable-plugin-auth-pam \
       CC="$WRAP" ) || { echo "openvpn configure FAILED"; exit 1; }
   ( cd "src/openvpn-${OPENVPN_VER}" && make -j2 ) || { echo "openvpn make FAILED"; exit 1; }
   mkdir -p "$STAGING"
