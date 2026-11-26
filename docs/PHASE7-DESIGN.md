@@ -248,7 +248,21 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   the file is owned by the test process; the test now expects
   60001 only when euid==0, else ruid(). M3 regression 45/45 and
   M2 regression EXIT=0 in the same verify run (dracdo/draclogin
-  unaffected). Re-verify running in screen `dracos-p7m4-verify`.
+  unaffected). Re-verify 2026-11-26 ~21:45 UTC: M4-E2E-EXIT=1 (56/10) — the salt
+  fix worked, but the e2e's `sudo + setsid` combination forks under
+  screen (parent exits rc=0 at once; the real process is still
+  deriving the key), so every sudo'd check measured a phantom rc=0
+  and raced the key write — proven by timing (`sudo setsid sleep 5`
+  under screen: 19 ms, rc=0; `setsid --wait`: full 5 s). Same
+  section: an unprivileged stat cannot see through the 0700
+  session-key dir, so the file/dir checks failed even though the
+  file is exactly `-rw------- 60001 60001 32`. Two real bugs in the
+  same verify: dracdod's timeout grace slept 5 s unconditionally
+  (timeout+5 s; M3 regression measured 8 s for a 2 s timeout) and
+  the `key_file_roundtrip` unit test wrote for uid 60001 as uid
+  1001. Fixes committed 13c5973 (`setsid --wait`, sudo stat, polled
+  grace, test uid); full re-verify in screen `dracos-p7m4-verify2`,
+  log `build/phase7/m4-verify2.log`.
   Next: Phase 7 M5 (audit + `dracpol`) via watchdog.
 - **M5 — Audit + `dracpol`.** `draclog` audit facility (hash chain,
   `/var/log/dracaudit.log`); `dracpol` crate + `/etc/dracpol.conf`;
