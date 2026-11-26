@@ -262,6 +262,11 @@ feed "$IN" "$PW" "$PW"
 # the first fed line as the CURRENT password, and fails. Every other
 # session-key check already uses run_key_sudo for the same reason.
 check_rc "change-password back to the first password" 0 run_key_sudo "$IN" change-password
+# write_vault chowns the vault dir + file to the fixture uid (60001)
+# when run as root, by design — so hand ownership back to the
+# invoking user before the non-sudo interop steps read the vault
+# directly (same pattern as the M2 e2e after its sudo step).
+sudo -n chown -R "$(id -u):$(id -g)" "$ROOT/home/drac/.drackey"
 check_rc "session key refreshed after change-password" 0 run_key_sudo /dev/null get wifi-home
 check_rc "lock --login at the end" 0 run_key_sudo /dev/null lock --login drac
 
