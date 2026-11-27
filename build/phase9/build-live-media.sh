@@ -347,6 +347,13 @@ echo "initramfs-live: $(du -h "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cut
 # directly (Phase 3 quirk), so dracpkg runs via the sysroot loader
 # and zstd via a shim in PATH — the same pattern as the Phase 8
 # rootfs builder and the M4 verify.
+# The ISO tree is rebuilt from scratch every run: a stale $ISO_ROOT
+# from a previous run makes `cp -a $GRUB_PC $ISO_ROOT/.../grub/pc`
+# nest the tree (cp copies the dir INTO an existing dest dir), so
+# run 3 shipped grub/pc/pc + grub/efi/efi — 1,412 duplicated files,
+# +102 MB in the ISO. Wipe it here, before the repo section (which
+# writes $ISO_ROOT/repo) recreates it.
+rm -rf "$ISO_ROOT"
 REPO_WORK=$WORK/repo-build
 REPO=$ISO_ROOT/repo
 mkdir -p "$REPO_WORK/bin" "$REPO/stable/x86_64/pool" "$ISO_ROOT"
