@@ -1563,6 +1563,16 @@ fn cmd_tui(args: &[String]) -> ExitCode {
         println!("dracpkg tui 0.1.0");
         return ExitCode::SUCCESS;
     }
+    // Terminal first: the client options below load the repo signing
+    // key eagerly, and a missing key would shadow the non-tty
+    // refusal (M5 sysroot smoke failure — same class as the M3
+    // dracedit ordering bug, but the load sits in arg parsing, not
+    // in the TUI). Refuse here, before any load; `tui::run` still
+    // enters the terminal itself for the TERM/size checks.
+    if let Err(e) = dractui::Terminal::check_tty() {
+        eprintln!("dracpkg tui: {e}");
+        return ExitCode::from(1);
+    }
     let (root_arg, rest) = parse_root_opts(args);
     let root_path = root_arg.unwrap_or_else(|| {
         std::env::var("DRACPKG_ROOT")

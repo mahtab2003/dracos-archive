@@ -35,16 +35,27 @@ pub struct Terminal {
 }
 
 impl Terminal {
-    /// Enter raw mode + alternate screen. Fails cleanly (terminal
-    /// untouched) when stdin/stdout are not ttys, TERM is unknown,
-    /// or the terminal is smaller than [`MIN_COLS`]x[`MIN_ROWS`].
-    pub fn enter() -> std::io::Result<Terminal> {
+    /// Refuse a non-tty stdin/stdout WITHOUT touching termios.
+    /// CLIs whose subcommand loads config before the TUI starts
+    /// (dracpkg reads its repo signing key in arg parsing) call
+    /// this first, so the non-tty refusal fires before any load —
+    /// the same "terminal first" order `enter()` enforces inside
+    /// the apps (M3 dracedit lesson, Phase 8 M5 smoke failure).
+    pub fn check_tty() -> std::io::Result<()> {
         if !sys::is_tty(0) || !sys::is_tty(1) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
                 "dractui needs a terminal: stdin/stdout are not ttys",
             ));
         }
+        Ok(())
+    }
+
+    /// Enter raw mode + alternate screen. Fails cleanly (terminal
+    /// untouched) when stdin/stdout are not ttys, TERM is unknown,
+    /// or the terminal is smaller than [`MIN_COLS`]x[`MIN_ROWS`].
+    pub fn enter() -> std::io::Result<Terminal> {
+        Self::check_tty()?;
         let term = std::env::var("TERM").unwrap_or_default();
         let mode = if std::env::var_os("NO_COLOR").is_some() {
             ColorMode::NoColor

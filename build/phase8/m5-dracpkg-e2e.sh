@@ -299,6 +299,13 @@ TERM=xterm-256color "$BIN" tui --root "$PKGROOT" --repo "file://$REPO" --pubkey 
 HRC=$?
 check "§H non-tty exit 1" test "$HRC" -eq 1
 check_grep "§H not-a-tty message" "$ROOT/h.err" "not ttys"
+# Regression for the M5 sysroot-smoke failure: with a MISSING pubkey
+# the key load used to fire first and shadow the refusal. The tty
+# refusal must win even when the key file does not exist.
+TERM=xterm-256color "$BIN" tui --root "$PKGROOT" --repo "file://$REPO" --pubkey "$ROOT/no-such-key.pub" --state-dir "$STATE" < /dev/null >"$ROOT/h-missing-key.out" 2>"$ROOT/h-missing-key.err"
+check "§H non-tty with missing pubkey exit 1" test "$?" -eq 1
+check_grep "§H non-tty with missing pubkey message" "$ROOT/h-missing-key.err" "not ttys"
+check "§H non-tty with missing pubkey is not the key error" sh -c "! grep -q 'cannot read' \"$ROOT/h-missing-key.err\""
 "$BIN" tui --help >"$ROOT/h2.out" 2>"$ROOT/h2.err"
 check "§H --help exit 0" test "$?" -eq 0
 check_grep "§H --help usage" "$ROOT/h2.out" "usage: dracpkg tui"
