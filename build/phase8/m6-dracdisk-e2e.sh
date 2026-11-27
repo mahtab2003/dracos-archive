@@ -148,7 +148,13 @@ EOS
 disk_case b "$ROOT/b.script"
 check "§B driver exit 0" test "$(cat "$ROOT/b.rc")" -eq 0
 check_grep "§B quit marker printed" "$ROOT/b.out" "DISK-QUIT-OK"
-check_grep "§B mount refusal names the CLI command" "$ROOT/b.out" "dracdisk mount /dev/vda1 /mnt/vda1"
+# NOTE: no transcript grep for the mount-refusal text — the driver's
+# WAIT for "dracdisk mount /dev/vda1 /mnt/vda1" already proved it on
+# the reconstructed screen (and the driver exits non-zero on a WAIT
+# timeout, so "driver exit 0" above is the assertion). The diff
+# renderer fragments result-overlay text across writes, so a raw
+# grep is timing-dependent (the M4 lesson; verify run 2 failed
+# exactly this way while the WAIT had passed).
 echo "--- §C format gates ---" >>"$OUT"
 script c <<'EOS'
 WAIT dracdisk tui
@@ -176,8 +182,11 @@ EOS
 disk_case c "$ROOT/c.script"
 check "§C driver exit 0" test "$(cat "$ROOT/c.rc")" -eq 0
 check_grep "§C quit marker printed" "$ROOT/c.out" "DISK-QUIT-OK"
-check_grep "§C wrong name refused" "$ROOT/c.out" "does not match"
-check_grep "§C right name reaches the root refusal" "$ROOT/c.out" "dracdisk mkfs ext4 /dev/vda1 --force"
+# NOTE: no transcript greps for the format-gate texts — the driver's
+# WAITs for "does not match" and "dracdisk mkfs ext4 /dev/vda1
+# --force" already proved them on the reconstructed screen (same
+# M4-lesson reason as §B; verify run 2 failed both greps while the
+# WAITs had passed).
 echo "--- §D unmount confirm + refusal ---" >>"$OUT"
 script d <<'EOS'
 WAIT dracdisk tui
@@ -194,7 +203,10 @@ EOS
 disk_case d "$ROOT/d.script"
 check "§D driver exit 0" test "$(cat "$ROOT/d.rc")" -eq 0
 check_grep "§D quit marker printed" "$ROOT/d.out" "DISK-QUIT-OK"
-check_grep "§D unmount refusal names the CLI command" "$ROOT/d.out" "dracdisk umount /"
+# NOTE: no transcript grep for the unmount-refusal text — the
+# driver's WAIT for "dracdisk umount /" already proved it on the
+# reconstructed screen (same M4-lesson reason as §B; §D's grep only
+# passed in run 2 by write-coalescing luck).
 else
   log "SKIP: §B/§C/§D non-root refusals (running as root — the VPS verify runs as ubuntu)"
 fi
