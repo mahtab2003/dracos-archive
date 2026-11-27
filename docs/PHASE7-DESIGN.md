@@ -336,6 +336,57 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
 - **M6 — `dracbox` + QEMU integration.** `dracbox` crate;
   kernel-config check (+ rebuild if needed); new Core rootfs;
   `build/phase7/test-p7-boot.py` scenarios.
+  **Kernel check 2026-11-27:** `CONFIG_SECCOMP=y` +
+  `CONFIG_SECCOMP_FILTER=y`, but `CONFIG_USER_NS` was NOT set —
+  rebuild started in screen `dracos-kernel-p7m6`
+  (`build/phase7/config-kernel-userns.sh` + `build-kernel-userns.sh`;
+  config change only, same sources, `.config` backed up to
+  `.config.p7m6`, old bzImage kept as
+  `bzImage-6.18.65-dracos-p5wifi`).
+  **`dracbox` implementation DONE 2026-11-27, VPS verify pending:**
+  new crate `dracbox` (`sys.rs` FFI; `seccomp.rs` BPF builder;
+  `lib.rs` run flow; `main.rs` CLI `dracbox [--net=none]
+  [--ro-root] [--mem-mb=N] [--cpu-sec=N] [--nofile=N] --
+  <cmd...>`). Namespaces user/mount/PID/IPC/UTS (+ net with
+  `--net=none`); seccomp default-deny allowlist (~150 syscalls)
+  with an arg-checked `clone` (namespace bits masked out) and
+  `clone3`/`unshare`/`setns`/`bpf`/`ptrace`/`mount`/`init_module`/
+  `keyctl`/`reboot`/`io_uring_*` denied (die SIGSYS); fresh
+  `/proc` (`hidepid=2`) + minimal `/dev`; hostname `dracbox`;
+  `--ro-root` bind-remounts `/` read-only after the `/proc` +
+  `/dev` mounts; `PR_SET_NO_NEW_PRIVS`; rlimits; exit status
+  propagated (code, or 128+signal); every run audited
+  best-effort as `dracbox.run` (program name + flags only —
+  never argv, which can carry secrets). Added to the workspace +
+  sysroot binary lists (+ a `dracbox` smoke in `build-sysroot.sh`
+  verify). E2E `build/phase7/m6-dracbox-e2e.sh` (§A CLI/exit
+  codes, §B uid 0/PID 1/hostname/`/proc`, §C `/dev`, §D ro-root,
+  §E net-none/inherit, §F seccomp kills + python3 under the
+  filter, §G rlimits, §H audit + secret-never-logged, §I
+  hygiene); verify script `build/phase7/m6-verify.sh` (fmt →
+  workspace → build → M6 e2e → M5/M4/M3/M2 regressions →
+  sysroot). REAL BUGS found + fixed during implementation
+  (proven on the VPS, not just locally): (1) a process writing
+  its OWN `/proc/self/setgroups` is refused EPERM on Ubuntu
+  22.04 (uid 1001) — the maps are now written by the PARENT
+  over a pipe handshake (bwrap/util-linux pattern; `unshare
+  --map-root-user` proves it works there); (2) `mknod` in an
+  unprivileged user namespace is refused EPERM by Ubuntu's
+  AppArmor userns mediation — `/dev` nodes are now bind-mounted
+  from the host's `/dev` via a staging dir (per-node staging:
+  binding whole `/dev` fails on its locked submounts; staging
+  binds are unmounted + removed afterwards); (3) this host's
+  glibc 2.39 has no `seccomp` symbol — the filter is installed
+  via the raw `syscall(317)`. Local: fmt clean, dracbox lib
+  9/9 (+ 2 ignored: the `run()` end-to-end tests need a
+  permissive host — this dev VM is nested in a userns under an
+  outer seccomp filter that refuses the `/proc` mount, proven by
+  CLI probe; the VPS e2e is the arbiter), workspace 593 passed
+  / 7 failed (the 7 known local-only failures: 1 chmod-as-root
+  + 6 dracnet fake-server/live-NTP). Limits (documented, not
+  bugs): no `/dev/pts` (no pty in v1), env inherited, `clone3` /
+  `openat2` / `io_uring_*` / `setuid` family denied, `--ro-root`
+  also makes `/tmp` read-only (one filesystem).
 - **M7 — Gate.** `build/phase7/run-p7-gate.sh`; security review;
   `docs/PHASE7-REPORT.md`; commit. Phase 7 DONE only when the gate
   passes (rule 4).

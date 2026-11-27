@@ -78,7 +78,7 @@ step_build() {
     cargo build --release --workspace 2>&1 | tee "$LOG.build"
   test "${PIPESTATUS[0]}" -eq 0 || { echo "CARGO BUILD FAILED"; exit 1; }
   echo "=== cargo build exit 0 ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox; do
     [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
     echo "$b: $(stat -c %s "$OUT/$b") bytes"
   done
@@ -90,11 +90,11 @@ step_verify() {
   [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== linkage (readelf -d NEEDED) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox; do
     echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox; do
     max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "$b: max $max"
     case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
@@ -214,6 +214,20 @@ EOF
     && { echo "FAIL: drackey get accepted a wrong password"; rm -rf "$SMOKE2"; exit 1; }
   echo "drackey init/set/get round-trip + wrong-password refusal: OK"
   rm -rf "$SMOKE2"
+  echo "=== dracbox smoke (sysroot loader) ==="
+  # Phase 7 M6: the sysroot dracbox runs /bin/true and a shell that
+  # must see itself as PID 1; the audit log is a temp file
+  # (DRAC_AUDIT_LOG) so the smoke never touches /var/log.
+  SMOKE3=$(mktemp -d /tmp/p7m6-smoke.XXXXXX)
+  DRACBOX_RUN="env DRAC_AUDIT_LOG=$SMOKE3/audit.log $LOADER --library-path $LIBPATH $OUT/dracbox"
+  $DRACBOX_RUN -- /bin/true \
+    || { echo "dracbox true smoke FAILED"; rm -rf "$SMOKE3"; exit 1; }
+  $DRACBOX_RUN --net=none --ro-root -- /bin/sh -c 'echo $$' > "$SMOKE3/pid.out" 2>&1 \
+    || { echo "dracbox pid-ns smoke FAILED"; cat "$SMOKE3/pid.out"; rm -rf "$SMOKE3"; exit 1; }
+  grep -q "^1$" "$SMOKE3/pid.out" || { echo "dracbox did not run as PID 1"; cat "$SMOKE3/pid.out"; rm -rf "$SMOKE3"; exit 1; }
+  grep -q "dracbox.run" "$SMOKE3/audit.log" || { echo "dracbox audit record missing"; cat "$SMOKE3/audit.log" 2>/dev/null; rm -rf "$SMOKE3"; exit 1; }
+  echo "dracbox true + pid-1 + audit: OK"
+  rm -rf "$SMOKE3"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 

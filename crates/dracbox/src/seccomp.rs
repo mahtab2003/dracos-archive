@@ -1,0 +1,495 @@
+//! Seccomp default-deny filter for the sandboxed process.
+//!
+//! Built as classic BPF (`sock_filter` array) and installed with
+//! `seccomp(2)` immediately before `execve` — every setup syscall
+//! (unshare, mount, prctl) happens first, so the filter only governs
+//! the sandboxed program.
+//!
+//! Structure:
+//!   1. Load `arch` from `seccomp_data`; anything but x86_64 is killed
+//!      (the filter is arch-specific; a 32-bit compat syscall must
+//!      never slip past it).
+//!   2. Load the syscall number; a linear `JEQ` scan over the
+//!      allowlist; a match returns `SECCOMP_RET_ALLOW`.
+//!   3. `clone(2)` is special-cased: it is allowed only when none of
+//!      the namespace-creation bits is set in `args[0]` (checked with
+//!      a BPF `AND` over the low 32 bits of `args[0]` at offset 16).
+//!      `clone3`, `unshare`, `setns`, `bpf`, `ptrace`, `mount`,
+//!      `init_module`, `keyctl`, `reboot`, `kexec_load`, `io_uring_*`,
+//!      `open_tree`/`move_mount`/`fsopen` and friends are simply not
+//!      in the allowlist, so they die with `SIGSYS`.
+//!   4. Anything else returns `SECCOMP_RET_KILL_PROCESS`.
+//!
+//! The allowlist is deliberately the set a dynamically-linked glibc
+//! binary needs for ordinary work (shell, coreutils, Python): file,
+//! process, signal, timer, socket, epoll, inotify and futex calls.
+//! Deliberately absent on top of the escape set above: `openat2`,
+//! `sync`, `setuid`/`setgid` family, `capset`, `mknod`, `chroot`,
+//! `pivot_root`, `swapon`, `acct`, `name_to_handle_at`,
+//! `open_by_handle_at`, `process_vm_readv/writev`, `pidfd_getfd`,
+//! `memfd_secret`, `userfaultfd`, `landlock_*`, `fanotify_*`,
+//! `clock_settime`, `setgroups`. If a legitimate program needs one
+//! of these, it dies loudly (SIGSYS) instead of silently escaping —
+//! that is the v1 contract, recorded in the design doc.
+
+use crate::sys::{
+    SockFilter, AUDIT_ARCH_X86_64, CLONE_NEWNS_MASK, SECCOMP_RET_ALLOW, SECCOMP_RET_KILL_PROCESS,
+};
+
+// BPF instruction classes / operations (linux/filter.h).
+const BPF_LD: u16 = 0x00;
+const BPF_JMP: u16 = 0x05;
+const BPF_RET: u16 = 0x06;
+const BPF_ALU: u16 = 0x04;
+const BPF_W: u16 = 0x00;
+const BPF_ABS: u16 = 0x20;
+const BPF_JEQ: u16 = 0x10;
+const BPF_K: u16 = 0x00;
+const BPF_AND: u16 = 0x50;
+const BPF_A: u16 = 0x10;
+
+/// x86_64 syscall numbers allowed inside the sandbox.
+pub const ALLOWLIST: &[u32] = &[
+    0,  // read
+    1,  // write
+    2,  // open
+    3,  // close
+    4,  // stat
+    5,  // fstat
+    6,  // lstat
+    7,  // poll
+    8,  // lseek
+    9,  // mmap
+    10, // mprotect
+    11, // munmap
+    12, // brk
+    13, // rt_sigaction
+    14, // rt_sigprocmask
+    15, // rt_sigreturn
+    16, // ioctl
+    17, // pread64
+    18, // pwrite64
+    19, // readv
+    20, // writev
+    21, // access
+    22, // pipe
+    23, // select
+    24, // sched_yield
+    25, // mremap
+    26, // msync
+    27, // mincore
+    28, // madvise
+    29, // shmget
+    30, // shmat
+    31, // shmctl
+    32, // dup
+    33, // dup2
+    34, // pause
+    35, // nanosleep
+    36, // getitimer
+    37, // alarm
+    38, // setitimer
+    39, // getpid
+    40, // sendfile
+    41, // socket
+    42, // connect
+    43, // accept
+    44, // sendto
+    45, // recvfrom
+    46, // sendmsg
+    47, // recvmsg
+    48, // shutdown
+    49, // bind
+    50, // listen
+    51, // getsockname
+    52, // getpeername
+    53, // socketpair
+    54, // setsockopt
+    55, // getsockopt
+    // 56 clone — special-cased below, not in the plain list.
+    57,  // fork
+    58,  // vfork
+    59,  // execve
+    60,  // exit
+    61,  // wait4
+    62,  // kill
+    63,  // uname
+    64,  // semget
+    65,  // semop
+    66,  // semctl
+    67,  // shmdt
+    68,  // msgget
+    69,  // msgsnd
+    70,  // msgrcv
+    71,  // msgctl
+    72,  // fcntl
+    73,  // flock
+    74,  // fsync
+    75,  // fdatasync
+    76,  // truncate
+    77,  // ftruncate
+    78,  // getdents
+    79,  // getcwd
+    80,  // chdir
+    81,  // fchdir
+    82,  // rename
+    83,  // mkdir
+    84,  // rmdir
+    85,  // creat
+    86,  // link
+    87,  // unlink
+    88,  // symlink
+    89,  // readlink
+    90,  // chmod
+    91,  // fchmod
+    95,  // umask
+    96,  // gettimeofday
+    97,  // getrlimit
+    98,  // getrusage
+    99,  // sysinfo
+    100, // times
+    102, // getuid
+    104, // getgid
+    107, // geteuid
+    108, // getegid
+    109, // setpgid
+    110, // getppid
+    111, // getpgrp
+    112, // setsid
+    115, // getgroups
+    118, // getresuid
+    120, // getresgid
+    121, // getpgid
+    124, // getsid
+    127, // rt_sigpending
+    128, // rt_sigtimedwait
+    129, // rt_sigqueueinfo
+    130, // rt_sigsuspend
+    131, // sigaltstack
+    137, // statfs
+    138, // fstatfs
+    140, // getpriority
+    141, // setpriority
+    142, // sched_setparam
+    143, // sched_getparam
+    144, // sched_setscheduler
+    145, // sched_getscheduler
+    146, // sched_get_priority_max
+    147, // sched_get_priority_min
+    148, // sched_rr_get_interval
+    149, // mlock
+    150, // munlock
+    151, // mlockall
+    152, // munlockall
+    157, // prctl
+    158, // arch_prctl
+    160, // setrlimit
+    186, // gettid
+    187, // readahead
+    188, // setxattr
+    189, // lsetxattr
+    190, // fsetxattr
+    191, // getxattr
+    192, // lgetxattr
+    193, // fgetxattr
+    194, // listxattr
+    195, // llistxattr
+    196, // flistxattr
+    197, // removexattr
+    198, // lremovexattr
+    199, // fremovexattr
+    200, // tkill
+    201, // time
+    202, // futex
+    203, // sched_setaffinity
+    204, // sched_getaffinity
+    205, // set_thread_area
+    206, // io_setup
+    207, // io_destroy
+    208, // io_getevents
+    209, // io_submit
+    210, // io_cancel
+    211, // get_thread_area
+    213, // epoll_create
+    217, // getdents64
+    218, // set_tid_address
+    219, // restart_syscall
+    220, // semtimedop
+    221, // fadvise64
+    222, // timer_create
+    223, // timer_settime
+    224, // timer_gettime
+    225, // timer_getoverrun
+    226, // timer_delete
+    228, // clock_gettime
+    229, // clock_getres
+    230, // clock_nanosleep
+    231, // exit_group
+    232, // epoll_wait
+    233, // epoll_ctl
+    234, // tgkill
+    235, // utimes
+    240, // mq_open
+    241, // mq_unlink
+    242, // mq_timedsend
+    243, // mq_timedreceive
+    244, // mq_notify
+    245, // mq_getsetattr
+    247, // waitid
+    253, // inotify_init
+    254, // inotify_add_watch
+    255, // inotify_rm_watch
+    257, // openat
+    258, // mkdirat
+    260, // fchownat
+    261, // futimesat
+    262, // newfstatat
+    263, // unlinkat
+    264, // renameat
+    265, // linkat
+    266, // symlinkat
+    267, // readlinkat
+    268, // fchmodat
+    269, // faccessat
+    270, // pselect6
+    271, // ppoll
+    273, // set_robust_list
+    274, // get_robust_list
+    275, // splice
+    276, // tee
+    277, // sync_file_range
+    278, // vmsplice
+    280, // utimensat
+    281, // epoll_pwait
+    282, // signalfd
+    283, // timerfd_create
+    284, // eventfd
+    285, // fallocate
+    286, // timerfd_settime
+    287, // timerfd_gettime
+    288, // accept4
+    289, // signalfd4
+    290, // eventfd2
+    291, // epoll_create1
+    292, // dup3
+    293, // pipe2
+    294, // inotify_init1
+    295, // preadv
+    296, // pwritev
+    297, // rt_tgsigqueueinfo
+    299, // recvmmsg
+    302, // prlimit64
+    306, // syncfs
+    307, // sendmmsg
+    309, // getcpu
+    314, // sched_setattr
+    315, // sched_getattr
+    316, // renameat2
+    318, // getrandom
+    319, // memfd_create
+    322, // execveat
+    324, // membarrier
+    325, // mlock2
+    326, // copy_file_range
+    327, // preadv2
+    328, // pwritev2
+    329, // pkey_mprotect
+    330, // pkey_alloc
+    331, // pkey_free
+    332, // statx
+    334, // rseq
+    434, // pidfd_open
+    436, // close_range
+    439, // faccessat2
+    441, // epoll_pwait2
+];
+
+/// Syscalls that must never be allowed (defense-in-depth list, also
+/// asserted by the unit tests — if one of these ever appears in
+/// [`ALLOWLIST`], the test fails loudly).
+pub const DENYLIST: &[u32] = &[
+    56,  // clone — allowed only via the arg-checked path, never plain
+    101, // ptrace
+    133, // mknod
+    155, // pivot_root
+    161, // chroot
+    165, // mount
+    166, // umount2
+    167, // swapon
+    168, // swapoff
+    169, // reboot
+    172, // iopl
+    173, // ioperm
+    175, // init_module
+    176, // delete_module
+    246, // kexec_load
+    248, // add_key
+    249, // request_key
+    250, // keyctl
+    272, // unshare
+    298, // perf_event_open
+    308, // setns
+    310, // process_vm_readv
+    311, // process_vm_writev
+    313, // finit_module
+    317, // seccomp
+    320, // kexec_file_load
+    321, // bpf
+    323, // userfaultfd
+    424, // pidfd_send_signal
+    425, // io_uring_setup
+    426, // io_uring_enter
+    427, // io_uring_register
+    428, // open_tree
+    429, // move_mount
+    430, // fsopen
+    431, // fsconfig
+    432, // fsmount
+    433, // fspick
+    435, // clone3
+    437, // openat2
+    438, // pidfd_getfd
+    442, // mount_setattr
+    444, // landlock_create_ruleset
+    445, // landlock_add_rule
+    446, // landlock_restrict_self
+    447, // memfd_secret
+];
+
+fn stmt(code: u16, k: u32) -> SockFilter {
+    SockFilter {
+        code,
+        jt: 0,
+        jf: 0,
+        k,
+    }
+}
+
+fn jump(code: u16, k: u32, jt: u8, jf: u8) -> SockFilter {
+    SockFilter { code, jt, jf, k }
+}
+
+/// Build the default-deny seccomp filter program.
+///
+/// Layout: arch check, syscall-number load, one `JEQ`+`ALLOW` pair
+/// per allowlisted number, the arg-checked `clone` block, then a
+/// final `KILL_PROCESS` return.
+pub fn build_filter() -> Vec<SockFilter> {
+    let mut prog: Vec<SockFilter> = Vec::new();
+    // Load arch (offset 4 in seccomp_data).
+    prog.push(stmt(BPF_LD | BPF_W | BPF_ABS, 4));
+    // If arch == x86_64, skip the KILL; else fall through to it.
+    prog.push(jump(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
+    prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_KILL_PROCESS));
+    // Load syscall number (offset 0).
+    prog.push(stmt(BPF_LD | BPF_W | BPF_ABS, 0));
+    // Plain allowlist: JEQ nr, skip 0 on match (fall to ALLOW),
+    // skip 1 on mismatch (next check).
+    for &nr in ALLOWLIST {
+        prog.push(jump(BPF_JMP | BPF_JEQ | BPF_K, nr, 0, 1));
+        prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_ALLOW));
+    }
+    // clone(56): JEQ 56, skip 0 on match (fall into the arg check),
+    // skip 5 on mismatch (past the whole block: LD, AND, JEQ, KILL,
+    // ALLOW).
+    prog.push(jump(BPF_JMP | BPF_JEQ | BPF_K, 56, 0, 5));
+    // Load low 32 bits of args[0] (offset 16 in seccomp_data).
+    prog.push(stmt(BPF_LD | BPF_W | BPF_ABS, 16));
+    // Mask off everything but the namespace-creation bits.
+    prog.push(stmt(BPF_ALU | BPF_AND | BPF_K, CLONE_NEWNS_MASK));
+    // If masked flags == 0, skip the KILL (land on ALLOW); else KILL.
+    prog.push(jump(BPF_JMP | BPF_JEQ | BPF_K, 0, 1, 0));
+    prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_KILL_PROCESS));
+    prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_ALLOW));
+    // Default deny.
+    prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_KILL_PROCESS));
+    prog
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_starts_with_arch_check() {
+        let prog = build_filter();
+        // LD arch.
+        assert_eq!(prog[0].code, BPF_LD | BPF_W | BPF_ABS);
+        assert_eq!(prog[0].k, 4);
+        // JEQ AUDIT_ARCH_X86_64, skip 1 on match (past the KILL).
+        assert_eq!(prog[1].code, BPF_JMP | BPF_JEQ | BPF_K);
+        assert_eq!(prog[1].k, AUDIT_ARCH_X86_64);
+        assert_eq!(prog[1].jt, 1);
+        assert_eq!(prog[1].jf, 0);
+        // KILL for a wrong arch.
+        assert_eq!(prog[2].code, BPF_RET | BPF_A);
+        assert_eq!(prog[2].k, SECCOMP_RET_KILL_PROCESS);
+        // LD syscall number.
+        assert_eq!(prog[3].code, BPF_LD | BPF_W | BPF_ABS);
+        assert_eq!(prog[3].k, 0);
+    }
+
+    #[test]
+    fn filter_ends_with_default_deny() {
+        let prog = build_filter();
+        let last = prog.last().unwrap();
+        assert_eq!(last.code, BPF_RET | BPF_A);
+        assert_eq!(last.k, SECCOMP_RET_KILL_PROCESS);
+    }
+
+    #[test]
+    fn allowlist_has_no_denied_syscall() {
+        for &nr in DENYLIST {
+            // clone(56) is the one deliberate exception: it is handled
+            // by the arg-checked block, never by the plain scan.
+            if nr == 56 {
+                continue;
+            }
+            assert!(
+                !ALLOWLIST.contains(&nr),
+                "syscall {nr} is on both lists — the filter would allow it"
+            );
+        }
+    }
+
+    #[test]
+    fn allowlist_covers_the_basics() {
+        // A shell + coreutils must be able to run: without these the
+        // sandbox is unusable, so they are pinned here.
+        for nr in [
+            0, 1, 2, 3, 5, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 21, 39, 57, 59, 60, 61, 62, 72,
+            78, 79, 80, 87, 89, 102, 107, 202, 218, 228, 231, 257, 262, 318, 334,
+        ] {
+            assert!(
+                ALLOWLIST.contains(&nr),
+                "syscall {nr} missing from allowlist"
+            );
+        }
+    }
+
+    #[test]
+    fn clone_block_checks_namespace_bits() {
+        let prog = build_filter();
+        // The clone dispatch is the JEQ 56 just before the final
+        // KILL; find it by scanning for k == 56 with JEQ code.
+        let pos = prog
+            .iter()
+            .position(|f| f.code == (BPF_JMP | BPF_JEQ | BPF_K) && f.k == 56)
+            .expect("clone dispatch missing");
+        // Skip 5 on mismatch: LD, AND, JEQ, KILL, ALLOW.
+        assert_eq!(prog[pos].jf, 5);
+        // LD args[0] at offset 16.
+        assert_eq!(prog[pos + 1].code, BPF_LD | BPF_W | BPF_ABS);
+        assert_eq!(prog[pos + 1].k, 16);
+        // AND with the namespace mask.
+        assert_eq!(prog[pos + 2].code, BPF_ALU | BPF_AND | BPF_K);
+        assert_eq!(prog[pos + 2].k, CLONE_NEWNS_MASK);
+        // JEQ 0: skip 1 (past KILL) on match, fall to KILL otherwise.
+        assert_eq!(prog[pos + 3].code, BPF_JMP | BPF_JEQ | BPF_K);
+        assert_eq!(prog[pos + 3].k, 0);
+        assert_eq!(prog[pos + 3].jt, 1);
+        assert_eq!(prog[pos + 3].jf, 0);
+        assert_eq!(prog[pos + 4].k, SECCOMP_RET_KILL_PROCESS);
+        assert_eq!(prog[pos + 5].k, SECCOMP_RET_ALLOW);
+    }
+}

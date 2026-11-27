@@ -1,0 +1,17 @@
+[package]
+name = "dracbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS sandbox wrapper: user/mount/PID/net/IPC/UTS namespaces, default-deny seccomp, read-only root"
+
+[[bin]]
+name = "dracbox"
+path = "src/main.rs"
+
+[lib]
+name = "dracbox"
+path = "src/lib.rs"
+
+[dependencies]
+draclog = { path = "../draclog" }
