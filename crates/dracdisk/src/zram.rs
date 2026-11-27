@@ -211,16 +211,51 @@ pub fn cmd_zram_off(
     Ok(())
 }
 
-/// `dracdisk zram status [--device N]`
-pub fn cmd_zram_status(
+/// One zram device's status as data (the `dracdisk tui` view reads
+/// this; `cmd_zram_status` prints it — one implementation).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZramStatus {
+    pub index: u32,
+    pub disksize: u64,
+    pub algorithm: String,
+    pub mem_used: u64,
+    pub orig_data: u64,
+    pub compr_data: u64,
+    pub swap_active: bool,
+}
+
+impl ZramStatus {
+    /// Display lines, in the `zram status` shape.
+    pub fn lines(&self) -> Vec<String> {
+        vec![
+            format!("zram{}:", self.index),
+            format!("  disksize      {} bytes", self.disksize),
+            format!("  algorithm     {}", self.algorithm),
+            format!("  mem_used      {} bytes", self.mem_used),
+            format!("  orig_data     {} bytes", self.orig_data),
+            format!("  compr_data    {} bytes", self.compr_data),
+            format!(
+                "  swap active   {}",
+                if self.swap_active { "yes" } else { "no" }
+            ),
+        ]
+    }
+}
+
+/// Read one zram device's status. Errors when the sysfs device is
+/// absent (kernel ZRAM not enabled, or the wrong index).
+pub fn status_data(
     index: u32,
     sys_root: &Path,
     proc_root: &Path,
     cfg: &OpsConfig,
-) -> Result<(), String> {
+) -> Result<ZramStatus, String> {
     let paths = zram_paths(sys_root, &cfg.dev_root, index);
     if !paths.sys_dir.is_dir() {
-        return Err(format!("no zram device at {}", paths.sys_dir.display()));
+        return Err(format!(
+            "no zram device at {} (kernel ZRAM not enabled?)",
+            paths.sys_dir.display()
+        ));
     }
     let disksize = read_attr_u64(&paths.sys_dir, "disksize")?;
     let algorithm =
@@ -228,20 +263,28 @@ pub fn cmd_zram_status(
     let mem_used = read_attr_u64(&paths.sys_dir, "mem_used_total").unwrap_or(0);
     let orig = read_attr_u64(&paths.sys_dir, "orig_data_size").unwrap_or(0);
     let compr = read_attr_u64(&paths.sys_dir, "compr_data_size").unwrap_or(0);
-    println!("zram{index}:");
-    println!("  disksize      {} bytes", disksize);
-    println!("  algorithm     {algorithm}");
-    println!("  mem_used      {} bytes", mem_used);
-    println!("  orig_data     {} bytes", orig);
-    println!("  compr_data    {} bytes", compr);
-    println!(
-        "  swap active   {}",
-        if in_swaps(&paths.dev_node, proc_root) {
-            "yes"
-        } else {
-            "no"
-        }
-    );
+    Ok(ZramStatus {
+        index,
+        disksize,
+        algorithm,
+        mem_used,
+        orig_data: orig,
+        compr_data: compr,
+        swap_active: in_swaps(&paths.dev_node, proc_root),
+    })
+}
+
+/// `dracdisk zram status [--device N]`
+pub fn cmd_zram_status(
+    index: u32,
+    sys_root: &Path,
+    proc_root: &Path,
+    cfg: &OpsConfig,
+) -> Result<(), String> {
+    let st = status_data(index, sys_root, proc_root, cfg)?;
+    for line in st.lines() {
+        println!("{line}");
+    }
     Ok(())
 }
 
@@ -311,6 +354,46 @@ mod tests {
         .unwrap();
         assert!(in_swaps(Path::new("/dev/zram0"), &base));
         assert!(!in_swaps(Path::new("/dev/zram1"), &base));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn status_data_reads_fabricated_sysfs() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let base = std::env::temp_dir().join(format!(
+            "dracdisk-zram-status-test-{}-{n}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let sys = base.join("sys");
+        let proc = base.join("proc");
+        let dev = base.join("dev");
+        fs::create_dir_all(sys.join("block/zram0")).unwrap();
+        fs::create_dir_all(&proc).unwrap();
+        fs::create_dir_all(&dev).unwrap();
+        fs::write(sys.join("block/zram0/disksize"), "268435456\n").unwrap();
+        fs::write(sys.join("block/zram0/comp_algorithm"), "lz4\n").unwrap();
+        fs::write(sys.join("block/zram0/mem_used_total"), "4096\n").unwrap();
+        fs::write(sys.join("block/zram0/orig_data_size"), "8192\n").unwrap();
+        fs::write(sys.join("block/zram0/compr_data_size"), "2048\n").unwrap();
+        fs::write(
+            proc.join("swaps"),
+            "Filename\t\t\t\tType\t\tSize\tUsed\tPriority\n/dev/zram0                              partition\t262140\t0\t-2\n",
+        )
+        .unwrap();
+        let cfg = OpsConfig::new(proc.clone(), dev, None);
+        let st = status_data(0, &sys, &proc, &cfg).unwrap();
+        assert_eq!(st.index, 0);
+        assert_eq!(st.disksize, 268_435_456);
+        assert_eq!(st.algorithm, "lz4");
+        assert_eq!(st.mem_used, 4096);
+        assert_eq!(st.orig_data, 8192);
+        assert_eq!(st.compr_data, 2048);
+        assert!(st.swap_active);
+        assert!(st.lines().iter().any(|l| l.contains("268435456")));
+        assert!(status_data(1, &sys, &proc, &cfg).is_err());
         let _ = fs::remove_dir_all(&base);
     }
 }

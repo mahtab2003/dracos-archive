@@ -21,6 +21,7 @@ pub mod quota;
 pub mod sha256;
 pub mod snapshot;
 pub mod sysfs;
+pub mod tui;
 pub mod zram;
 
 use std::fs::File;

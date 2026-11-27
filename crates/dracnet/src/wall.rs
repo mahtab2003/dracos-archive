@@ -304,6 +304,39 @@ pub fn apply(script: &str) -> io::Result<()> {
     apply_with_nft(Path::new("nft"), script)
 }
 
+/// Remove the dracwall table (`nft delete table inet dracwall`),
+/// i.e. turn the firewall off. A missing table is not an error —
+/// the firewall is already off. Any other failure (including a
+/// missing `nft` binary) is an error, reported verbatim.
+pub fn remove() -> io::Result<()> {
+    remove_with_nft(Path::new("nft"))
+}
+
+/// `remove` with an explicit `nft` path (the stub-nft test seam,
+/// mirroring `apply_with_nft`).
+pub fn remove_with_nft(nft_path: &Path) -> io::Result<()> {
+    let out = Command::new(nft_path)
+        .arg("delete")
+        .arg("table")
+        .arg("inet")
+        .arg("dracwall")
+        .output()?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    // nft reports a missing table as "No such file or directory";
+    // that means off already, not a failure.
+    if stderr.contains("No such file or directory") {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "nft delete table failed (exit {}): {}",
+        out.status,
+        stderr.trim()
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,6 +427,74 @@ mod tests {
         let text = render(&WallConfig::default());
         let e = apply_with_nft(Path::new("/bin/false"), &text).unwrap_err();
         assert!(e.to_string().contains("nft check failed"));
+    }
+
+    /// Stub `nft` helper for the remove tests: logs its argv, exits
+    /// with `code`, prints `stderr` to stderr.
+    fn stub_nft(dir: &Path, code: i32, stderr: &str) -> std::path::PathBuf {
+        let log = dir.join("calls.log");
+        let stub = dir.join("nft");
+        std::fs::write(
+            &stub,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> {}\necho \"{}\" >&2\nexit {}\n",
+                log.display(),
+                stderr,
+                code
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        stub
+    }
+
+    fn fresh_dir(tag: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("dracwall-remove-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn remove_with_stub_nft_deletes_the_table() {
+        let dir = fresh_dir("ok");
+        let log = dir.join("calls.log");
+        let stub = stub_nft(&dir, 0, "");
+        remove_with_nft(&stub).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap().trim(),
+            "delete table inet dracwall"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn remove_with_stub_nft_missing_table_is_ok() {
+        let dir = fresh_dir("missing");
+        let stub = stub_nft(
+            &dir,
+            1,
+            "Error: Could not process rule: No such file or directory",
+        );
+        remove_with_nft(&stub).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn remove_with_stub_nft_other_failure_is_an_error() {
+        let dir = fresh_dir("fail");
+        let stub = stub_nft(&dir, 1, "Error: syntax error, unexpected junk");
+        let e = remove_with_nft(&stub).unwrap_err();
+        assert!(e.to_string().contains("nft delete table failed"));
+        assert!(e.to_string().contains("syntax error"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn remove_with_missing_nft_binary_is_an_error() {
+        let e = remove_with_nft(Path::new("/nonexistent/nft")).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
     }
 
     #[test]

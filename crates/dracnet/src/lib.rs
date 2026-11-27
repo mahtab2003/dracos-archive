@@ -36,6 +36,7 @@ pub mod portal;
 pub mod profile;
 pub mod sys;
 pub mod time;
+pub mod tui;
 pub mod vpn;
 pub mod wall;
 pub mod wifi;

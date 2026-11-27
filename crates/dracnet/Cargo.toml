@@ -6,6 +6,7 @@ license.workspace = true
 description = "dracOS network manager: netlink, DHCP/DNS packet layers, profiles, dracwall firewall, dractime SNTP (Phase 5, M2)"
 
 [dependencies]
+dractui = { path = "../dractui" }
 
 [[bin]]
 name = "dracnet"

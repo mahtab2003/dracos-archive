@@ -19,6 +19,7 @@
 //!   dracnet vpn show <name>|genconf <name>|up <name>|down <if>|status [if]
 //!   dracnet portal <url> [--expect MARKER] [--timeout SECS]
 //!   dracnet offline on|off|status
+//!   dracnet tui
 //!
 //! Read operations need no privileges; `set`/`add`/`del`/`apply`
 //! need `CAP_NET_ADMIN` (root in the guest); `time set` needs
@@ -69,6 +70,7 @@ fn usage() -> ! {
     eprintln!("  dracnet vpn show <name>|genconf <name>|up <name>|down <if>|status [if]");
     eprintln!("  dracnet portal <url> [--expect MARKER] [--timeout SECS]");
     eprintln!("  dracnet offline on|off|status");
+    eprintln!("  dracnet tui");
     std::process::exit(2);
 }
 
@@ -280,12 +282,42 @@ fn parse_wall_flags(args: &[String]) -> WallConfig {
     )
 }
 
+fn cmd_tui(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("dracnet tui 0.1.0 — dracOS network manager front-end");
+        println!("usage: dracnet tui");
+        println!("  Interfaces / Profiles / Firewall views. u/d brings an interface up/down, p applies a profile, f toggles the firewall, o goes offline, q quits.");
+        return 0;
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("dracnet tui 0.1.0");
+        return 0;
+    }
+    // Terminal first: refuse a non-tty before any load, so nothing
+    // (profile parsing, netlink) can shadow the refusal (the M5
+    // sysroot smoke failure class).
+    if let Err(e) = dractui::Terminal::check_tty() {
+        eprintln!("dracnet tui: {e}");
+        return 1;
+    }
+    if !args.is_empty() {
+        usage();
+    }
+    dracnet::tui::run(dracnet::tui::TuiArgs {
+        profile_dir: profile_dir(),
+        resolv_conf: resolv_conf_path(),
+    })
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
         usage();
     }
     match args[0].as_str() {
+        "tui" => {
+            std::process::exit(cmd_tui(&args[1..]));
+        }
         "dhcp" => {
             let iface = args.get(1).map(|s| s.as_str()).unwrap_or_else(|| usage());
             let prof = profile::Profile {

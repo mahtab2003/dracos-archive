@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "dracOS disk tool: MBR/GPT inspection, block-device listing, mounts, filesystems, mkfs/mount/fsck/resize wrappers, and LUKS2 (luksFormat/luksOpen/luksClose/luksDump)"
 
+[dependencies]
+dractui = { path = "../dractui" }
+
 [[bin]]
 name = "dracdisk"
 path = "src/main.rs"

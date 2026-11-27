@@ -37,6 +37,9 @@ dependencies = [
 [[package]]
 name = "dracdisk"
 version = "0.1.0"
+dependencies = [
+ "dractui",
+]
 
 [[package]]
 name = "dracdo"
@@ -96,6 +99,9 @@ dependencies = [
 [[package]]
 name = "dracnet"
 version = "0.1.0"
+dependencies = [
+ "dractui",
+]
 
 [[package]]
 name = "dracpam"

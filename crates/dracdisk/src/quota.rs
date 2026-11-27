@@ -834,6 +834,57 @@ pub struct QuotaReport {
     pub blk: DqBlk,
 }
 
+/// Quota on/off state for one mounted device, as data (the
+/// `dracdisk tui` Zram & Quotas view reads this; `cmd_quota_report`
+/// prints the full report — one probe implementation).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuotaState {
+    pub device: String,
+    pub mountpoint: String,
+    pub fstype: String,
+    pub user_on: bool,
+    pub group_on: bool,
+}
+
+impl QuotaState {
+    /// One display line: `device on mountpoint (fstype): user quotas on, group quotas off`.
+    pub fn line(&self) -> String {
+        format!(
+            "{} on {} ({}): user quotas {}, group quotas {}",
+            self.device,
+            self.mountpoint,
+            self.fstype,
+            if self.user_on { "on" } else { "off" },
+            if self.group_on { "on" } else { "off" }
+        )
+    }
+}
+
+/// Probe the quota state of `dev` (must be mounted; the mount is
+/// resolved from the mounts table). Quotas are off for a type when
+/// the mount option is absent or the kernel reports the type not
+/// enforced — a quotactl failure reads as off, never as an error.
+/// Only ext4 mounts carry quotas; other filesystems report both
+/// types off (the mount is still returned, so the view can say so).
+pub fn quota_state(dev: &Path, cfg: &OpsConfig) -> Result<QuotaState, String> {
+    let mount = mount_for(dev, cfg)?;
+    let (user_on, group_on) = if mount.fstype == "ext4" {
+        (
+            quota_is_on(dev, QuotaType::User, &mount),
+            quota_is_on(dev, QuotaType::Group, &mount),
+        )
+    } else {
+        (false, false)
+    };
+    Ok(QuotaState {
+        device: dev.display().to_string(),
+        mountpoint: mount.mountpoint.clone(),
+        fstype: mount.fstype.clone(),
+        user_on,
+        group_on,
+    })
+}
+
 /// `dracdisk quota report <dev> [user|group] [name-or-id]`
 ///
 /// With an id, reports that one record; without, lists every
@@ -1202,5 +1253,43 @@ mod tests {
             options: "rw".into(),
         };
         assert!(!quota_is_on(Path::new("/dev/vda"), QuotaType::User, &m));
+    }
+
+    #[test]
+    fn quota_state_reads_fabricated_mounts() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let base = std::env::temp_dir().join(format!(
+            "dracdisk-quota-state-test-{}-{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let proc = base.join("proc");
+        let dev = base.join("dev");
+        std::fs::create_dir_all(&proc).unwrap();
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::write(
+            proc.join("mounts"),
+            "/dev/vda2 / ext4 rw,relatime,usrquota,grpquota 0 0\n/dev/vda3 /data xfs rw,relatime 0 0\n",
+        )
+        .unwrap();
+        let cfg = OpsConfig::new(proc, dev, None);
+        // ext4 with the quota options: the quotactl probe on a fake
+        // device fails, so both read off — the mount is still found
+        // and reported, which is what the view needs.
+        let st = quota_state(Path::new("/dev/vda2"), &cfg).unwrap();
+        assert_eq!(st.mountpoint, "/");
+        assert_eq!(st.fstype, "ext4");
+        assert!(!st.user_on);
+        assert!(!st.group_on);
+        assert!(st.line().contains("user quotas off"));
+        // Non-ext4 mounts report both off without probing.
+        let st = quota_state(Path::new("/dev/vda3"), &cfg).unwrap();
+        assert_eq!(st.fstype, "xfs");
+        assert!(!st.user_on && !st.group_on);
+        // An unmounted device is an error, not a silent off.
+        assert!(quota_state(Path::new("/dev/vda9"), &cfg).is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

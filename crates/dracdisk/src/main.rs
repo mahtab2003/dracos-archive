@@ -30,6 +30,7 @@
 //!   dracdisk zram <size> [--device N]
 //!   dracdisk zram off [--device N]
 //!   dracdisk zram status [--device N]
+//!   dracdisk tui [--sys-root PATH] [--proc-root PATH] [--dev-root PATH]
 //!
 //! Defaults: `--sys-root /sys --proc-root /proc --sector-size 512`.
 //! `partitions` accepts a block device (`/dev/vda`) or an image file.
@@ -98,6 +99,7 @@ fn usage() {
     println!("Quota block limits are in 1 KiB units (0 = no limit); ext4 only;");
     println!("the device must be mounted — `quota on` adds usrquota/grpquota.");
     println!("zram size is bytes, a K/M/G suffix, or a percentage of RAM (50%).");
+    println!("  dracdisk tui [--sys-root PATH] [--proc-root PATH] [--dev-root PATH]");
 }
 
 /// All parsed CLI options.
@@ -462,6 +464,36 @@ fn cmd_filesystems(proc_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_tui(raw: &[String], positionals: &[String], opts: &Opts) -> i32 {
+    if raw.iter().any(|a| a == "--help" || a == "-h") {
+        println!("dracdisk tui {VERSION} — dracOS disk tool front-end");
+        println!("usage: dracdisk tui [--sys-root PATH] [--proc-root PATH] [--dev-root PATH]");
+        println!("  Devices / Mounts / Snapshots / Zram views. m mounts a partition, u unmounts, f formats (type the device name to confirm), q quits.");
+        return 0;
+    }
+    if raw.iter().any(|a| a == "--version" || a == "-V") {
+        println!("dracdisk tui {VERSION}");
+        return 0;
+    }
+    // Terminal first: refuse a non-tty before any load, so nothing
+    // (device listing, snapshot probing) can shadow the refusal
+    // (the M5 sysroot smoke failure class).
+    if let Err(e) = dractui::Terminal::check_tty() {
+        eprintln!("dracdisk tui: {e}");
+        return 1;
+    }
+    if !positionals.is_empty() {
+        eprintln!("dracdisk tui: unexpected argument '{}'", positionals[0]);
+        return 2;
+    }
+    dracdisk::tui::run(dracdisk::tui::TuiArgs {
+        sys_root: opts.sys_root.clone(),
+        proc_root: opts.proc_root.clone(),
+        dev_root: opts.dev_root.clone(),
+        tool_dir: opts.tool_dir.clone(),
+    })
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
@@ -475,6 +507,9 @@ fn run() -> Result<(), String> {
         opts.tool_dir.clone(),
     );
     match args[0].as_str() {
+        "tui" => {
+            std::process::exit(cmd_tui(&args[1..], &positionals, &opts));
+        }
         "list" => cmd_list(&opts.sys_root),
         "info" => {
             let dev = positionals.first().ok_or("usage: dracdisk info <dev>")?;
