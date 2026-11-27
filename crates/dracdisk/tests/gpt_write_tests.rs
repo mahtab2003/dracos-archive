@@ -36,10 +36,15 @@ fn scratch_dir() -> PathBuf {
     dir
 }
 
-fn read_file(path: &PathBuf) -> Vec<u8> {
+fn read_range(path: &PathBuf, offset: u64, len: usize) -> Vec<u8> {
+    // Read one byte range, never the whole image: the MBR test
+    // image is 4 GiB (sparse) and the VPS has 956 MB RAM — a
+    // whole-file read is an OOM kill (the M2 verify run 1 hit
+    // exactly that: SIGKILL in gpt_write_tests).
     let mut f = File::open(path).unwrap();
-    let mut data = Vec::new();
-    f.read_to_end(&mut data).unwrap();
+    f.seek(SeekFrom::Start(offset)).unwrap();
+    let mut data = vec![0u8; len];
+    f.read_exact(&mut data).unwrap();
     data
 }
 
@@ -152,10 +157,29 @@ fn gpt_writer_matches_sgdisk_byte_for_byte() {
     let theirs = dir.join("sgdisk.img");
     our_gpt_image(&ours);
     sgdisk_gpt_image(&theirs);
-    let a = read_file(&ours);
-    let b = read_file(&theirs);
-    assert_eq!(a.len(), b.len(), "image sizes differ");
-    let diffs = first_diffs(&a, &b, 20);
+    let len_a = std::fs::metadata(&ours).unwrap().len();
+    let len_b = std::fs::metadata(&theirs).unwrap().len();
+    assert_eq!(len_a, len_b, "image sizes differ");
+    // Only the table sectors can differ: the primary table (the
+    // first 34 sectors) and the backup table (the last 33); the
+    // middle is zeroes in both (sparse images).
+    let total_sectors = 131072u64;
+    let mut diffs = first_diffs(
+        &read_range(&ours, 0, 34 * 512),
+        &read_range(&theirs, 0, 34 * 512),
+        20,
+    );
+    if diffs.is_empty() {
+        let backup_off = (total_sectors - 33) * 512;
+        diffs = first_diffs(
+            &read_range(&ours, backup_off, 33 * 512),
+            &read_range(&theirs, backup_off, 33 * 512),
+            20,
+        )
+        .into_iter()
+        .map(|(off, a, b)| (off + backup_off as usize, a, b))
+        .collect();
+    }
     assert!(
         diffs.is_empty(),
         "GPT bytes differ from sgdisk at {} offsets (offset, ours, sgdisk): {diffs:?}",
@@ -240,11 +264,13 @@ fn mbr_writer_matches_sfdisk() {
     let theirs = dir.join("sfdisk.img");
     our_mbr_image(&ours);
     sfdisk_mbr_image(&theirs);
-    let a = read_file(&ours);
-    let b = read_file(&theirs);
-    // Only sector 0 carries the table; the rest is zeroes in both.
-    assert_eq!(a.len(), b.len(), "image sizes differ");
-    let diffs = first_diffs(&a[..512], &b[..512], 20);
+    let len_a = std::fs::metadata(&ours).unwrap().len();
+    let len_b = std::fs::metadata(&theirs).unwrap().len();
+    assert_eq!(len_a, len_b, "image sizes differ");
+    // Only sector 0 carries the table (the rest is zeroes in
+    // both); compare that sector only — never read the 4 GiB
+    // sparse images whole (OOM on the 956 MB VPS).
+    let diffs = first_diffs(&read_range(&ours, 0, 512), &read_range(&theirs, 0, 512), 20);
     assert!(
         diffs.is_empty(),
         "MBR bytes differ from sfdisk at {} offsets (offset, ours, sfdisk): {diffs:?}",
