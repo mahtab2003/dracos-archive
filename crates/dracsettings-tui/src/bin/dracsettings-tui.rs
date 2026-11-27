@@ -204,8 +204,11 @@ impl App {
         if is_root() {
             return false;
         }
-        self.flash =
-            Some("needs root: run `dracsettings-tui` as root (or via dracdo) instead".to_string());
+        // Short on purpose: the status bar left-truncates anything
+        // over ~46 chars at 80 columns, and the head is what the
+        // e2e driver waits on — a longer text here lost "needs
+        // root" entirely (M7 verify run 1, §B).
+        self.flash = Some("needs root: run as root (or via dracdo)".to_string());
         true
     }
 

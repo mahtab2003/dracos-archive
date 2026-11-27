@@ -211,9 +211,9 @@ EOS
     check "§C2 driver exit 0" test "$(cat "$ROOT/c2.rc")" -eq 0
     check_grep "§C2 quit marker printed" "$ROOT/c2.out" "SET-QUIT-OK"
     check_grep "§C2 user in fixture passwd" "$FIXTURE/etc/passwd" "m7user:x:1001:1002"
-    check "§C2 shadow hash set (not locked)" grep -q "^m7user:\\\$6\\\$" "$FIXTURE/etc/shadow"
-    check_grep "§C2 audit recorded the user add" "$FIXTURE/var/log/dracaudit.log" "settings.user.add"
-    check_grep "§C2 audit recorded the password change" "$FIXTURE/var/log/dracaudit.log" "settings.user.passwd"
+    check "§C2 shadow hash set (not locked)" sudo -n grep -q "^m7user:\\\$6\\\$" "$FIXTURE/etc/shadow"
+    check "§C2 audit recorded the user add" sudo -n grep -qF -- "settings.user.add" "$FIXTURE/var/log/dracaudit.log"
+    check "§C2 audit recorded the password change" sudo -n grep -qF -- "settings.user.passwd" "$FIXTURE/var/log/dracaudit.log"
 
     script c3 <<'EOS'
 WAIT dracsettings-tui

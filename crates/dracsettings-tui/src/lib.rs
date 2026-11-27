@@ -666,7 +666,11 @@ pub fn keychain_status(root: &Path) -> Result<Vec<KeyRow>, String> {
                 continue;
             }
         };
-        let vault = match drackey::read_vault(&user) {
+        // The vault lookup is rooted: the fixture's passwd lists
+        // real homes (/root, /home/drac), and the unrooted read
+        // would report host state (EACCES under /root as non-root
+        // reads as "error", not "no vault").
+        let vault = match drackey::read_vault_at(&drackey::vault_path_under(root, &user)) {
             Ok(Some(_)) => {
                 if drackey::read_key_file(root, u.uid).is_some() {
                     VaultState::Unlocked
@@ -896,5 +900,17 @@ mod tests {
         assert_eq!(rows.len(), 2);
         // No vault files exist in the fixture.
         assert!(rows.iter().all(|r| r.vault == VaultState::None));
+        // A vault under the FIXTURE root is reported (locked: no
+        // session key under the fixture run dir) — and the root
+        // row stays None: the lookup is rooted, so a vault in the
+        // real /root never leaks into a fixture's rows.
+        let vault = root.join("home/drac/.drackey/vault");
+        tfs::create_dir_all(vault.parent().unwrap()).unwrap();
+        tfs::write(&vault, b"fixture-vault").unwrap();
+        let rows = keychain_status(&root).unwrap();
+        let drac = rows.iter().find(|r| r.name == "drac").unwrap();
+        assert_eq!(drac.vault, VaultState::Locked);
+        let root_row = rows.iter().find(|r| r.name == "root").unwrap();
+        assert_eq!(root_row.vault, VaultState::None);
     }
 }

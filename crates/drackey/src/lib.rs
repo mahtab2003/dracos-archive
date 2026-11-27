@@ -389,8 +389,29 @@ pub fn decrypt_vault(key: &[u8; 32], bytes: &[u8]) -> Result<Vec<u8>, String> {
 /// (the user never ran `init`) — callers treat that as "nothing to
 /// unlock", never as an error.
 pub fn read_vault(user: &User) -> Result<Option<Vec<u8>>, String> {
-    let path = vault_path(user);
-    match fs::read(&path) {
+    read_vault_at(&vault_path(user))
+}
+
+/// Path of `user`'s vault under an alternate root:
+/// `<root><home>/.drackey/vault`. (`Path::join` with an absolute
+/// `home` would discard `root`, so the leading `/` is stripped
+/// first. With `root` = `/` this is exactly `vault_path`.)
+/// Views that take a root (e.g. the settings TUI's Keychain view)
+/// must use this, never `read_vault`: the unrooted read follows the
+/// user's REAL home, so a test fixture's rows would report host
+/// state — and as a non-root caller even reading under /root fails
+/// EACCES, which `read_vault` reports as an error, not "no vault".
+pub fn vault_path_under(root: &Path, user: &User) -> PathBuf {
+    let home = user.home.strip_prefix("/").unwrap_or(&user.home);
+    root.join(home).join(".drackey").join("vault")
+}
+
+/// Read the vault bytes at an explicit path: `Ok(None)` when the
+/// file is absent, `Err` for any other read failure (permissions
+/// included — callers must not mistake an unreadable vault for a
+/// missing one).
+pub fn read_vault_at(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match fs::read(path) {
         Ok(bytes) => {
             if bytes.len() > MAX_VAULT_LEN {
                 return Err(format!("vault larger than {MAX_VAULT_LEN} bytes"));
