@@ -467,15 +467,35 @@ fn sysfs_sectors(sys_root: &Path, disk: &str) -> Option<u64> {
 
 /// True when `device` (a disk node or one of its partitions) is
 /// mounted, per `/proc/mounts` under `proc_root`.
+///
+/// The partition-suffix rule depends on the disk name: a disk
+/// whose name ends in a digit takes the `p` separator
+/// (`loop0` → `loop0p1`, `nvme0n1` → `nvme0n1p1`), so a
+/// remainder starting with a digit is a *different device*, not
+/// a partition — `/dev/loop10` (a mounted snap) is not a
+/// partition of `/dev/loop1` (the M2 verify run 1 failure: the
+/// guard refused every loop image because loop10 was mounted).
+/// A disk ending in a letter takes the bare number (`sda` →
+/// `sda1`).
 fn device_or_partition_mounted(proc_root: &Path, disk_dev: &str) -> bool {
     let mounts = dracdisk::mounts::read_mounts(proc_root).unwrap_or_default();
+    let disk_ends_digit = disk_dev.ends_with(|c: char| c.is_ascii_digit());
     mounts.iter().any(|m| {
-        m.device == disk_dev
-            || (m.device.starts_with(disk_dev)
-                && m.device[disk_dev.len()..]
+        if m.device == disk_dev {
+            return true;
+        }
+        let Some(rest) = m.device.strip_prefix(disk_dev) else {
+            return false;
+        };
+        if disk_ends_digit {
+            rest.starts_with('p')
+                && rest[1..]
                     .chars()
                     .next()
-                    .map_or(false, |c| c.is_ascii_digit() || c == 'p'))
+                    .map_or(false, |c| c.is_ascii_digit())
+        } else {
+            rest.chars().next().map_or(false, |c| c.is_ascii_digit())
+        }
     })
 }
 
@@ -1000,6 +1020,30 @@ mod tests {
             Some(&existing)
         )
         .is_err());
+    }
+
+    #[test]
+    fn mounted_check_distinguishes_loop1_from_loop10() {
+        // Regression test for the M2 verify run 1 failure: the
+        // VPS mounts snap squashfs images on /dev/loop0..loop11,
+        // so /dev/loop10 is mounted while /dev/loop1 is a free
+        // target disk. The old prefix check mistook loop10 for a
+        // partition of loop1 and refused every loop image.
+        let dir = std::env::temp_dir().join(format!("p9m2-mounts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("mounts"),
+            "/dev/loop10 /snap/snapd/28332 squashfs ro 0 0\n/dev/sda1 / ext4 rw 0 0\n",
+        )
+        .unwrap();
+        assert!(!device_or_partition_mounted(&dir, "/dev/loop1"));
+        assert!(device_or_partition_mounted(&dir, "/dev/sda"));
+        assert!(device_or_partition_mounted(&dir, "/dev/loop10"));
+        std::fs::write(dir.join("mounts"), "/dev/loop1p1 /mnt/x ext4 rw 0 0\n").unwrap();
+        assert!(device_or_partition_mounted(&dir, "/dev/loop1"));
+        std::fs::write(dir.join("mounts"), "/dev/nvme0n1p2 /mnt/y ext4 rw 0 0\n").unwrap();
+        assert!(device_or_partition_mounted(&dir, "/dev/nvme0n1"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -107,7 +107,12 @@ sudo ./target/release/dracinstall apply-layout --plan "$PLAN" --target-root "$TG
 DRY_RC=$?
 echo "M2-DRYRUN-EXIT=$DRY_RC"
 [ "$DRY_RC" -ne 0 ] && FAIL=1
-if sudo sgdisk -p "$LOOP" >/dev/null 2>&1; then echo "M2-DRYRUN-CLEAN-FAIL: dry-run wrote a table"; FAIL=1; else echo "M2-DRYRUN-CLEAN-OK"; fi
+# NOTE (run 1 lesson): `sgdisk -p` exits 0 even on a disk with
+# no partition table at all (it prints read-error warnings and
+# an empty listing), so it cannot prove a dry-run wrote nothing.
+# `wipefs --no-act` lists signatures: any output means a table
+# (or filesystem) is present; exit 1 + no output means clean.
+if sudo wipefs --no-act "$LOOP" 2>/dev/null | grep -q .; then echo "M2-DRYRUN-CLEAN-FAIL: dry-run left signatures on the disk"; FAIL=1; else echo "M2-DRYRUN-CLEAN-OK"; fi
 sudo ./target/release/dracinstall apply-layout --plan "$PLAN" --target-root "$TGT" --log "$LOG" > /tmp/p9m2-a-apply.out
 A_RC=$?
 echo "M2-APPLY-A-EXIT=$A_RC"
