@@ -7,5 +7,6 @@
 //! - `draclogin` — authentication + session setup
 
 pub mod cmdline;
+pub mod control;
 pub mod sys;
 pub mod unit;

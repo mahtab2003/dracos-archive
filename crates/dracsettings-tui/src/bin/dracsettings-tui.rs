@@ -14,16 +14,18 @@
 //! (decision 4): a non-root caller gets a flash naming the CLI
 //! alternative instead of a silent refusal.
 //!
-//! Start / stop of a service is NOT bound: dracinit (PID 1) has
-//! no runtime control channel yet, so the Services view reports
-//! running state (read from /proc) and enable state only. The
-//! status bar says so. After quitting it prints `SET-QUIT-OK` so
-//! the pty driver can verify the loop from the transcript alone.
+//! Start / stop (Phase 8 M7 control channel): `s` / `x` on the
+//! Services view send START / STOP to dracinit (PID 1) over
+//! `/run/dracinit.sock` and flash PID 1's reply; the view is
+//! refreshed afterwards so the running column follows the real
+//! state. With no dracinit listening the flash says so.
+//!
+//! After quitting it prints `SET-QUIT-OK` so the pty driver can verify the loop from the transcript alone.
 
 use dracsettings_tui::{
     add_group, add_user, change_password, hostname, is_root, keychain_status, list_groups,
-    list_timezones, list_units, list_users, remove_group, remove_user, set_hostname, set_timezone,
-    set_unit_enabled, timezone, GroupRow, KeyRow, UnitRow, UserRow,
+    list_timezones, list_units, list_users, remove_group, remove_user, service_start, service_stop,
+    set_hostname, set_timezone, set_unit_enabled, timezone, GroupRow, KeyRow, UnitRow, UserRow,
 };
 use dractui::input::Key;
 use dractui::screen::{Buffer, Cell};
@@ -235,10 +237,7 @@ impl App {
                     "a add user · d remove · p password · G groups · r refresh".to_string()
                 }
             }
-            View::Services => {
-                "e enable/disable · r refresh — start/stop need a dracinit control channel"
-                    .to_string()
-            }
+            View::Services => "s start · x stop · e enable · r refresh".to_string(),
             View::Keychain => "report-only: unlock is drackey's job · r refresh".to_string(),
         }
     }
@@ -448,8 +447,7 @@ fn draw(buf: &mut Buffer, app: &mut App, theme: &Theme) {
                     "Up/Down, PgUp/PgDn, Home/End  select row",
                     "System: h hostname · t timezone",
                     "Users: a add · d remove · p password · G groups",
-                    "Services: e enable/disable (start/stop need a",
-                    "  dracinit control channel — not in v1)",
+                    "Services: s start · x stop · e enable/disable",
                     "Keychain: report-only",
                     "r ........................... refresh",
                     "q, Ctrl+Q ................... quit",
@@ -640,6 +638,34 @@ fn run() -> i32 {
                                         }
                                         Err(e) => app.flash = Some(e),
                                     }
+                                }
+                            }
+                        }
+                    }
+                    Key::Char('s') if app.view == View::Services => {
+                        if !app.need_root() {
+                            if let Some(u) = app.selected_unit() {
+                                let name = u.name.clone();
+                                match service_start(&name) {
+                                    Ok(detail) => {
+                                        app.flash = Some(format!("{name}: {detail}"));
+                                        app.refresh();
+                                    }
+                                    Err(e) => app.flash = Some(e),
+                                }
+                            }
+                        }
+                    }
+                    Key::Char('x') if app.view == View::Services => {
+                        if !app.need_root() {
+                            if let Some(u) = app.selected_unit() {
+                                let name = u.name.clone();
+                                match service_stop(&name) {
+                                    Ok(detail) => {
+                                        app.flash = Some(format!("{name}: {detail}"));
+                                        app.refresh();
+                                    }
+                                    Err(e) => app.flash = Some(e),
                                 }
                             }
                         }

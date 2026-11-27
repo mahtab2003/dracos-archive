@@ -318,6 +318,21 @@ EOF
   grep -q "not ttys" "$SMOKE9/notty.out" || { echo "dracsettings-tui non-tty refusal lacks the message"; cat "$SMOKE9/notty.out"; rm -rf "$SMOKE9"; exit 1; }
   echo "dracsettings-tui --help + non-tty refusal under sysroot loader: OK"
   rm -rf "$SMOKE9"
+  echo "=== dracinit ctl smoke (sysroot loader) ==="
+  # Phase 8 M7 control channel: the sysroot dracinit answers
+  # `ctl --help`, and `ctl status` with no PID 1 listening exits
+  # 1 with the plain "is dracinit (PID 1) running?" message —
+  # never a bare OS error, and never a PID 1 refusal (ctl is the
+  # client path, handled before the PID check).
+  SMOKE10=$(mktemp -d /tmp/p8m7ctl-smoke.XXXXXX)
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracinit" ctl --help > "$SMOKE10/help.out" 2>&1 \
+    || { echo "dracinit ctl --help smoke FAILED"; cat "$SMOKE10/help.out"; rm -rf "$SMOKE10"; exit 1; }
+  grep -q "usage: dracinit ctl" "$SMOKE10/help.out" || { echo "dracinit ctl --help output lacks usage"; cat "$SMOKE10/help.out"; rm -rf "$SMOKE10"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracinit" ctl status > "$SMOKE10/status.out" 2>"$SMOKE10/status.err" \
+    && { echo "FAIL: sysroot dracinit ctl status succeeded with no server"; rm -rf "$SMOKE10"; exit 1; }
+  grep -q "is dracinit (PID 1) running?" "$SMOKE10/status.err" || { echo "dracinit ctl no-server message missing"; cat "$SMOKE10/status.err"; rm -rf "$SMOKE10"; exit 1; }
+  echo "dracinit ctl --help + no-server refusal under sysroot loader: OK"
+  rm -rf "$SMOKE10"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 

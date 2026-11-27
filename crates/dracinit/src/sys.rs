@@ -55,6 +55,23 @@ pub const TIOCSCTTY: c_ulong = 0x540E;
 /// `socket(2)` + interface-flags ioctls, for the loopback bring-up.
 pub const AF_INET: c_int = 2;
 pub const SOCK_DGRAM: c_int = 2;
+
+/// Unix-domain sockets, for the PID 1 control channel (Phase 8 M7).
+pub const AF_UNIX: c_int = 1;
+pub const SOCK_STREAM: c_int = 1;
+pub const SOL_SOCKET: c_int = 1;
+/// `SO_PEERCRED` (17): the peer's credentials on a Unix socket.
+pub const SO_PEERCRED: c_int = 17;
+pub type socklen_t = c_uint;
+
+/// Linux `struct ucred` (from `SO_PEERCRED`): pid, uid, gid.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Ucred {
+    pub pid: pid_t,
+    pub uid: c_uint,
+    pub gid: c_uint,
+}
 pub const SIOCGIFFLAGS: c_ulong = 0x8913;
 pub const SIOCSIFFLAGS: c_ulong = 0x8914;
 pub const IFF_UP: u16 = 0x1;
@@ -108,6 +125,13 @@ extern "C" {
     fn close(fd: c_int) -> c_int;
     fn dup2(oldfd: c_int, newfd: c_int) -> c_int;
     fn socket(domain: c_int, ty: c_int, protocol: c_int) -> c_int;
+    fn getsockopt(
+        sockfd: c_int,
+        level: c_int,
+        optname: c_int,
+        optval: *mut c_void,
+        optlen: *mut socklen_t,
+    ) -> c_int;
     fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
     fn tcgetattr(fd: c_int, termios: *mut Termios) -> c_int;
     fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
@@ -474,6 +498,29 @@ pub fn ifreq_flags(req: &[u8; 40]) -> u16 {
     u16::from_ne_bytes([req[16], req[17]])
 }
 
+/// `SO_PEERCRED` on a connected Unix socket: the peer's pid/uid/gid
+/// as the kernel saw them. The control channel authenticates on
+/// this, not on the socket mode (0600 root-only is the outer
+/// layer; a leaked fd or a loosened mode must not grant access).
+pub fn peer_cred(fd: c_int) -> io::Result<Ucred> {
+    let mut cred = Ucred::default();
+    let mut len = std::mem::size_of::<Ucred>() as socklen_t;
+    let r = unsafe {
+        getsockopt(
+            fd,
+            SOL_SOCKET,
+            SO_PEERCRED,
+            &mut cred as *mut Ucred as *mut c_void,
+            &mut len,
+        )
+    };
+    if r == 0 {
+        Ok(cred)
+    } else {
+        Err(last_error())
+    }
+}
+
 /// Bring up the loopback interface (`lo`, `IFF_UP | IFF_RUNNING`).
 ///
 /// The kernel leaves `lo` DOWN on a fresh boot and nothing else in
@@ -531,5 +578,35 @@ mod tests {
         bring_up_loopback().expect("bring_up_loopback failed");
         // Second call proves idempotence.
         bring_up_loopback().expect("bring_up_loopback failed twice");
+    }
+
+    /// `SO_PEERCRED` on a connected Unix socket reports the peer's
+    /// real uid — the credential the control channel authenticates
+    /// on. Both ends are this process, so both report our uid.
+    #[test]
+    fn peer_cred_reports_our_uid() {
+        use std::os::unix::io::AsRawFd;
+        use std::os::unix::net::UnixListener;
+        let dir = std::env::temp_dir().join(format!("dracinit-peer-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let client = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        let cred = peer_cred(server.as_raw_fd()).unwrap();
+        assert_eq!(cred.uid, unsafe { libc_getuid() });
+        let cred = peer_cred(client.as_raw_fd()).unwrap();
+        assert_eq!(cred.uid, unsafe { libc_getuid() });
+        assert_eq!(cred.pid as u32, std::process::id());
+        drop((listener, client, server));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    extern "C" {
+        fn getuid() -> c_uint;
+    }
+
+    fn libc_getuid() -> c_uint {
+        unsafe { getuid() }
     }
 }

@@ -12,9 +12,10 @@
 //! service, never by writing shadow directly. Service enable /
 //! disable edits the unit's `[Install] WantedBy`, the same
 //! mechanism dracinit already honours at boot. Runtime start /
-//! stop is NOT here: dracinit (PID 1) has no runtime control
-//! channel yet — the TUI reports the running state (read from
-//! /proc) and enable state only, until that channel lands.
+//! stop goes through dracinit's control channel
+//! (`dracinit::control`, `/run/dracinit.sock`) — the TUI speaks
+//! the same line protocol as `dracinit ctl`, and reports PID 1's
+//! reply verbatim.
 //!
 //! Audit path: `draclog::audit::audit_log_path()` —
 //! `/var/log/dracaudit.log` by default, `DRAC_AUDIT_LOG` overrides
@@ -632,6 +633,31 @@ pub fn set_unit_enabled(root: &Path, name: &str, enabled: bool) -> Result<bool, 
     )
     .map_err(|e| audit_failed("service enable change", e))?;
     Ok(enabled)
+}
+
+/// Start a service right now, through dracinit's control
+/// channel (`/run/dracinit.sock`) — the same protocol `dracinit
+/// ctl` speaks. Returns PID 1's reply text (e.g. "started (pid
+/// 123)"). A missing socket reports that PID 1 is not listening;
+/// the running state in the Services view is refreshed by the
+/// caller afterwards. The request is audited only on success —
+/// a refused start is PID 1's answer, not a change.
+pub fn service_start(name: &str) -> Result<String, String> {
+    let reply =
+        dracinit::control::send_command(&dracinit::control::Command::Start(name.to_string()))?;
+    audit("settings.service.start", name, &reply.text)
+        .map_err(|e| audit_failed("service start", e))?;
+    Ok(reply.text)
+}
+
+/// Stop a service right now, through dracinit's control channel.
+/// Same shape as [`service_start`].
+pub fn service_stop(name: &str) -> Result<String, String> {
+    let reply =
+        dracinit::control::send_command(&dracinit::control::Command::Stop(name.to_string()))?;
+    audit("settings.service.stop", name, &reply.text)
+        .map_err(|e| audit_failed("service stop", e))?;
+    Ok(reply.text)
 }
 
 // ---------------------------------------------------------------- keychain

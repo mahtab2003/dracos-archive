@@ -150,6 +150,21 @@ and `group remove drac-tui` returns it to a clean Core.
     /run/dracinit.sock, start/stop commands) as the next M7
     step, QEMU-verified with the gate; the TUI's status bar says
     so until it lands.
+
+    M7 CONTROL CHANNEL, LANDED 2026-11-27: `dracinit::control`
+    — `/run/dracinit.sock`, 0600 root-only, `SO_PEERCRED` uid 0
+    on every connection; one line in, one line out (`START` /
+    `STOP` / `RESTART` / `STATUS [unit]` → `OK …` / `ERR …`).
+    PID 1 drains the non-blocking listener from its supervision
+    loop (≤ 8 connections per iteration, 1 s read timeout per
+    connection); a STOP sets a `stopping` flag so `reap` does
+    not re-apply the restart policy. `dracinit ctl` is the CLI
+    client (handled before the PID 1 check). The settings TUI
+    binds `s` / `x` in the Services view to `service_start` /
+    `service_stop` (audited) and flashes PID 1's reply. Only
+    units in the boot closure are known to the channel (debt:
+    load all units into the table). QEMU verification of the
+    server side rides with the Phase 8 gate.
 12. **The `drac-tui` group is real packages (M7).** The group lists
     the real member package names; the gate builds real `.drac`
     packages for the TUI binaries with `dracpkg build`, publishes

@@ -13,6 +13,12 @@
 #    add/remove group, remove user — verified in the fixture files
 #    after the TUI quits, not from the transcript.
 # §D refusals + --help (non-tty, unknown TERM, too small)
+# §E control channel: `dracinit ctl` against no server (rc 1 +
+# a clear message) and against a fake server on the real
+# /run/dracinit.sock (sudo), plus the TUI's s/x keys through
+# that server and the no-server flash. The fake server only
+# ever runs on the socket path dracinit itself owns; it is
+# killed and the socket removed at the end of the section.
 # Per-check output lives under a mktemp ROOT (never fixed /tmp
 # paths — the Phase 7 M7 gate lesson). Fixture trees are fixed
 # /tmp/dracsettings-m7-* paths, wiped first (the M6 pattern).
@@ -25,7 +31,8 @@
 # messages on stderr). The driver WAITs below ARE the assertions
 # for every flash/dialog text.
 set -u
-BIN=${1:?usage: m7-dracsettings-e2e.sh <dracsettings-tui>}
+BIN=${1:?usage: m7-dracsettings-e2e.sh <dracsettings-tui> [dracinit]}
+CTL=${2:-./target/debug/dracinit}
 DRIVER=$(dirname "$0")/m7-pty-driver.py
 ROOT=$(mktemp -d /tmp/dracsettings-m7-e2e.XXXXXX)
 OUT="$ROOT/e2e.out"; ERR="$ROOT/e2e.err"
@@ -289,6 +296,83 @@ EOS
 TERM=xterm-256color DRACSETTINGS_ROOT="$FIXTURE" python3 "$DRIVER" 20 5 "$ROOT/d-small.script" -- "$BIN" >"$ROOT/d4.out" 2>"$ROOT/d4.err"
 check "§D too-small exit 1" test "$?" -eq 1
 check_grep "§D too-small message" "$ROOT/d4.out" "terminal too small"
+
+# ---- §E control channel ----
+echo "--- §E control channel ---" >>"$OUT"
+[ -x "$CTL" ] || { echo "dracinit binary missing: $CTL"; FAIL=$((FAIL+1)); }
+# E1: no server listening — the client must say so plainly.
+"$CTL" ctl status >"$ROOT/e1.out" 2>"$ROOT/e1.err"
+check "§E ctl status with no server exits 1" test "$?" -eq 1
+check_grep "§E ctl no-server message" "$ROOT/e1.err" "is dracinit (PID 1) running?"
+"$CTL" ctl bogus >"$ROOT/e1b.out" 2>"$ROOT/e1b.err"
+check "§E ctl unknown command exits 2" test "$?" -eq 2
+check_grep "§E ctl usage on error" "$ROOT/e1b.err" "usage: dracinit ctl"
+"$CTL" ctl start >"$ROOT/e1c.out" 2>"$ROOT/e1c.err"
+check "§E ctl start without a unit exits 2" test "$?" -eq 2
+
+if sudo -n true 2>/dev/null; then
+    FAKE_LOG="$ROOT/ctl-server.log"
+    : > "$FAKE_LOG"
+    chmod +x "$(dirname "$0")/m7ctl-fake-server.py"
+    # The fake server binds the real socket path; only root can
+    # create /run/dracinit.sock, so it runs under sudo -n.
+    sudo -n python3 "$(dirname "$0")/m7ctl-fake-server.py" "$FAKE_LOG" >"$ROOT/ctl-server.out" 2>"$ROOT/ctl-server.err" &
+    FAKE_PID=$!
+    # Wait for the socket to appear (the server binds at once).
+    for _ in $(seq 1 50); do [ -S /run/dracinit.sock ] && break; sleep 0.1; done
+    check "§E fake control server bound the socket" test -S /run/dracinit.sock
+    # E2: the real client against the fake server (sudo: the
+    # socket is 0600 root-only, so a non-root client cannot even
+    # connect — that is the first auth layer).
+    sudo -n "$CTL" ctl status >"$ROOT/e2.out" 2>"$ROOT/e2.err"
+    check "§E ctl status via fake server exits 0" test "$?" -eq 0
+    check_grep "§E ctl status lists the fake services" "$ROOT/e2.out" "dracdod.service running pid 1234"
+    sudo -n "$CTL" ctl start dracdod.service >"$ROOT/e2b.out" 2>"$ROOT/e2b.err"
+    check "§E ctl start via fake server exits 0" test "$?" -eq 0
+    check_grep "§E ctl start reply" "$ROOT/e2b.out" "started (pid 4321)"
+    check_grep "§E fake server saw STATUS" "$FAKE_LOG" "STATUS"
+    check_grep "§E fake server saw START" "$FAKE_LOG" "START dracdod.service"
+    # E3: the TUI's s/x keys through the same server (root, so
+    # the need_root flash does not fire). dracdod.service is the
+    # first row (sorted), so it is selected already.
+    script e3 <<'EOS'
+WAIT dracsettings-tui
+SEND 3
+WAIT dracdod.service
+SEND s
+WAIT started (pid 4321)
+SEND x
+WAIT dracdod.service: stopped
+SEND q
+EOS
+    set_case_root e3 "$ROOT/e3.script"
+    check "§E TUI start/stop driver exit 0" test "$(cat "$ROOT/e3.rc")" -eq 0
+    check_grep "§E TUI quit marker printed" "$ROOT/e3.out" "SET-QUIT-OK"
+    check_grep "§E fake server saw TUI START" "$FAKE_LOG" "START dracdod.service"
+    check_grep "§E fake server saw TUI STOP" "$FAKE_LOG" "STOP dracdod.service"
+    check "§E audit recorded the service start" sudo -n grep -qF -- "settings.service.start" "$FIXTURE/var/log/dracaudit.log"
+    check "§E audit recorded the service stop" sudo -n grep -qF -- "settings.service.stop" "$FIXTURE/var/log/dracaudit.log"
+    # E4: the TUI with no server — the flash reports the missing
+    # channel. The status bar left-truncates a long flash, so the
+    # driver waits on the tail that survives ("is dracinit (PID
+    # 1) running?"), the same class as the §B needs-root wait.
+    sudo -n kill "$FAKE_PID" 2>/dev/null
+    wait "$FAKE_PID" 2>/dev/null
+    check "§E fake server removed the socket on exit" test ! -S /run/dracinit.sock
+    script e4 <<'EOS'
+WAIT dracsettings-tui
+SEND 3
+WAIT dracdod.service
+SEND s
+WAIT is dracinit (PID 1) running?
+SEND q
+EOS
+    set_case_root e4 "$ROOT/e4.script"
+    check "§E TUI no-server driver exit 0" test "$(cat "$ROOT/e4.rc")" -eq 0
+    check_grep "§E TUI no-server quit marker" "$ROOT/e4.out" "SET-QUIT-OK"
+else
+    echo "--- §E fake-server parts skipped (no passwordless sudo) ---" >>"$OUT"
+fi
 
 echo "M7-E2E-END $(date -u +%FT%TZ) PASS=$PASS FAIL=$FAIL" | tee -a "$OUT"
 [ "$FAIL" -eq 0 ]

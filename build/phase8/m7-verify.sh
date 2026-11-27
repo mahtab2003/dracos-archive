@@ -30,8 +30,8 @@ cargo build -p dracsettings-tui 2>&1 | tail -2
 BUILD_RC=${PIPESTATUS[0]}
 echo "M7-BUILD-EXIT=$BUILD_RC"
 [ "$BUILD_RC" -ne 0 ] && FAIL=1
-chmod +x build/phase8/m7-dracsettings-e2e.sh build/phase8/m7-pty-driver.py
-bash build/phase8/m7-dracsettings-e2e.sh ./target/debug/dracsettings-tui
+chmod +x build/phase8/m7-dracsettings-e2e.sh build/phase8/m7-pty-driver.py build/phase8/m7ctl-fake-server.py
+bash build/phase8/m7-dracsettings-e2e.sh ./target/debug/dracsettings-tui ./target/debug/dracinit
 M7_RC=$?
 echo "M7-E2E-EXIT=$M7_RC"
 [ "$M7_RC" -ne 0 ] && FAIL=1

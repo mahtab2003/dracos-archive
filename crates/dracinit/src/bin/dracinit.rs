@@ -7,6 +7,11 @@
 //! start the target's services in dependency order, then supervise
 //! them until a shutdown signal arrives.
 //!
+//! Runtime control (Phase 8 M7): a root-only Unix socket at
+//! `/run/dracinit.sock` (`dracinit::control`) accepts START / STOP /
+//! RESTART / STATUS from `dracinit ctl` and from the settings TUI.
+//! See `control.rs` for the protocol and the auth model.
+//!
 //! Refuses to run as anything but PID 1 (exit 2 otherwise). Long-running
 //! services are forked into their own sessions and reaped with
 //! `waitpid(-1, WNOHANG)`; restart policy and rate-limiting are applied in
@@ -15,6 +20,7 @@
 
 use dracaccount::{parse_group, parse_passwd};
 use dracinit::cmdline::read_cmdline;
+use dracinit::control;
 use dracinit::sys::*;
 use dracinit::unit::{boot_order, parse_unit, Output, RestartPolicy, ServiceType, Unit};
 use draclog::{Level, Logger};
@@ -139,6 +145,11 @@ struct RunningService {
     restart_at: Option<Instant>,
     /// SIGTERM sent at this instant; SIGKILL follows after TimeoutStopSec.
     stop_sent_at: Option<Instant>,
+    /// A stop was requested (control channel or shutdown): when
+    /// the child exits, do NOT apply the restart policy — the
+    /// operator asked for it to stop. Set by `stop_service`,
+    /// cleared by `start_service`.
+    stopping: bool,
 }
 
 impl RunningService {
@@ -150,6 +161,7 @@ impl RunningService {
             restarts: Vec::new(),
             restart_at: None,
             stop_sent_at: None,
+            stopping: false,
         }
     }
 
@@ -371,10 +383,24 @@ fn spawn(unit: &Unit, accounts: &Accounts, log: &Logger) -> Result<pid_t, String
     Ok(pid)
 }
 
+/// What a start attempt produced, for the control channel's reply.
+enum StartResult {
+    /// Long-running service up.
+    Started(pid_t),
+    /// Oneshot finished with exit 0.
+    Finished,
+    /// Could not start, with the reason.
+    Failed(String),
+}
+
 /// Start one unit: `oneshot` runs synchronously and its exit status is
-/// returned; `simple` is forked and supervised.
-fn start_service(rs: &mut RunningService, accounts: &Accounts, log: &Logger) {
+/// returned; `simple` is forked and supervised. A manual (control
+/// channel) start clears the restart history — the operator asked
+/// for it, so the rate limiter must not refuse a service that
+/// failed five times an hour ago.
+fn start_service(rs: &mut RunningService, accounts: &Accounts, log: &Logger) -> StartResult {
     let svc = rs.unit.service.as_ref().unwrap();
+    rs.stopping = false;
     match spawn(&rs.unit, accounts, log) {
         Ok(pid) => {
             rs.pid = Some(pid);
@@ -389,30 +415,32 @@ fn start_service(rs: &mut RunningService, accounts: &Accounts, log: &Logger) {
                                 &format!("{} finished (oneshot, exit 0)", rs.name()),
                             );
                             rs.state = State::Done;
+                            StartResult::Finished
                         } else {
+                            let why = describe_status(status);
                             log.error(
                                 "dracinit",
-                                &format!(
-                                    "{} failed (oneshot, {})",
-                                    rs.name(),
-                                    describe_status(status)
-                                ),
+                                &format!("{} failed (oneshot, {})", rs.name(), why),
                             );
                             rs.state = State::Failed;
+                            StartResult::Failed(format!("oneshot {why}"))
                         }
                     }
                     Err(e) => {
                         log.error("dracinit", &format!("{} wait failed: {e}", rs.name()));
                         rs.state = State::Failed;
+                        StartResult::Failed(format!("wait failed: {e}"))
                     }
                 }
             } else {
                 rs.state = State::Running;
+                StartResult::Started(pid)
             }
         }
         Err(e) => {
             log.error("dracinit", &format!("cannot start {}: {e}", rs.name()));
             rs.state = State::Failed;
+            StartResult::Failed(e)
         }
     }
 }
@@ -449,30 +477,43 @@ fn reap(services: &mut [RunningService], log: &Logger) -> bool {
             rs.stop_sent_at = None;
             let svc = rs.unit.service.as_ref().unwrap();
             let failed = !exited(status) || exit_code(status) != 0;
-            match svc.restart {
-                RestartPolicy::Always => {
-                    schedule_restart(rs, log, &format!("exited ({})", describe_status(status)));
-                }
-                RestartPolicy::OnFailure if failed => {
-                    schedule_restart(rs, log, &format!("failed ({})", describe_status(status)));
-                }
-                _ => {
-                    if failed {
-                        log.error(
-                            "dracinit",
-                            &format!(
-                                "{} exited ({}) — Restart=no, not restarting",
-                                rs.name(),
-                                describe_status(status)
-                            ),
-                        );
-                        rs.state = State::Failed;
-                    } else {
-                        log.info(
-                            "dracinit",
-                            &format!("{} exited cleanly (exit 0)", rs.name()),
-                        );
-                        rs.state = State::Done;
+            // A stop was requested: the exit is the answer, not a
+            // failure to restart from (without this, STOP of a
+            // Restart=always service would be undone by the
+            // supervisor a second later).
+            if rs.stopping {
+                log.info(
+                    "dracinit",
+                    &format!("{} stopped ({})", rs.name(), describe_status(status)),
+                );
+                rs.state = State::Done;
+                rs.stopping = false;
+            } else {
+                match svc.restart {
+                    RestartPolicy::Always => {
+                        schedule_restart(rs, log, &format!("exited ({})", describe_status(status)));
+                    }
+                    RestartPolicy::OnFailure if failed => {
+                        schedule_restart(rs, log, &format!("failed ({})", describe_status(status)));
+                    }
+                    _ => {
+                        if failed {
+                            log.error(
+                                "dracinit",
+                                &format!(
+                                    "{} exited ({}) — Restart=no, not restarting",
+                                    rs.name(),
+                                    describe_status(status)
+                                ),
+                            );
+                            rs.state = State::Failed;
+                        } else {
+                            log.info(
+                                "dracinit",
+                                &format!("{} exited cleanly (exit 0)", rs.name()),
+                            );
+                            rs.state = State::Done;
+                        }
                     }
                 }
             }
@@ -603,94 +644,302 @@ fn shutdown(how: i32) -> ! {
     }
 }
 
+/// Stop one service (ExecStop, then SIGTERM, then SIGKILL after
+/// TimeoutStopSec), reaping through the shared `reap` so other
+/// services' exits are still recorded — the old `stop_all` loop
+/// reaped with bare `reap_one` and discarded other children's
+/// exits, leaving their pids stale. Sets `stopping` before the
+/// SIGTERM so `reap` treats the exit as the answer, not a
+/// restartable failure. No-op when the service is not running.
+/// Used by `stop_all` (reverse start order) and by the control
+/// channel (one service at a time).
+fn stop_service(services: &mut [RunningService], idx: usize, log: &Logger) {
+    if services[idx].state != State::Running || services[idx].pid.is_none() {
+        return;
+    }
+    let pid = services[idx].pid.unwrap();
+    let name = services[idx].name().to_string();
+    let timeout = services[idx]
+        .unit
+        .service
+        .as_ref()
+        .unwrap()
+        .timeout_stop_sec;
+    // ExecStop first, if the unit defines one.
+    if let Some(stop_cmd) = services[idx]
+        .unit
+        .service
+        .as_ref()
+        .unwrap()
+        .exec_stop
+        .clone()
+    {
+        log.info("dracinit", &format!("stopping {name} (ExecStop)"));
+        let stop_unit = Unit {
+            name: format!("{name}-stop"),
+            description: String::new(),
+            after: vec![],
+            wants: vec![],
+            requires: vec![],
+            service: Some(dracinit::unit::Service {
+                exec_start: stop_cmd,
+                output: Output::Journal,
+                ..Default::default()
+            }),
+            wanted_by: vec![],
+        };
+        let accounts = Accounts {
+            passwd: HashMap::new(),
+            group: HashMap::new(),
+        };
+        if let Ok(spid) = spawn(&stop_unit, &accounts, log) {
+            let deadline = Instant::now() + Duration::from_secs(timeout);
+            loop {
+                reap(services, log);
+                // kill(pid, 0) tests existence: ESRCH once the
+                // ExecStop child has been reaped (by reap, as an
+                // orphan) — a zombie still answers, so the next
+                // reap clears it and the loop ends then.
+                if do_kill(spid, 0).is_err() {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    let _ = do_kill(spid, SIGKILL);
+                    let _ = wait_for(spid);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+    // The service may have exited on its own during ExecStop.
+    if services[idx].pid.is_none() {
+        services[idx].state = State::Done;
+        services[idx].stopping = false;
+        return;
+    }
+    log.info("dracinit", &format!("stopping {name} (SIGTERM)"));
+    services[idx].stopping = true;
+    let _ = do_kill(pid, SIGTERM);
+    services[idx].stop_sent_at = Some(Instant::now());
+    // Wait up to TimeoutStopSec for the exit.
+    let deadline = Instant::now() + Duration::from_secs(timeout);
+    loop {
+        reap(services, log);
+        if services[idx].pid.is_none() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if services[idx].pid.is_some() {
+        log.warn(
+            "dracinit",
+            &format!("{name} did not stop in {timeout} s — SIGKILL"),
+        );
+        let _ = do_kill(pid, SIGKILL);
+        let _ = wait_for(pid);
+    }
+    services[idx].pid = None;
+    services[idx].state = State::Done;
+    services[idx].stopping = false;
+}
+
 fn stop_all(services: &mut [RunningService], log: &Logger) {
     // Reverse start order.
-    for rs in services.iter_mut().rev() {
-        if rs.state != State::Running || rs.pid.is_none() {
-            continue;
+    for idx in (0..services.len()).rev() {
+        stop_service(services, idx, log);
+    }
+}
+
+/// The state word the control channel reports for a service.
+fn state_label(rs: &RunningService) -> &'static str {
+    match rs.state {
+        State::Running => "running",
+        State::RestartPending => "restart-pending",
+        State::Failed => "failed",
+        State::Done => "stopped",
+    }
+}
+
+fn control_status(services: &[RunningService], name: Option<&str>) -> control::Reply {
+    match name {
+        Some(name) => match services.iter().find(|s| s.name() == name) {
+            Some(rs) => {
+                let detail = match rs.pid {
+                    Some(pid) => format!("{} {} pid {pid}", rs.name(), state_label(rs)),
+                    None => format!("{} {}", rs.name(), state_label(rs)),
+                };
+                control::Reply::ok(detail)
+            }
+            None => control::Reply::err(format!("unknown unit '{name}'")),
+        },
+        None => {
+            let parts: Vec<String> = services
+                .iter()
+                .map(|rs| match rs.pid {
+                    Some(pid) => format!("{} {} pid {}", rs.name(), state_label(rs), pid),
+                    None => format!("{} {}", rs.name(), state_label(rs)),
+                })
+                .collect();
+            control::Reply::ok(parts.join("; "))
         }
-        let pid = rs.pid.unwrap();
-        let name = rs.name().to_string();
-        let timeout = rs.unit.service.as_ref().unwrap().timeout_stop_sec;
-        // ExecStop first, if the unit defines one.
-        if let Some(stop_cmd) = rs.unit.service.as_ref().unwrap().exec_stop.clone() {
-            log.info("dracinit", &format!("stopping {name} (ExecStop)"));
-            let stop_unit = Unit {
-                name: format!("{name}-stop"),
-                description: String::new(),
-                after: vec![],
-                wants: vec![],
-                requires: vec![],
-                service: Some(dracinit::unit::Service {
-                    exec_start: stop_cmd,
-                    output: Output::Journal,
-                    ..Default::default()
-                }),
-                wanted_by: vec![],
+    }
+}
+
+fn control_start(
+    services: &mut [RunningService],
+    idx: usize,
+    accounts: &Accounts,
+    log: &Logger,
+) -> control::Reply {
+    if services[idx].unit.service.is_none() {
+        return control::Reply::err(format!("'{}' is not a service", services[idx].name()));
+    }
+    if services[idx].state == State::Running {
+        return control::Reply::ok(format!(
+            "already running (pid {})",
+            services[idx].pid.unwrap()
+        ));
+    }
+    // A manual start resets the restart rate limit: the operator
+    // asked for it, so five failures an hour ago must not refuse.
+    services[idx].restarts.clear();
+    log.info(
+        "dracinit",
+        &format!("control: starting {}", services[idx].name()),
+    );
+    match start_service(&mut services[idx], accounts, log) {
+        StartResult::Started(pid) => control::Reply::ok(format!("started (pid {pid})")),
+        StartResult::Finished => control::Reply::ok("finished (exit 0)".to_string()),
+        StartResult::Failed(e) => control::Reply::err(format!("failed to start: {e}")),
+    }
+}
+
+fn control_stop(services: &mut [RunningService], idx: usize, log: &Logger) -> control::Reply {
+    if services[idx].unit.service.is_none() {
+        return control::Reply::err(format!("'{}' is not a service", services[idx].name()));
+    }
+    if services[idx].state != State::Running {
+        return control::Reply::ok(format!("already stopped ({})", state_label(&services[idx])));
+    }
+    log.info(
+        "dracinit",
+        &format!("control: stopping {}", services[idx].name()),
+    );
+    stop_service(services, idx, log);
+    control::Reply::ok("stopped".to_string())
+}
+
+/// Dispatch one control request against the supervisor's service
+/// table. Only units in the boot closure are known here — a unit
+/// file that exists but is not wanted by the boot target cannot
+/// be started this way (debt: load all units into the table, not
+/// just the closure).
+fn control_dispatch(
+    services: &mut [RunningService],
+    accounts: &Accounts,
+    log: &Logger,
+    cmd: &control::Command,
+) -> control::Reply {
+    match cmd {
+        control::Command::Status(name) => control_status(services, name.as_deref()),
+        control::Command::Start(name)
+        | control::Command::Stop(name)
+        | control::Command::Restart(name) => {
+            let Some(idx) = services.iter().position(|s| s.name() == name) else {
+                return control::Reply::err(format!("unknown unit '{name}'"));
             };
-            let accounts = Accounts {
-                passwd: HashMap::new(),
-                group: HashMap::new(),
-            };
-            if let Ok(spid) = spawn(&stop_unit, &accounts, log) {
-                let deadline = Instant::now() + Duration::from_secs(timeout);
-                loop {
-                    match reap_one() {
-                        Ok(Some((p, _))) if p == spid => break,
-                        Ok(_) => {}
-                        Err(_) => break,
+            match cmd {
+                control::Command::Start(_) => control_start(services, idx, accounts, log),
+                control::Command::Stop(_) => control_stop(services, idx, log),
+                control::Command::Restart(_) => {
+                    let stopped = control_stop(services, idx, log);
+                    if !stopped.ok {
+                        return stopped;
                     }
-                    if Instant::now() >= deadline {
-                        let _ = do_kill(spid, SIGKILL);
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
+                    control_start(services, idx, accounts, log)
                 }
+                _ => unreachable!(),
             }
         }
-        log.info("dracinit", &format!("stopping {name} (SIGTERM)"));
-        let _ = do_kill(pid, SIGTERM);
-        rs.stop_sent_at = Some(Instant::now());
-        // Wait up to TimeoutStopSec for the exit.
-        let deadline = Instant::now() + Duration::from_secs(timeout);
-        loop {
-            let mut done = false;
-            loop {
-                match reap_one() {
-                    Ok(Some((p, _))) if p == pid => {
-                        rs.pid = None;
-                        done = true;
-                        break;
-                    }
-                    Ok(Some(_)) => {}
-                    Ok(None) => break,
-                    Err(_) => break,
-                }
+    }
+}
+
+/// `dracinit ctl ...` — the control-channel client. Runs as an
+/// ordinary process (never PID 1), so it is handled before the
+/// PID 1 check in `main`.
+fn run_ctl(args: &[String]) -> ExitCode {
+    const USAGE: &str =
+        "usage: dracinit ctl status [unit] | start <unit> | stop <unit> | restart <unit>";
+    let run = |cmd: control::Command| -> ExitCode {
+        match control::send_command(&cmd) {
+            Ok(reply) => {
+                println!("{}", reply.text);
+                ExitCode::SUCCESS
             }
-            if done || Instant::now() >= deadline {
-                break;
+            Err(e) => {
+                eprintln!("dracinit ctl: {e}");
+                ExitCode::from(1)
             }
-            std::thread::sleep(Duration::from_millis(50));
         }
-        if rs.pid.is_some() {
-            log.warn(
-                "dracinit",
-                &format!("{name} did not stop in {timeout} s — SIGKILL"),
-            );
-            let _ = do_kill(pid, SIGKILL);
-            let _ = wait_for(pid);
+    };
+    match args.first().map(String::as_str) {
+        Some("--help") | Some("-h") => {
+            println!("dracinit ctl — talk to dracinit (PID 1) over /run/dracinit.sock");
+            println!("{USAGE}");
+            ExitCode::SUCCESS
         }
-        rs.pid = None;
-        rs.state = State::Done;
+        Some("status") => {
+            if args.len() > 2 {
+                eprintln!("dracinit ctl: status takes at most one unit");
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            }
+            run(control::Command::Status(args.get(1).cloned()))
+        }
+        Some("start") | Some("stop") | Some("restart") => {
+            if args.len() != 2 {
+                eprintln!("dracinit ctl: {} needs exactly one unit", args[0]);
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            }
+            let name = args[1].clone();
+            run(match args[0].as_str() {
+                "start" => control::Command::Start(name),
+                "stop" => control::Command::Stop(name),
+                _ => control::Command::Restart(name),
+            })
+        }
+        Some(other) => {
+            eprintln!("dracinit ctl: unknown command '{other}'");
+            eprintln!("{USAGE}");
+            ExitCode::from(2)
+        }
+        None => {
+            eprintln!("dracinit ctl: no command given");
+            eprintln!("{USAGE}");
+            ExitCode::from(2)
+        }
     }
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The control client runs as an ordinary process — handle it
+    // before the PID 1 refusal below.
+    if args.first().map(String::as_str) == Some("ctl") {
+        return run_ctl(&args[1..]);
+    }
     match args.first().map(String::as_str) {
         Some("--help") | Some("-h") => {
             println!("dracinit {VERSION} — dracOS init (PID 1)");
             println!("Usage: dracinit (must run as PID 1; reads /proc/cmdline and {SERVICES_DIR})");
+            println!(
+                "       dracinit ctl status [unit] | start <unit> | stop <unit> | restart <unit>"
+            );
             return ExitCode::SUCCESS;
         }
         Some("--version") | Some("-V") => {
@@ -834,6 +1083,29 @@ fn main() -> ExitCode {
     // boot good (confirm point = all services started; see
     // dracpkg sysupgrade docs for the known limitation).
     sysupgrade_confirm_boot(&log);
+    // Phase 8 M7: the control channel. A bind failure is logged
+    // loudly but never fails the boot — a system without
+    // start/stop is still a booted system, and the gate catches a
+    // missing socket.
+    let control_listener = match control::bind_listener(control::SOCKET_PATH) {
+        Ok(l) => {
+            log.info(
+                "dracinit",
+                &format!("control channel listening on {}", control::SOCKET_PATH),
+            );
+            Some(l)
+        }
+        Err(e) => {
+            log.error(
+                "dracinit",
+                &format!(
+                    "cannot bind control socket {}: {e} — start/stop unavailable",
+                    control::SOCKET_PATH
+                ),
+            );
+            None
+        }
+    };
     // Supervision loop.
     loop {
         if SHUTDOWN_POWEROFF.load(Ordering::SeqCst) {
@@ -845,6 +1117,31 @@ fn main() -> ExitCode {
             log.info("dracinit", "SIGINT received — shutting down (reboot)");
             stop_all(&mut services, &log);
             shutdown(RB_AUTOBOOT);
+        }
+        // Drain pending control connections, a few per iteration
+        // so a connection flood cannot starve supervision. Each
+        // connection is handled inline with a 1 s read timeout
+        // (see control.rs).
+        if let Some(listener) = &control_listener {
+            for _ in 0..8 {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let peer = control::connection_peer_uid(&stream).unwrap_or(u32::MAX);
+                        let mut dispatch = |cmd: &control::Command| {
+                            control_dispatch(&mut services, &accounts, &log, cmd)
+                        };
+                        if let Err(e) = control::handle_connection(&mut stream, peer, &mut dispatch)
+                        {
+                            log.warn("dracinit", &format!("control connection failed: {e}"));
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(e) => {
+                        log.warn("dracinit", &format!("control accept failed: {e}"));
+                        break;
+                    }
+                }
+            }
         }
         reap(&mut services, &log);
         // Due restarts.
