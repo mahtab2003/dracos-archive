@@ -439,6 +439,19 @@ fn esp_dir(layout: &AppliedLayout) -> Result<PathBuf, String> {
 /// — never the host's binaries. On failure the error names
 /// the step; a half-installed bootloader is re-runnable
 /// (install again from the same plan).
+/// Read exactly the first 512-byte sector of a device or image
+/// file. This is the MBR boot-code proof: it must never read the
+/// whole device (see the call site — `fs::read` on a 4 GiB loop
+/// image OOM-killed dracinstall in the M4 verify run 2).
+fn read_first_sector(path: &Path) -> Result<[u8; 512], String> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
+    let mut sector = [0u8; 512];
+    f.read_exact(&mut sector)
+        .map_err(|e| format!("read first sector of {}: {e}", path.display()))?;
+    Ok(sector)
+}
+
 pub fn install_bootloader(
     plan: &InstallPlan,
     layout: &AppliedLayout,
@@ -572,7 +585,12 @@ pub fn install_bootloader(
             let cfg_path = boot_dir.join("grub/grub.cfg");
             write_file(&cfg_path, &generated.text, log, "bootloader-cfg")?;
             // Proof the install landed: core.img exists and the
-            // MBR is no longer zeroed.
+            // MBR is no longer zeroed. Read ONLY the first sector:
+            // reading the whole device (`fs::read` on /dev/<disk>)
+            // allocates the entire disk — on the 4 GiB loop image
+            // of the M4 verify the OOM-killer took dracinstall
+            // (anon-rss 610 MB, total-vm 4.2 GB); on a real disk
+            // it would be far worse.
             let core = boot_dir.join("grub/i386-pc/core.img");
             if !core.is_file() {
                 return Err(fail(
@@ -580,9 +598,9 @@ pub fn install_bootloader(
                     "grub-install succeeded but core.img is missing",
                 ));
             }
-            let mbr = std::fs::read(format!("/dev/{}", layout.disk))
-                .map_err(|e| fail("bootloader-bios", &format!("read MBR: {e}")))?;
-            if mbr.len() < 512 || mbr[..446].iter().all(|b| *b == 0) {
+            let mbr = read_first_sector(&PathBuf::from(format!("/dev/{}", layout.disk)))
+                .map_err(|e| fail("bootloader-bios", &e))?;
+            if mbr[..446].iter().all(|b| *b == 0) {
                 return Err(fail(
                     "bootloader-bios",
                     "grub-install succeeded but the MBR boot code is still zeroed",
@@ -1060,6 +1078,39 @@ mod tests {
         let installed = install_bootloader(&plan, &layout, &[], &cfg, &log).unwrap();
         assert_eq!(installed.mode, BootMode::Bios);
         assert!(!target.join("boot/grub/grub.cfg").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_first_sector_reads_only_512_bytes_of_a_4gib_image() {
+        // Regression: the BIOS MBR proof used `fs::read` on the
+        // whole device — on the 4 GiB loop image of the M4 verify
+        // run 2 the OOM-killer took dracinstall (anon-rss 610 MB,
+        // total-vm 4.2 GB). A sparse 4 GiB file must be provable
+        // without reading past its first sector.
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = scratch();
+        let img = dir.join("disk.img");
+        let mut f = std::fs::File::create(&img).unwrap();
+        f.set_len(4 * 1024 * 1024 * 1024).unwrap();
+        f.seek(SeekFrom::Start(0)).unwrap();
+        f.write_all(&[0xAA; 446]).unwrap();
+        f.seek(SeekFrom::Start(510)).unwrap();
+        f.write_all(&[0x55, 0xAA]).unwrap();
+        drop(f);
+        let sector = read_first_sector(&img).unwrap();
+        assert_eq!(&sector[..446], &[0xAA; 446]);
+        assert_eq!(&sector[510..512], &[0x55, 0xAA]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_first_sector_rejects_short_and_missing_files() {
+        let dir = scratch();
+        let short = dir.join("short.img");
+        std::fs::write(&short, [0u8; 100]).unwrap();
+        assert!(read_first_sector(&short).is_err());
+        assert!(read_first_sector(&dir.join("no-such.img")).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Phase 9 M4 verification on the VPS (run in screen dracos-p9m4-verify).
-# fmt -> dracinstall lib (release, 71 tests incl. bootloader) ->
+# fmt -> dracinstall lib (release, 73 tests incl. bootloader) ->
 # dracinstall fuzz (6 tests incl. fuzz_grub_cfg) -> workspace check
 # -> release build -> probe regression (M1) -> GRUB trees check
 # (both built tools report 2.14) -> sysroot build + verify
@@ -245,6 +245,12 @@ stage_kernel() {
   # The cmdline is rewritten whole (no trailing newline) so a stray
   # newline can never reach grub.cfg's linux line.
   local tgt="$1" root_uuid="$2"
+  # /boot may be a plain directory in the target root: the guided
+  # layout creates a separate /boot partition only for encrypted
+  # installs, so a BIOS/unencrypted target has no /boot mountpoint
+  # and the directory must be created before staging (the M5 live
+  # media must do the same when it stages the kernel).
+  sudo mkdir -p "$tgt/boot" || return 1
   sudo cp "$KERNEL_IMG" "$tgt/boot/vmlinuz-6.18.65-dracos" || return 1
   sudo cp "$INITRD_IMG" "$tgt/boot/initrd.img-6.18.65-dracos" || return 1
   printf 'root=UUID=%s ro console=ttyS0' "$root_uuid" | sudo tee "$tgt/etc/dracos/cmdline" >/dev/null || return 1
@@ -476,6 +482,7 @@ echo "M4-APPLY-C-EXIT=$C_RC"
 [ "$C_RC" -ne 0 ] && FAIL=1
 sudo mkdir -p "$TGT/etc/dracos"
 printf 'root=/dev/mapper/dracos-root dracos.root=UUID=FAKE ro' | sudo tee "$TGT/etc/dracos/cmdline" >/dev/null
+sudo mkdir -p "$TGT/boot"
 sudo cp "$KERNEL_IMG" "$TGT/boot/vmlinuz-6.18.65-dracos"
 run_bootloader "$PLAN" "$LAYOUT" "$LOG" > /tmp/p9m4-c-boot.out 2>&1
 CBOOT_RC=$?
