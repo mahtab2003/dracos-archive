@@ -101,13 +101,16 @@ check "/dev/urandom yields a byte" "$BOX" -- /bin/sh -c 'test "$(head -c 1 /dev/
 # self-bind EINVAL passed these checks that way). A command must
 # genuinely run under --ro-root before the refusals mean anything.
 check "a command runs under --ro-root" "$BOX" --ro-root -- /bin/true
-check_rc "write to / fails under --ro-root" 1 "$BOX" --ro-root -- /bin/sh -c 'echo x > /dracbox-ro-probe 2>/dev/null'
+# dash exits 2 (not 1) when a redirection fails, whatever the errno —
+# proven on the VPS: `echo x > /proc/1/mem` under /bin/sh (dash) gives
+# rc 2. The EROFS message in the log is the real proof the remount held.
+check_rc "write to / fails under --ro-root" 2 "$BOX" --ro-root -- /bin/sh -c 'echo x > /dracbox-ro-probe 2>/dev/null'
 if [ -e /dracbox-ro-probe ]; then
     FAIL=$((FAIL+1)); log "FAIL: /dracbox-ro-probe exists on the host"
 else
     PASS=$((PASS+1)); log "PASS: /dracbox-ro-probe absent on the host"
 fi
-check_rc "write to /tmp fails under --ro-root too (/ is one fs)" 1 "$BOX" --ro-root -- /bin/sh -c 'echo x > /tmp/dracbox-ro-probe 2>/dev/null'
+check_rc "write to /tmp fails under --ro-root too (/ is one fs)" 2 "$BOX" --ro-root -- /bin/sh -c 'echo x > /tmp/dracbox-ro-probe 2>/dev/null'
 # Without --ro-root the sandbox CAN write (it shares the host /tmp):
 # prove it with a scratch file inside the mktemp root, then clean it.
 check "write to scratch works without --ro-root" "$BOX" -- /bin/sh -c "echo sandboxed-write > $ROOT/scratch && test -s $ROOT/scratch"
