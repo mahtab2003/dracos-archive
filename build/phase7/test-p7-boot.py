@@ -35,9 +35,11 @@ over the serial console:
              re-prompts, PID 1 stays alive.
 
 Test passwords are the documented fixtures: root `dracos`, drac
-`dracos` (set at rootfs build time), alice `alicepass` (9 chars —
-passes the minlen=8 policy), vault password = login password
-`dracos` (pam_drackey unlocks with the login password).
+`dracos42` (8 chars — set at rootfs build time; drackey enforces
+minimum length 8 and the vault password is the login password),
+alice `alicepass` (9 chars — passes the minlen=8 policy), vault
+password = login password `dracos42` (pam_drackey unlocks with the
+login password).
 
 Usage:
   test-p7-boot.py [--initrd PATH] [--scenario all|main|powercut|bad-passwd] [--logdir DIR]
@@ -89,7 +91,7 @@ PHASE7_DIR = os.path.expanduser("~/dracos/build/phase7")
 DRIVE = os.path.join(PHASE7_DIR, "p7-test-drive.img")
 
 ROOT_PASS = "dracos"
-DRAC_PASS = "dracos"
+DRAC_PASS = "dracos42"
 ALICE_PASS = "alicepass"
 
 
@@ -99,6 +101,19 @@ def run_rc_expect(guest, chk, cmd, want, name, timeout=60):
     ok = expect_fresh(guest, rf"RC={want}\r\n", mark, timeout=timeout)
     chk.record(name, ok)
     return ok, mark
+
+
+def run_rc_expect_decision(guest, chk, cmd, want, word, name, timeout=60):
+    """Like run_rc_expect, but also requires `word` (the decision
+    printed on stdout) in the fresh output. An RC alone is not
+    enough: a failed policy load also exits 1, so the two deny
+    checks passed vacuously in boot run 2 while the config was
+    unreadable (0660 in the image)."""
+    mark = send_marked(guest, f"{cmd}; echo RC=$?\n")
+    ok_word = expect_fresh(guest, word, mark, timeout=timeout)
+    ok_rc = expect_fresh(guest, rf"RC={want}\r\n", mark, timeout=timeout)
+    chk.record(name, bool(ok_word and ok_rc))
+    return bool(ok_word and ok_rc), mark
 
 
 def expect_no(guest, text, mark, wait=3):
@@ -194,12 +209,18 @@ def scenario_main(guest, chk):
     # --- back as drac: dracpol decisions -------------------------------
     if not login_as(guest, chk, "drac", password=DRAC_PASS, shell_marker="DRAC_OK"):
         return
-    run_rc_expect(guest, chk, "dracpol check reboot drac", 2,
-                  "dracpol check reboot drac = auth (RC=2)")
-    run_rc_expect(guest, chk, "dracpol check reboot alice", 1,
-                  "dracpol check reboot alice = deny (RC=1)")
-    run_rc_expect(guest, chk, "dracpol check nosuchaction drac", 1,
-                  "dracpol check unknown action = deny (RC=1)")
+    # The decision word is asserted as well as the RC: a failed
+    # policy load also exits 1, so RC-only deny checks passed
+    # vacuously in boot run 2 (config was 0660 in the image).
+    run_rc_expect_decision(guest, chk, "dracpol check reboot drac", 2,
+                           "auth-required",
+                           "dracpol check reboot drac = auth (RC=2)")
+    run_rc_expect_decision(guest, chk, "dracpol check reboot alice", 1,
+                           "deny",
+                           "dracpol check reboot alice = deny (RC=1)")
+    run_rc_expect_decision(guest, chk, "dracpol check nosuchaction drac", 1,
+                           "deny",
+                           "dracpol check unknown action = deny (RC=1)")
 
     # --- drackey: vault + unlock at login ------------------------------
     # Vault password == login password, so pam_drackey can unlock it
@@ -210,7 +231,10 @@ def scenario_main(guest, chk):
            "drackey unlock (piped password)")
     run_rc(guest, chk, "test -f /run/user/1000/drackey.key",
            "session key file exists after unlock")
-    run_rc(guest, chk, "drackey set mykey myvalue", "drackey set mykey")
+    # `drackey set` takes NAME only and reads the value from stdin
+    # (passing the value as a second argument is a usage error).
+    run_rc(guest, chk, "printf 'myvalue\\n' | drackey set mykey",
+           "drackey set mykey")
     mark = send_marked(guest, "drackey get mykey\n")
     chk.record("drackey get returns myvalue",
                expect_fresh(guest, r"myvalue", mark, timeout=30))
@@ -248,8 +272,10 @@ def scenario_main(guest, chk):
     mark = send_marked(guest, "dracbox --ro-root -- /bin/sh -c 'echo x > /etc/passwd'; echo RC=$?\n")
     chk.record("dracbox --ro-root write refused (Read-only file system)",
                expect_fresh(guest, r"Read-only file system", mark, timeout=30))
-    chk.record("dracbox --ro-root write refusal RC=2 (dash)",
-               expect_fresh(guest, r"RC=2\r\n", mark, timeout=30))
+    # The guest shell is dracsh, not dash: a redirection failure
+    # exits 1 under dracsh (dash exits 2 — the M6 host e2e's number).
+    chk.record("dracbox --ro-root write refusal RC=1 (dracsh)",
+               expect_fresh(guest, r"RC=1\r\n", mark, timeout=30))
     run_rc_expect(guest, chk, "dracbox -- /bin/sh -c 'mount -t proc proc /tmp 2>/dev/null'", 159,
                   "dracbox seccomp: mount dies SIGSYS (RC=159)")
 
@@ -337,9 +363,11 @@ def scenario_powercut_boot2(guest, chk):
     run_rc(guest, chk,
            "DRAC_ACCOUNT_ROOT=/mnt/persist drac-coreutils useradd u999",
            "fresh useradd still works after the cut")
+    # A freshly added user is LOCKED (shadow `!`), not passwordless:
+    # `passwd -S` reports L. (NP is what `passwd -d` produces.)
     run_rc(guest, chk,
-           "DRAC_ACCOUNT_ROOT=/mnt/persist drac-coreutils passwd -S u999 | grep -q '^u999 NP '",
-           "new user present and passwordless after the cut")
+           "DRAC_ACCOUNT_ROOT=/mnt/persist drac-coreutils passwd -S u999 | grep -q '^u999 L '",
+           "new user present and locked after the cut")
     poweroff_via_sigterm(guest, chk)
 
 

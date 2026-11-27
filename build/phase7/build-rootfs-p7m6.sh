@@ -31,9 +31,12 @@
 #     fixture gid) + a REAL password for `drac` (M2 behaviour
 #     change: pam_unix rejects empty hashes, so the passwordless
 #     drac from the Phase 2 images can no longer log in). The test
-#     password is `dracos` — the same documented test password as
-#     root — hashed with SHA-512 crypt at build time. The driver
-#     (build/phase7/test-p7-boot.py) logs in with it.
+#     password is `dracos42` — 8 chars, because the boot test uses
+#     it as the drackey vault password and drackey enforces minimum
+#     length 8 (run 2 failed on 6-char `dracos`). Root keeps the
+#     documented `dracos` test password. Hashed with SHA-512 crypt
+#     at build time. The driver (build/phase7/test-p7-boot.py)
+#     logs in with it.
 #   - the p6m6 test repos under /opt are inherited unchanged from
 #     the base copy (no rebuild).
 #
@@ -134,26 +137,42 @@ build() {
     || { echo "core.target does not Want dracdod.service"; exit 1; }
   echo "core.target Wants dracdod.service (daemon starts at boot)" | tee -a "$LOG"
 
-  # Shipped configs.
+  # Shipped configs. The crate files are 0660 in the repo, and plain
+  # `cp` carries that mode into the image — so `dracpol check` run as
+  # a non-root user died "cannot read /etc/dracpol.conf: Permission
+  # denied" in the QEMU boot test (run 2), and the two RC=1 checks
+  # passed vacuously on the load failure. These configs hold no
+  # secrets — the policy is public, enforcement is in the daemon /
+  # root — and they must be readable by any user: `dracpol check`
+  # runs as the invoking user, and `passwd` self-change reads
+  # dracpam.conf as a non-root user. 0644, asserted.
   cp ~/dracos/crates/dracpam/dracpam.conf "$DST/etc/dracpam.conf"
   cp ~/dracos/crates/dracdo/dracdo.conf "$DST/etc/dracdo.conf"
   cp ~/dracos/crates/dracpol/dracpol.conf "$DST/etc/dracpol.conf"
   cmp ~/dracos/crates/dracpam/dracpam.conf "$DST/etc/dracpam.conf" || { echo "dracpam.conf copy mismatch"; exit 1; }
   cmp ~/dracos/crates/dracdo/dracdo.conf "$DST/etc/dracdo.conf" || { echo "dracdo.conf copy mismatch"; exit 1; }
   cmp ~/dracos/crates/dracpol/dracpol.conf "$DST/etc/dracpol.conf" || { echo "dracpol.conf copy mismatch"; exit 1; }
-  echo "configs installed: /etc/dracpam.conf + /etc/dracdo.conf + /etc/dracpol.conf" | tee -a "$LOG"
+  chmod 0644 "$DST/etc/dracpam.conf" "$DST/etc/dracdo.conf" "$DST/etc/dracpol.conf"
+  for c in dracpam.conf dracdo.conf dracpol.conf; do
+    [ "$(stat -c %a "$DST/etc/$c")" = "644" ] || { echo "/etc/$c mode is not 0644"; exit 1; }
+  done
+  echo "configs installed: /etc/dracpam.conf + /etc/dracdo.conf + /etc/dracpol.conf (0644)" | tee -a "$LOG"
 
   # Accounts: wheel group (gid 60000, the M3 fixture gid) + a real
-  # password for drac. The test password is `dracos` (same documented
-  # test password as root); the hash is generated at build time and
-  # never leaves this script's process substitution. The /etc files
-  # in staging are build-user-owned (1001), so no sudo is needed.
+  # password for drac. The test password is `dracos42` — 8 chars,
+  # because the vault password must satisfy drackey's minimum
+  # length 8 and the boot test uses the login password as the vault
+  # password (pam_drackey unlocks at login). Root keeps the
+  # documented `dracos` test password. The hash is generated at
+  # build time and never leaves this script's process substitution.
+  # The /etc files in staging are build-user-owned (1001), so no
+  # sudo is needed.
   if ! grep -q "^wheel:" "$DST/etc/group"; then
     echo "wheel:x:60000:drac" >> "$DST/etc/group"
   fi
   grep -q "^wheel:x:60000:drac$" "$DST/etc/group" || { echo "wheel group wrong"; exit 1; }
   echo "wheel group: $(grep '^wheel:' "$DST/etc/group")" | tee -a "$LOG"
-  DRAC_HASH=$(python3 -c "import crypt; print(crypt.crypt('dracos', crypt.mksalt(crypt.METHOD_SHA512)))")
+  DRAC_HASH=$(python3 -c "import crypt; print(crypt.crypt('dracos42', crypt.mksalt(crypt.METHOD_SHA512)))")
   [ -n "$DRAC_HASH" ] || { echo "password hash generation failed"; exit 1; }
   python3 - "$DST/etc/shadow" "$DRAC_HASH" <<'PYEOF'
 import sys
@@ -169,7 +188,7 @@ for line in lines:
 open(path, "w").write("\n".join(out) + "\n")
 PYEOF
   grep -q "^drac:\\\$6\\\$" "$DST/etc/shadow" || { echo "drac shadow hash not set"; exit 1; }
-  echo "drac password set (SHA-512 crypt, test password 'dracos')" | tee -a "$LOG"
+  echo "drac password set (SHA-512 crypt, test password 'dracos42')" | tee -a "$LOG"
 
   # Runtime libs: every NEEDED entry of every new binary must be
   # present in /lib64, copied from the sysroot — same fixed-point

@@ -602,7 +602,8 @@ mod tests {
 
     /// The unit files shipped in `etc/dracinit/services/` must parse with
     /// zero warnings, and `multi-user.target` must pull in `dracdev` first,
-    /// then `core.target`, then both gettys, then itself.
+    /// then `core.target`, then `dracdod` (it has `After=core.target`),
+    /// then both gettys, then itself.
     #[test]
     fn shipped_unit_files_parse() {
         let dir =
@@ -612,6 +613,7 @@ mod tests {
             "dracdev.service",
             "zram.service",
             "core.target",
+            "dracdod.service",
             "getty-console.service",
             "getty-tty1.service",
             "multi-user.target",
@@ -643,7 +645,12 @@ mod tests {
         let names: Vec<&str> = order.iter().map(|u| u.name.as_str()).collect();
         assert_eq!(
             names,
-            vec!["dracdev.service", "zram.service", "core.target"]
+            vec![
+                "dracdev.service",
+                "zram.service",
+                "core.target",
+                "dracdod.service"
+            ]
         );
         let (order, warns) = boot_order("multi-user.target", &load).unwrap();
         assert!(warns.is_empty());
@@ -654,6 +661,7 @@ mod tests {
                 "dracdev.service",
                 "zram.service",
                 "core.target",
+                "dracdod.service",
                 "getty-console.service",
                 "getty-tty1.service",
                 "multi-user.target"

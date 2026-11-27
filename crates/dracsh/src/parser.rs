@@ -619,6 +619,19 @@ impl Parser {
                                 }
                             }
                         }
+                        Token::Bang if !argv.is_empty() => {
+                            // `!` negates a pipeline only at the start
+                            // of one (handled in parse_pipeline). Anywhere
+                            // else it is an ordinary word — e.g. the
+                            // `test` builtin's own NOT operator in
+                            // `test ! -f file`. Without this arm the loop
+                            // broke here and `-f` was executed as a
+                            // command (negated 127, so the check passed
+                            // vacuously). Found by the Phase 7 M6 QEMU
+                            // boot test.
+                            self.bump();
+                            argv.push(Word::literal("!"));
+                        }
                         Token::Less
                         | Token::Greater
                         | Token::GreaterGreater

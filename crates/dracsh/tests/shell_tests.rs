@@ -179,6 +179,23 @@ fn test_builtin_and_brackets() {
     assert_eq!(out(&o), "eq\n");
     let o = run_c("test 3 -gt 2 -a 2 -gt 1 && echo and-ok", &dir);
     assert_eq!(out(&o), "and-ok\n");
+    // `!` mid-command is the `test` builtin's own NOT operator, not
+    // pipeline negation: `test ! -f missing` is true, `test ! -f
+    // somefile` is false. Before the parser fix the `!` ended the
+    // simple command and `-f` ran as a command name (negated 127,
+    // so `test ! -f missing` passed vacuously). Found by the Phase 7
+    // M6 QEMU boot test.
+    let o = run_c("test ! -f missing && echo not-ok", &dir);
+    assert_eq!(out(&o), "not-ok\n");
+    let o = run_c("test ! -f somefile && echo wrong || echo right", &dir);
+    assert_eq!(out(&o), "right\n");
+    let o = run_c("test ! -f missing; echo $?", &dir);
+    assert_eq!(out(&o), "0\n");
+    let o = run_c("test ! -f somefile; echo $?", &dir);
+    assert_eq!(out(&o), "1\n");
+    // Pipeline negation itself is untouched.
+    let o = run_c("! test -f somefile; echo $?", &dir);
+    assert_eq!(out(&o), "1\n");
 }
 
 #[test]
