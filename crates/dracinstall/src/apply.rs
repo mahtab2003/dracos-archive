@@ -379,6 +379,30 @@ pub struct AppliedPartition {
     pub last_lba: u64,
 }
 
+/// Mount order for the applied partitions: parents before
+/// children, so no mount is hidden under a later one. Depth is
+/// the number of path components (`/` is 0, `/boot` is 1,
+/// `/boot/efi` is 2). Counting `/` characters is wrong: `/` has
+/// one slash but depth 0, so it used to sort after `/boot` — the
+/// encrypted layout mounted /boot first, then hid it under the
+/// root mount (M2 verify run 3: /boot unreachable by path,
+/// `umount` said "not mounted", the loop device stayed attached
+/// and the target could not be removed).
+fn mount_order(applied: &[AppliedPartition]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..applied.len())
+        .filter(|&i| applied[i].spec.mountpoint.is_some())
+        .collect();
+    order.sort_by_key(|&i| {
+        applied[i]
+            .spec
+            .mountpoint
+            .as_ref()
+            .map(|m| m.split('/').filter(|s| !s.is_empty()).count())
+            .unwrap_or(0)
+    });
+    order
+}
+
 /// The result of `apply_layout`: the table kind, the mounted
 /// target root, and one entry per partition (in layout order).
 #[derive(Debug, Clone)]
@@ -832,17 +856,7 @@ pub fn apply_layout(
             &format!("create {}: {e}", cfg.target_root.display()),
         )
     })?;
-    let mut mount_order: Vec<usize> = (0..applied.len())
-        .filter(|&i| applied[i].spec.mountpoint.is_some())
-        .collect();
-    mount_order.sort_by_key(|&i| {
-        applied[i]
-            .spec
-            .mountpoint
-            .as_ref()
-            .map(|m| m.matches('/').count())
-            .unwrap_or(0)
-    });
+    let mount_order = mount_order(&applied);
     for &i in &mount_order {
         let a = &applied[i];
         let mp = a.spec.mountpoint.clone().unwrap();
@@ -1084,5 +1098,46 @@ mod tests {
         };
         assert_eq!(type_guid_for(&luks_root), linux_luks_type_guid());
         assert_eq!(mbr_type_for(&luks_root), 0x83);
+    }
+
+    fn applied_part(mountpoint: Option<&str>, fs: Filesystem) -> AppliedPartition {
+        AppliedPartition {
+            spec: PartitionSpec {
+                mountpoint: mountpoint.map(|m| m.to_string()),
+                fs,
+                size_mib: None,
+                encrypted: false,
+                label: None,
+            },
+            device: "/dev/loop0p1".to_string(),
+            raw_device: "/dev/loop0p1".to_string(),
+            uuid: None,
+            luks_uuid: None,
+            part_uuid: None,
+            first_lba: 2048,
+            last_lba: 4096,
+        }
+    }
+
+    #[test]
+    fn mount_order_parents_before_children() {
+        // The encrypted UEFI layout in partition order is EFI
+        // (/boot/efi), boot (/boot), swap (no mountpoint), root
+        // (/). The old slash-count key gave / and /boot the
+        // same key (1), so the stable sort kept /boot first and
+        // the root mount hid it (M2 verify run 3: /boot
+        // unreachable by path, loop stayed attached).
+        let parts = vec![
+            applied_part(Some("/boot/efi"), Filesystem::Fat32),
+            applied_part(Some("/boot"), Filesystem::Ext4),
+            applied_part(None, Filesystem::Swap),
+            applied_part(Some("/"), Filesystem::Ext4),
+        ];
+        let order = mount_order(&parts);
+        let points: Vec<&str> = order
+            .iter()
+            .map(|&i| parts[i].spec.mountpoint.as_deref().unwrap())
+            .collect();
+        assert_eq!(points, vec!["/", "/boot", "/boot/efi"]);
     }
 }
