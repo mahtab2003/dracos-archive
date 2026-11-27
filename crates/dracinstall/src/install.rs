@@ -637,6 +637,21 @@ mod tests {
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
 
+    // The install tests share one process (fd table + forked
+    // dracpkg children) and contend on the account-db lock and
+    // the fake-dracpkg scripts when run in parallel (~1 in 8
+    // runs fails with EWOULDBLOCK on .pwd.lock or ETXTBSY on
+    // the fake script, although every test uses its own scratch
+    // dir). Serialize them; the other suites stay parallel.
+    // The cross-test mechanism is not yet root-caused (see
+    // STATUS.md Phase 9 M3 verify run 2 triage); the TEMP-DIAG
+    // dump_holders helper stays until it is.
+    static INSTALL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn install_guard() -> std::sync::MutexGuard<'static, ()> {
+        INSTALL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn scratch() -> PathBuf {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("p9m3-install-{}-{n}", std::process::id()));
@@ -674,8 +689,14 @@ mod tests {
                     let cmd = std::fs::read_to_string(format!("/proc/{pid}/cmdline"))
                         .unwrap_or_default()
                         .replace('\0', " ");
+                    let ppid = std::fs::read_to_string(format!("/proc/{pid}/status"))
+                        .unwrap_or_default()
+                        .lines()
+                        .find(|l| l.starts_with("PPid:"))
+                        .unwrap_or("")
+                        .to_string();
                     eprintln!(
-                        "DIAG   pid {pid} fd {} cmd: {cmd}",
+                        "DIAG   pid {pid} {ppid} fd {} cmd: {cmd}",
                         fd.file_name().to_string_lossy()
                     );
                 }
@@ -851,6 +872,7 @@ mod tests {
 
     #[test]
     fn install_dry_run_writes_nothing_but_reports_the_plan() {
+        let _install_guard = install_guard();
         let dir = scratch();
         let target = dir.join("target");
         std::fs::create_dir_all(&target).unwrap();
@@ -900,6 +922,7 @@ mod tests {
 
     #[test]
     fn install_with_fake_dracpkg_writes_config_and_users() {
+        let _install_guard = install_guard();
         let dir = scratch();
         let target = dir.join("target");
         std::fs::create_dir_all(&target).unwrap();
@@ -1027,6 +1050,7 @@ mod tests {
 
     #[test]
     fn install_with_root_password_sets_it() {
+        let _install_guard = install_guard();
         let dir = scratch();
         let target = dir.join("target");
         std::fs::create_dir_all(&target).unwrap();
@@ -1056,13 +1080,22 @@ mod tests {
         let cfg = InstallConfig {
             repo: "file:///repo".to_string(),
             pubkey: None,
-            dracpkg_bin: fake,
+            dracpkg_bin: fake.clone(),
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
             dry_run: false,
         };
-        install_system(&plan, &layout, &cfg, &log).unwrap();
-        let db = AccountDb::open(&target).unwrap();
+        if let Err(e) = install_system(&plan, &layout, &cfg, &log) {
+            dump_holders(&fake);
+            panic!("install_system failed: {e}");
+        }
+        let db = match AccountDb::open(&target) {
+            Ok(d) => d,
+            Err(e) => {
+                dump_holders(&target.join("etc/.pwd.lock"));
+                panic!("AccountDb::open failed: {e}");
+            }
+        };
         let root = db.find_shadow("root").unwrap();
         assert!(!dracaccount::is_locked(&root.hash));
         assert!(dracaccount::verify_password("root-secret-1", &root.hash).unwrap());
@@ -1071,6 +1104,7 @@ mod tests {
 
     #[test]
     fn install_refuses_existing_user_and_hand_edited_fstab() {
+        let _install_guard = install_guard();
         let dir = scratch();
         let target = dir.join("target");
         std::fs::create_dir_all(target.join("etc")).unwrap();
@@ -1129,6 +1163,7 @@ mod tests {
 
     #[test]
     fn install_refuses_dry_run_layout() {
+        let _install_guard = install_guard();
         let dir = scratch();
         let plan = good_plan();
         let mut layout = layout_for(

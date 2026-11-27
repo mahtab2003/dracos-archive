@@ -396,6 +396,19 @@ pub fn validate_locale(locale: &str) -> Result<(), String> {
 /// in order: disk, size, layout shape, filesystem choice,
 /// encryption, hostname, timezone, locale, keyboard, user.
 pub fn validate(plan: &InstallPlan) -> Result<(), Vec<String>> {
+    validate_inner(plan, true)
+}
+
+/// Validate a plan for `apply-layout` only: the same checks as
+/// [`validate`] except the root password, which `apply-layout`
+/// never sets — a plan that sets a root password is layout-valid
+/// without `--root-password-file`; `install` still demands the
+/// file (see `load_plan_with_secrets` in main.rs).
+pub fn validate_layout(plan: &InstallPlan) -> Result<(), Vec<String>> {
+    validate_inner(plan, false)
+}
+
+fn validate_inner(plan: &InstallPlan, check_root_password: bool) -> Result<(), Vec<String>> {
     let mut errs: Vec<String> = Vec::new();
 
     if let Err(e) = validate_disk_name(&plan.disk) {
@@ -566,21 +579,24 @@ pub fn validate(plan: &InstallPlan) -> Result<(), Vec<String>> {
     }
     // Root password: present exactly when one is to be set, and
     // it must pass the same policy as the user password. The
-    // value itself is never logged (see install.rs).
-    match (plan.root_password_set, &plan.root_password) {
-        (true, Some(p)) => {
-            if let Err(e) = check_password_policy(p, "root") {
-                errs.push(format!("root password: {e}"));
+    // value itself is never logged (see install.rs). Skipped for
+    // layout validation: `apply-layout` never sets users.
+    if check_root_password {
+        match (plan.root_password_set, &plan.root_password) {
+            (true, Some(p)) => {
+                if let Err(e) = check_password_policy(p, "root") {
+                    errs.push(format!("root password: {e}"));
+                }
             }
+            (true, None) => errs.push(
+                "root_password_set is true but no root password was given (use --root-password-file)"
+                    .to_string(),
+            ),
+            (false, Some(_)) => {
+                errs.push("root password given but root_password_set is false".to_string())
+            }
+            (false, None) => {}
         }
-        (true, None) => errs.push(
-            "root_password_set is true but no root password was given (use --root-password-file)"
-                .to_string(),
-        ),
-        (false, Some(_)) => {
-            errs.push("root password given but root_password_set is false".to_string())
-        }
-        (false, None) => {}
     }
 
     if errs.is_empty() {
@@ -681,6 +697,25 @@ mod tests {
         assert!(errs.iter().any(|e| e.contains("do not match")));
         p.encryption_passphrase_confirm = Some("long-enough-pass".to_string());
         assert!(validate(&p).is_ok());
+    }
+
+    #[test]
+    fn root_password_set_without_password_is_layout_valid_but_not_install_valid() {
+        // Phase 9 M3 verify run 2: apply-layout refused a plan
+        // with root_password_set and no --root-password-file,
+        // although layout never sets users. Layout validation
+        // must accept it; full validation (install) must not.
+        let mut p = good_plan();
+        p.root_password_set = true;
+        p.root_password = None;
+        assert!(validate_layout(&p).is_ok());
+        let errs = validate(&p).unwrap_err();
+        assert!(errs
+            .iter()
+            .any(|e| e.contains("root_password_set is true but no root password")));
+        p.root_password = Some("root-secret-1".to_string());
+        assert!(validate(&p).is_ok());
+        assert!(validate_layout(&p).is_ok());
     }
 
     #[test]

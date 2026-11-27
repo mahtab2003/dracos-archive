@@ -39,7 +39,7 @@ use dracdisk::ops::{
 use dracdisk::{detect_table, PartitionTable};
 
 use crate::log::InstallLog;
-use crate::plan::{validate, Filesystem, InstallPlan, LayoutKind, PartitionSpec};
+use crate::plan::{validate_layout, Filesystem, InstallPlan, LayoutKind, PartitionSpec};
 
 /// Alignment for partition starts: 1 MiB, the same alignment
 /// `sgdisk` uses by default.
@@ -743,8 +743,11 @@ pub fn apply_layout(
         let _ = log.record(step, false, detail);
         format!("{step}: {detail}")
     };
-    // --- 1. validate (again — apply must never trust the caller) ---
-    if let Err(errs) = validate(plan) {
+    // --- 1. validate (again — apply must never trust the caller).
+    // Layout validation only: apply-layout never sets users, so
+    // a plan that sets a root password is valid here without the
+    // password file; `install` enforces it (full `validate`). ---
+    if let Err(errs) = validate_layout(plan) {
         return Err(fail(
             "validate",
             &format!("plan is invalid: {}", errs.join("; ")),
