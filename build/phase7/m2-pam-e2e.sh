@@ -15,17 +15,22 @@ CU="$(readlink -f "${1:-./target/debug/drac-coreutils}")"
 LOGIN="$(readlink -f "${2:-./target/debug/draclogin}")"
 DRIVER="$(readlink -f build/phase7/m2-pty-driver.py)"
 ROOT="$(mktemp -d /tmp/drac-m2-e2e.XXXXXX)"
+OUT="$ROOT/e2e.out"
+ERR="$ROOT/e2e.err"
+LOGIN_OUT="$ROOT/login.out"
+LOGIN_ERR="$ROOT/login.err"
+export OUT ERR LOGIN_OUT LOGIN_ERR
 export DRAC_ACCOUNT_ROOT="$ROOT"
 export ROOT
 PASS=0; FAIL=0
 log() { echo "m2-e2e: $*"; }
 check() { # check <desc> <cmd...>
     local desc="$1"; shift
-    if "$@" >/tmp/m2-e2e.out 2>/tmp/m2-e2e.err; then
+    if "$@" >$OUT 2>$ERR; then
         PASS=$((PASS+1)); log "PASS: $desc"
     else
-        FAIL=$((FAIL+1)); log "FAIL: $desc (see /tmp/m2-e2e.out /tmp/m2-e2e.err)"
-        cat /tmp/m2-e2e.out /tmp/m2-e2e.err | sed 's/^/    /'
+        FAIL=$((FAIL+1)); log "FAIL: $desc (see $OUT $ERR)"
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 check_out() { # check_out <desc> <file> <grep-pattern>
@@ -110,7 +115,7 @@ assert crypt.crypt("brand new password phrase", h) == h, "hash mismatch"
 assert crypt.crypt("correct horse battery staple", h) != h, "old password still works"
 PYEOF
 check "passwd self-change wrong current refused" bash -c \
-    "! python3 $DRIVER 'wrong password' 'another fresh phrase' 'another fresh phrase' -- $CU passwd >/tmp/m2-e2e.out 2>&1"
+    "! python3 $DRIVER 'wrong password' 'another fresh phrase' 'another fresh phrase' -- $CU passwd >$OUT 2>&1"
 check "hash unchanged after wrong-current refusal" python3 - <<'PYEOF'
 import crypt, os
 root = os.environ["DRAC_ACCOUNT_ROOT"]
@@ -119,11 +124,11 @@ h = line.split(":")[1]
 assert crypt.crypt("brand new password phrase", h) == h
 PYEOF
 check "passwd self-change short new refused" bash -c \
-    "! python3 $DRIVER 'brand new password phrase' 'short' 'short' -- $CU passwd >/tmp/m2-e2e.out 2>&1"
+    "! python3 $DRIVER 'brand new password phrase' 'short' 'short' -- $CU passwd >$OUT 2>&1"
 check "passwd self-change new==username refused" bash -c \
-    "! python3 $DRIVER 'brand new password phrase' 'drac' 'drac' -- $CU passwd >/tmp/m2-e2e.out 2>&1"
+    "! python3 $DRIVER 'brand new password phrase' 'drac' 'drac' -- $CU passwd >$OUT 2>&1"
 check "passwd self-change mismatched retype refused" bash -c \
-    "! python3 $DRIVER 'brand new password phrase' 'mismatched phrase one' 'mismatched phrase two' -- $CU passwd >/tmp/m2-e2e.out 2>&1"
+    "! python3 $DRIVER 'brand new password phrase' 'mismatched phrase one' 'mismatched phrase two' -- $CU passwd >$OUT 2>&1"
 # Root sets another user's password (no current-password proof).
 # This UNLOCKS the account (hash "!" becomes a real $6$ hash) and the
 # save rewrites shadow root-owned 0600, so hand the tree back to the
@@ -145,7 +150,7 @@ PYEOF
 # minlen= from the config is honoured by the password facility.
 sed -i 's/^passwd[[:space:]]\+password[[:space:]]\+required[[:space:]]\+pam_unix.so.*/passwd     password  required   pam_unix.so minlen=12/' "$ROOT/etc/dracpam.conf"
 check "minlen=12 rejects 10-char new password" bash -c \
-    "! python3 $DRIVER 'brand new password phrase' 'ten_chars!' 'ten_chars!' -- $CU passwd >/tmp/m2-e2e.out 2>&1"
+    "! python3 $DRIVER 'brand new password phrase' 'ten_chars!' 'ten_chars!' -- $CU passwd >$OUT 2>&1"
 check "minlen=12 accepts 12-char new password" python3 "$DRIVER" \
     "brand new password phrase" "twelve_chars" "twelve_chars" \
     -- "$CU" passwd
@@ -153,46 +158,46 @@ cp crates/dracpam/dracpam.conf "$ROOT/etc/dracpam.conf"
 # Malformed config fails closed for password changes too.
 echo "login auth bogus pam_unix.so" > "$ROOT/etc/dracpam.conf"
 check "malformed config refuses passwd change" bash -c \
-    "! python3 $DRIVER 'twelve_chars' 'another fresh phrase' 'another fresh phrase' -- $CU passwd >/tmp/m2-e2e.out 2>&1"
+    "! python3 $DRIVER 'twelve_chars' 'another fresh phrase' 'another fresh phrase' -- $CU passwd >$OUT 2>&1"
 cp crates/dracpam/dracpam.conf "$ROOT/etc/dracpam.conf"
 
 # --- draclogin via a private mount namespace ---
 # The fake /etc (and a scratch /run for the log) are bind-mounted over
 # the live ones inside `unshare -m`; nothing on the host changes.
-login_run() { # login_run <user> <password> — transcript to /tmp/m2-login.out, exit code in $?
+login_run() { # login_run <user> <password> — transcript to $LOGIN_OUT, exit code in $?
     local user="$1" pw="$2"
     python3 "$DRIVER" "$pw" -- sudo -n unshare -m bash -c \
         "mount --make-rprivate /; mount --bind $ROOT/etc /etc; mount --bind $ROOT/run /run; exec $LOGIN $user" \
-        >/tmp/m2-login.out 2>/tmp/m2-login.err
+        >$LOGIN_OUT 2>$LOGIN_ERR
     return $?
 }
 export -f login_run
 check "draclogin drac correct password" bash -c \
-    'login_run drac "twelve_chars" && grep -q "LOGIN-OK-UID-'"$MYUID"'" /tmp/m2-login.out'
+    'login_run drac "twelve_chars" && grep -q "LOGIN-OK-UID-'"$MYUID"'" $LOGIN_OUT'
 check "draclogin drac wrong password refused" bash -c \
-    '! login_run drac "wrong password" && ! grep -q "LOGIN-OK" /tmp/m2-login.out'
+    '! login_run drac "wrong password" && ! grep -q "LOGIN-OK" $LOGIN_OUT'
 check "draclogin locked2 refused (stays locked all run)" bash -c \
-    '! login_run locked2 "anything" && ! grep -q "LOGIN-OK" /tmp/m2-login.out'
+    '! login_run locked2 "anything" && ! grep -q "LOGIN-OK" $LOGIN_OUT'
 check "draclogin nopass refused (no nullok in v1)" bash -c \
-    '! login_run nopass "" && ! grep -q "LOGIN-OK" /tmp/m2-login.out'
+    '! login_run nopass "" && ! grep -q "LOGIN-OK" $LOGIN_OUT'
 check "draclogin unknown user prompts once then refuses" bash -c \
-    '! login_run ghost "anything" && [ "$(grep -c "Password:" /tmp/m2-login.out)" = 1 ]'
+    '! login_run ghost "anything" && [ "$(grep -c "Password:" $LOGIN_OUT)" = 1 ]'
 # /etc/nologin blocks non-root, exempts root.
 echo "System maintenance." > "$ROOT/etc/nologin"
 check "draclogin drac refused while nologin present" bash -c \
-    '! login_run drac "twelve_chars" && ! grep -q "LOGIN-OK" /tmp/m2-login.out'
+    '! login_run drac "twelve_chars" && ! grep -q "LOGIN-OK" $LOGIN_OUT'
 check "draclogin root allowed while nologin present" bash -c \
-    'login_run root "rootpass99" && grep -q "LOGIN-OK-UID-0" /tmp/m2-login.out'
+    'login_run root "rootpass99" && grep -q "LOGIN-OK-UID-0" $LOGIN_OUT'
 rm -f "$ROOT/etc/nologin"
 # Malformed config fails closed; missing config falls back to the
 # built-in default stack.
 echo "login auth bogus pam_unix.so" > "$ROOT/etc/dracpam.conf"
 check "draclogin refused on malformed config" bash -c \
-    '! login_run drac "twelve_chars" && ! grep -q "LOGIN-OK" /tmp/m2-login.out'
+    '! login_run drac "twelve_chars" && ! grep -q "LOGIN-OK" $LOGIN_OUT'
 cp crates/dracpam/dracpam.conf "$ROOT/etc/dracpam.conf"
 rm -f "$ROOT/etc/dracpam.conf"
 check "draclogin works with missing config (built-in default)" bash -c \
-    'login_run drac "twelve_chars" && grep -q "LOGIN-OK-UID-'"$MYUID"'" /tmp/m2-login.out'
+    'login_run drac "twelve_chars" && grep -q "LOGIN-OK-UID-'"$MYUID"'" $LOGIN_OUT'
 cp crates/dracpam/dracpam.conf "$ROOT/etc/dracpam.conf"
 
 echo "M2-PAM-E2E: PASS=$PASS FAIL=$FAIL"

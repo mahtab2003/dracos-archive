@@ -6,16 +6,19 @@
 set -u
 BIN="${1:-./target/debug/drac-coreutils}"
 ROOT="$(mktemp -d /tmp/drac-m1-e2e.XXXXXX)"
+OUT="$ROOT/e2e.out"
+ERR="$ROOT/e2e.err"
+export OUT ERR
 export DRAC_ACCOUNT_ROOT="$ROOT"
 PASS=0; FAIL=0
 log() { echo "m1-e2e: $*"; }
 check() { # check <desc> <cmd...>
     local desc="$1"; shift
-    if "$@" >/tmp/m1-e2e.out 2>/tmp/m1-e2e.err; then
+    if "$@" >$OUT 2>$ERR; then
         PASS=$((PASS+1)); log "PASS: $desc"
     else
-        FAIL=$((FAIL+1)); log "FAIL: $desc (see /tmp/m1-e2e.out /tmp/m1-e2e.err)"
-        cat /tmp/m1-e2e.out /tmp/m1-e2e.err | sed 's/^/    /'
+        FAIL=$((FAIL+1)); log "FAIL: $desc (see $OUT $ERR)"
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 check_file() { # check_file <desc> <file> <grep-pattern>

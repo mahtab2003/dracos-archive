@@ -16,16 +16,19 @@ DO="$(readlink -f "${1:-./target/debug/dracdo}")"
 DOD="$(readlink -f "${2:-./target/debug/dracdod}")"
 DRIVER="$(readlink -f build/phase7/m2-pty-driver.py)"
 ROOT="$(mktemp -d /tmp/drac-m3-e2e.XXXXXX)"
+OUT="$ROOT/e2e.out"
+ERR="$ROOT/e2e.err"
+export OUT ERR
 SOCK="$ROOT/run/dracdo.sock"
 PASS=0; FAIL=0
 log() { echo "m3-e2e: $*"; }
 check() { # check <desc> <cmd...>
     local desc="$1"; shift
-    if "$@" >/tmp/m3-e2e.out 2>/tmp/m3-e2e.err; then
+    if "$@" >$OUT 2>$ERR; then
         PASS=$((PASS+1)); log "PASS: $desc"
     else
-        FAIL=$((FAIL+1)); log "FAIL: $desc (rc=$?, see /tmp/m3-e2e.out /tmp/m3-e2e.err)"
-        cat /tmp/m3-e2e.out /tmp/m3-e2e.err | sed 's/^/    /'
+        FAIL=$((FAIL+1)); log "FAIL: $desc (rc=$?, see $OUT $ERR)"
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 check_out() { # check_out <desc> <file> <grep-pattern>
@@ -49,13 +52,13 @@ check_no_out() { # check_no_out <desc> <file> <grep-pattern>
 # with exactly the expected code; stdout+stderr go to /tmp files.
 check_rc() {
     local desc="$1" want="$2"; shift 2
-    "$@" >/tmp/m3-e2e.out 2>/tmp/m3-e2e.err
+    "$@" >$OUT 2>$ERR
     local rc=$?
     if [ "$rc" = "$want" ]; then
         PASS=$((PASS+1)); log "PASS: $desc (rc=$rc)"
     else
         FAIL=$((FAIL+1)); log "FAIL: $desc (rc=$rc, want $want)"
-        cat /tmp/m3-e2e.out /tmp/m3-e2e.err | sed 's/^/    /'
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 
@@ -121,31 +124,31 @@ check "socket is 0666" test "$SOCK_MODE" = "666"
 
 # --- nopass grants ----------------------------------------------------
 check_rc "nopass id as root -> uid 0" 0 "$DO" --socket "$SOCK" -u root /usr/bin/id
-check_out "id output is root" /tmp/m3-e2e.out "uid=0(root)"
+check_out "id output is root" $OUT "uid=0(root)"
 check_rc "nopass id as drac -> own uid" 0 "$DO" --socket "$SOCK" -u drac /usr/bin/id
 # NB: `id` resolves the name from the LIVE /etc/passwd (uid 1001 is
 # `ubuntu` there), not the fixture — the numeric uid is the proof
 # the daemon setuid correctly. The groups list also proves the
 # daemon's setgroups: 60000 is `wheel` from the fixture group file.
-check_out "id output is uid 1001" /tmp/m3-e2e.out "uid=1001"
-check_out "id groups include fixture wheel gid" /tmp/m3-e2e.out "60000"
+check_out "id output is uid 1001" $OUT "uid=1001"
+check_out "id groups include fixture wheel gid" $OUT "60000"
 check_rc "nopass false propagates exit 1" 1 "$DO" --socket "$SOCK" -u root /usr/bin/false
-check_no_out "false is not a denial" /tmp/m3-e2e.err "not allowed"
+check_no_out "false is not a denial" $ERR "not allowed"
 
 # --- auth grants / denials (pty driver answers the prompt) ------------
 check_rc "auth echo as root, correct password" 0 python3 "$DRIVER" "correct horse battery staple" -- "$DO" --socket "$SOCK" -u root /bin/echo hello-dracdo
-check_out "echo output reaches the caller" /tmp/m3-e2e.out "hello-dracdo"
+check_out "echo output reaches the caller" $OUT "hello-dracdo"
 check_rc "auth echo, wrong password x3 -> denied" 1 python3 "$DRIVER" "wrong password" -- "$DO" --socket "$SOCK" -u root /bin/echo hello-dracdo
 check_rc "wheel group rule: hostname as root" 0 python3 "$DRIVER" "correct horse battery staple" -- "$DO" --socket "$SOCK" -u root /bin/hostname
 
 # --- denials ----------------------------------------------------------
 check_rc "no rule: /bin/ls denied" 1 "$DO" --socket "$SOCK" -u root /bin/ls
-check_out "ls denial message" /tmp/m3-e2e.err "not allowed"
+check_out "ls denial message" $ERR "not allowed"
 check_rc "arg glob mismatch: /bin/true something-else denied" 1 "$DO" --socket "$SOCK" -u root /bin/true something-else
 check_rc "unknown target user denied" 1 "$DO" --socket "$SOCK" -u ghost /usr/bin/id
 check_rc "target exists but no rule denied" 1 "$DO" --socket "$SOCK" -u alice /usr/bin/id
 check_rc "exec failure propagates 127" 127 "$DO" --socket "$SOCK" -u root /bin/nonexistent
-check_out "exec failure reported" /tmp/m3-e2e.err "cannot exec"
+check_out "exec failure reported" $ERR "cannot exec"
 
 # --- timeout ----------------------------------------------------------
 START=$SECONDS
@@ -155,10 +158,10 @@ check "timeout fires in <8 s (was ${ELAPSED}s)" test "$ELAPSED" -lt 8
 
 # --- environment scrub ------------------------------------------------
 check_rc "printenv as root" 0 env EVIL=secret "$DO" --socket "$SOCK" -u root /usr/bin/printenv
-check_out "scrubbed PATH is the fixed safe PATH" /tmp/m3-e2e.out "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-check_out "DRACDO_USER is the caller" /tmp/m3-e2e.out "DRACDO_USER=drac"
-check_out "HOME is the target home" /tmp/m3-e2e.out "HOME=/root"
-check_no_out "caller env does not leak through" /tmp/m3-e2e.out "EVIL=secret"
+check_out "scrubbed PATH is the fixed safe PATH" $OUT "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+check_out "DRACDO_USER is the caller" $OUT "DRACDO_USER=drac"
+check_out "HOME is the target home" $OUT "HOME=/root"
+check_no_out "caller env does not leak through" $OUT "EVIL=secret"
 
 # --- SIGHUP reload ----------------------------------------------------
 cp "$ROOT/etc/dracdo.conf" "$ROOT/etc/dracdo.conf.good"
@@ -184,7 +187,7 @@ ROOT2="$(mktemp -d /tmp/drac-m3-e2e2.XXXXXX)"
 mkdir -p "$ROOT2/etc" "$ROOT2/run"
 printf 'bogus policy line\n' > "$ROOT2/etc/dracdo.conf"
 check_rc "daemon refuses to start on malformed policy" 1 sudo -n "$DOD" --root "$ROOT2" --socket "$ROOT2/run/dracdo.sock"
-check_out "malformed startup names the policy" /tmp/m3-e2e.err "cannot load policy"
+check_out "malformed startup names the policy" $ERR "cannot load policy"
 ROOT3="$(mktemp -d /tmp/drac-m3-e2e3.XXXXXX)"
 mkdir -p "$ROOT3/etc" "$ROOT3/run"
 sudo -n "$DOD" --root "$ROOT3" --socket "$ROOT3/run/dracdo.sock" >"$ROOT3/dracdod.out" 2>&1 &
@@ -194,7 +197,7 @@ check_rc "missing policy: request denied" 1 "$DO" --socket "$ROOT3/run/dracdo.so
 
 # --- client edge cases ------------------------------------------------
 check_rc "no daemon listening -> clean error" 1 "$DO" --socket /tmp/drac-m3-no-such.sock -u root /usr/bin/id
-check_out "connect error message" /tmp/m3-e2e.err "cannot connect"
+check_out "connect error message" $ERR "cannot connect"
 check_rc "no command -> usage 2" 2 "$DO" --socket "$SOCK" -u root
 check_rc "relative command with slash -> usage 2" 2 "$DO" --socket "$SOCK" -u root bin/echo hi
 check_rc "--help exits 0" 0 "$DO" --help

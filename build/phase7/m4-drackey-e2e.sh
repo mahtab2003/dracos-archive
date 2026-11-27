@@ -14,16 +14,19 @@
 set -u
 KEY="$(readlink -f "${1:-./target/debug/drackey}")"
 ROOT="$(mktemp -d /tmp/drac-m4-e2e.XXXXXX)"
+OUT="$ROOT/e2e.out"
+ERR="$ROOT/e2e.err"
+export OUT ERR
 PASS=0; FAIL=0
 log() { echo "m4-e2e: $*"; }
 check() { # check <desc> <cmd...>
     local desc="$1"; shift
-    if "$@" >/tmp/m4-e2e.out 2>/tmp/m4-e2e.err; then
+    if "$@" >$OUT 2>$ERR; then
         PASS=$((PASS+1)); log "PASS: $desc"
     else
         local rc=$?
-        FAIL=$((FAIL+1)); log "FAIL: $desc (rc=$rc, see /tmp/m4-e2e.out /tmp/m4-e2e.err)"
-        cat /tmp/m4-e2e.out /tmp/m4-e2e.err | sed 's/^/    /'
+        FAIL=$((FAIL+1)); log "FAIL: $desc (rc=$rc, see $OUT $ERR)"
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 check_out() { # check_out <desc> <file> <grep-pattern>
@@ -47,13 +50,13 @@ check_no_out() { # check_no_out <desc> <file> <grep-pattern>
 # with exactly the expected code; stdout+stderr go to /tmp files.
 check_rc() {
     local desc="$1" want="$2"; shift 2
-    "$@" >/tmp/m4-e2e.out 2>/tmp/m4-e2e.err
+    "$@" >$OUT 2>$ERR
     local rc=$?
     if [ "$rc" = "$want" ]; then
         PASS=$((PASS+1)); log "PASS: $desc (rc=$rc)"
     else
         FAIL=$((FAIL+1)); log "FAIL: $desc (rc=$rc, want $want)"
-        cat /tmp/m4-e2e.out /tmp/m4-e2e.err | sed 's/^/    /'
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 # check_file_sudo <desc> <path> <mode-octal> <uid-or-empty> — like
@@ -124,7 +127,7 @@ feed() { # feed <file> <lines...>: write lines to a temp stdin file
     : > "$f"
     for line in "$@"; do printf '%s\n' "$line" >> "$f"; done
 }
-IN=/tmp/m4-e2e.in; : > "$IN"
+IN="$ROOT/e2e.in"; : > "$IN"
 
 # --- prerequisites -------------------------------------------------------
 check "setsid exists" command -v setsid
@@ -165,30 +168,30 @@ check_rc "set wifi-home" 0 run_key "$IN" set wifi-home
 feed "$IN" "$PW" "tok_123"
 check_rc "set api-token" 0 run_key "$IN" set api-token
 feed "$IN" "$PW"
-run_key "$IN" list > /tmp/m4-e2e.out 2>/tmp/m4-e2e.err
-check_out "list first line is api-token" /tmp/m4-e2e.out "^api-token$"
-check_out "list second line is wifi-home" /tmp/m4-e2e.out "^wifi-home$"
+run_key "$IN" list > $OUT 2>$ERR
+check_out "list first line is api-token" $OUT "^api-token$"
+check_out "list second line is wifi-home" $OUT "^wifi-home$"
 feed "$IN" "$PW"
-run_key "$IN" get wifi-home > /tmp/m4-e2e.out 2>/tmp/m4-e2e.err
-check_out "get wifi-home exact value" /tmp/m4-e2e.out "^home-wifi-psk$"
+run_key "$IN" get wifi-home > $OUT 2>$ERR
+check_out "get wifi-home exact value" $OUT "^home-wifi-psk$"
 feed "$IN" "$PW"
 check_rc "get missing entry fails" 1 run_key "$IN" get nope
 feed "$IN" "wrong password"
 check_rc "get with wrong password fails" 1 run_key "$IN" get wifi-home
-check_no_out "wrong password prints no value" /tmp/m4-e2e.out "home-wifi-psk"
+check_no_out "wrong password prints no value" $OUT "home-wifi-psk"
 # Overwrite an entry.
 feed "$IN" "$PW" "new-wifi-psk"
 check_rc "set wifi-home again (overwrite)" 0 run_key "$IN" set wifi-home
 feed "$IN" "$PW"
-run_key "$IN" get wifi-home > /tmp/m4-e2e.out 2>/tmp/m4-e2e.err
-check_out "get returns the overwritten value" /tmp/m4-e2e.out "^new-wifi-psk$"
+run_key "$IN" get wifi-home > $OUT 2>$ERR
+check_out "get returns the overwritten value" $OUT "^new-wifi-psk$"
 # Delete.
 feed "$IN" "$PW"
 check_rc "delete api-token" 0 run_key "$IN" delete api-token
 feed "$IN" "$PW"
-run_key "$IN" list > /tmp/m4-e2e.out 2>/tmp/m4-e2e.err
-check_no_out "list no longer shows api-token" /tmp/m4-e2e.out "api-token"
-check_out "list still shows wifi-home" /tmp/m4-e2e.out "^wifi-home$"
+run_key "$IN" list > $OUT 2>$ERR
+check_no_out "list no longer shows api-token" $OUT "api-token"
+check_out "list still shows wifi-home" $OUT "^wifi-home$"
 feed "$IN" "$PW"
 check_rc "delete missing entry fails" 1 run_key "$IN" delete api-token
 
@@ -210,7 +213,7 @@ printf 'X' | dd of="$VAULT" bs=1 seek=0 conv=notrunc 2>/dev/null
 feed "$IN" "$PW"
 check_rc "bad magic refused" 1 run_key "$IN" get wifi-home
 cp "$VAULT.bak" "$VAULT"
-head -c 20 "$VAULT" > /tmp/m4-e2e.trunc; cp /tmp/m4-e2e.trunc "$VAULT"
+head -c 20 "$VAULT" > $ROOT/e2e.trunc; cp $ROOT/e2e.trunc "$VAULT"
 feed "$IN" "$PW"
 check_rc "truncated vault refused" 1 run_key "$IN" get wifi-home
 cp "$VAULT.bak" "$VAULT"
@@ -225,8 +228,8 @@ check_file_sudo "session key dir mode 0700 owner 60001" "$ROOT/run/user/60001" 7
 check "session key is 32 bytes" test "$(sudo -n stat -c %s "$KEYFILE" 2>/dev/null)" = "32"
 # With a valid session key, commands must NOT prompt: stdin is
 # /dev/null, so any password prompt would read EOF and fail.
-run_key_sudo /dev/null get wifi-home > /tmp/m4-e2e.out 2>/tmp/m4-e2e.err
-check_out "get via session key returns the value" /tmp/m4-e2e.out "^new-wifi-psk$"
+run_key_sudo /dev/null get wifi-home > $OUT 2>$ERR
+check_out "get via session key returns the value" $OUT "^new-wifi-psk$"
 check_rc "list via session key (no prompt)" 0 run_key_sudo /dev/null list
 # A failed --login must not clobber the good session key.
 feed "$IN" "wrong password"
@@ -244,8 +247,8 @@ check_rc "change-password succeeds" 0 run_key "$IN" change-password
 feed "$IN" "$PW"
 check_rc "old password fails after change-password" 1 run_key "$IN" get wifi-home
 feed "$IN" "$NEWPW"
-run_key "$IN" get wifi-home > /tmp/m4-e2e.out 2>/tmp/m4-e2e.err
-check_out "get with new password returns the value" /tmp/m4-e2e.out "^new-wifi-psk$"
+run_key "$IN" get wifi-home > $OUT 2>$ERR
+check_out "get with new password returns the value" $OUT "^new-wifi-psk$"
 feed "$IN" "$NEWPW" "$NEWPW" "different"
 check_rc "change-password with mismatched new fails" 1 run_key "$IN" change-password
 feed "$IN" "$NEWPW"
@@ -311,8 +314,8 @@ check "python decrypts the Rust vault (independent implementation)" python3 "$RO
 cp "$VAULT" "$VAULT.bak2"
 cp "$ROOT/py-vault.drac" "$VAULT"
 feed "$IN" "$PW"
-run_key "$IN" get py-entry > /tmp/m4-e2e.out 2>/tmp/m4-e2e.err
-check_out "python vault entry value" /tmp/m4-e2e.out "^py-value!$"
+run_key "$IN" get py-entry > $OUT 2>$ERR
+check_out "python vault entry value" $OUT "^py-value!$"
 cp "$VAULT.bak2" "$VAULT"
 feed "$IN" "$PW"
 check_rc "original vault restored after interop" 0 run_key "$IN" get wifi-home

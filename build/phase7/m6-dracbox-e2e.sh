@@ -14,28 +14,31 @@ set -u
 BOX="$(readlink -f "${1:-./target/debug/dracbox}")"
 LOGCLI="$(readlink -f "${2:-./target/debug/draclog}")"
 ROOT="$(mktemp -d /tmp/drac-m6-e2e.XXXXXX)"
+OUT="$ROOT/e2e.out"
+ERR="$ROOT/e2e.err"
+export OUT ERR
 export DRAC_AUDIT_LOG="$ROOT/audit.log"
 trap 'rm -rf "$ROOT" /tmp/.dracbox-dev 2>/dev/null' EXIT
 PASS=0; FAIL=0
 log() { echo "m6-e2e: $*"; }
 check() { # check <desc> <cmd...>
     local desc="$1"; shift
-    if "$@" >/tmp/m6-e2e.out 2>/tmp/m6-e2e.err; then
+    if "$@" >$OUT 2>$ERR; then
         PASS=$((PASS+1)); log "PASS: $desc"
     else
-        FAIL=$((FAIL+1)); log "FAIL: $desc (see /tmp/m6-e2e.out /tmp/m6-e2e.err)"
-        cat /tmp/m6-e2e.out /tmp/m6-e2e.err | sed 's/^/    /'
+        FAIL=$((FAIL+1)); log "FAIL: $desc (see $OUT $ERR)"
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 check_rc() { # check_rc <desc> <expected-rc> <cmd...>
     local desc="$1" want="$2"; shift 2
-    "$@" >/tmp/m6-e2e.out 2>/tmp/m6-e2e.err
+    "$@" >$OUT 2>$ERR
     local rc=$?
     if [ "$rc" = "$want" ]; then
         PASS=$((PASS+1)); log "PASS: $desc"
     else
         FAIL=$((FAIL+1)); log "FAIL: $desc (want rc $want, got $rc)"
-        cat /tmp/m6-e2e.out /tmp/m6-e2e.err | sed 's/^/    /'
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 check_out() { # check_out <desc> <file> <grep-pattern> (fixed string)
@@ -58,7 +61,7 @@ check_no_out() { # check_no_out <desc> <file> <grep-pattern> (fixed string)
 
 # --- §A: CLI + exit-status propagation ---------------------------
 check_rc "--help exits 0" 0 "$BOX" --help
-check_out "--help mentions --net=none" /tmp/m6-e2e.out "--net=none"
+check_out "--help mentions --net=none" $OUT "--net=none"
 check_rc "--version exits 0" 0 "$BOX" --version
 check_rc "no command is a usage error" 2 "$BOX"
 check_rc "unknown option is a usage error" 2 "$BOX" --nope -- /bin/true
@@ -78,8 +81,8 @@ check "$BOX sees itself as PID 1" "$BOX" -- /bin/sh -c 'test "$$" = 1'
 # /proc/self must be PID 1: run readlink as the sandboxed init
 # itself. A $(...) substitution forks, so readlink would see PID 2
 # (proven: `test "$(readlink /proc/self)" = 1` fails, it reads 2).
-"$BOX" -- /usr/bin/readlink /proc/self >/tmp/m6-e2e.out 2>/tmp/m6-e2e.err
-check_out "/proc/self is PID 1" /tmp/m6-e2e.out "1"
+"$BOX" -- /usr/bin/readlink /proc/self >$OUT 2>$ERR
+check_out "/proc/self is PID 1" $OUT "1"
 check "no PID 2 exists in the sandbox" "$BOX" -- /bin/sh -c 'test ! -e /proc/2'
 check "hostname is dracbox" "$BOX" -- /bin/sh -c 'test "$(hostname)" = dracbox'
 check "/proc/1 exists" "$BOX" -- /bin/sh -c 'test -d /proc/1'
@@ -132,18 +135,18 @@ check_rc "chroot inside dies SIGSYS" 159 "$BOX" -- /bin/sh -c 'chroot / 2>/dev/n
 check "ls / works under the filter" "$BOX" -- /bin/sh -c 'ls / >/dev/null'
 check "cat a host file works under the filter" "$BOX" -- /bin/sh -c 'cat /etc/hostname >/dev/null'
 check "python3 runs under the filter" "$BOX" -- /usr/bin/python3 -c 'print(1+1)'
-"$BOX" -- /usr/bin/python3 -c 'print(1+1)' > /tmp/m6-e2e.out 2>/tmp/m6-e2e.err
-check_out "python3 printed 2 under the filter" /tmp/m6-e2e.out "2"
+"$BOX" -- /usr/bin/python3 -c 'print(1+1)' > $OUT 2>$ERR
+check_out "python3 printed 2 under the filter" $OUT "2"
 
 # --- §G: rlimits ------------------------------------------------------
-"$BOX" --mem-mb=64 -- /bin/sh -c 'ulimit -v' > /tmp/m6-e2e.out 2>/tmp/m6-e2e.err
-check_out "--mem-mb=64 sets RLIMIT_AS 65536 KiB" /tmp/m6-e2e.out "65536"
-"$BOX" --cpu-sec=5 -- /bin/sh -c 'ulimit -t' > /tmp/m6-e2e.out 2>/tmp/m6-e2e.err
-check_out "--cpu-sec=5 sets RLIMIT_CPU 5" /tmp/m6-e2e.out "5"
-"$BOX" --nofile=32 -- /bin/sh -c 'ulimit -n' > /tmp/m6-e2e.out 2>/tmp/m6-e2e.err
-check_out "--nofile=32 sets RLIMIT_NOFILE 32" /tmp/m6-e2e.out "32"
-"$BOX" --mem-mb=64 -- /usr/bin/python3 -c 'import resource; print(resource.getrlimit(resource.RLIMIT_AS))' > /tmp/m6-e2e.out 2>/tmp/m6-e2e.err
-check_out "python resource module reads back RLIMIT_AS 64 MiB" /tmp/m6-e2e.out "(67108864, 67108864)"
+"$BOX" --mem-mb=64 -- /bin/sh -c 'ulimit -v' > $OUT 2>$ERR
+check_out "--mem-mb=64 sets RLIMIT_AS 65536 KiB" $OUT "65536"
+"$BOX" --cpu-sec=5 -- /bin/sh -c 'ulimit -t' > $OUT 2>$ERR
+check_out "--cpu-sec=5 sets RLIMIT_CPU 5" $OUT "5"
+"$BOX" --nofile=32 -- /bin/sh -c 'ulimit -n' > $OUT 2>$ERR
+check_out "--nofile=32 sets RLIMIT_NOFILE 32" $OUT "32"
+"$BOX" --mem-mb=64 -- /usr/bin/python3 -c 'import resource; print(resource.getrlimit(resource.RLIMIT_AS))' > $OUT 2>$ERR
+check_out "python resource module reads back RLIMIT_AS 64 MiB" $OUT "(67108864, 67108864)"
 
 # --- §H: audit ---------------------------------------------------------
 check "audit log has dracbox.run lines" /bin/sh -c "grep -Fq dracbox.run $ROOT/audit.log"

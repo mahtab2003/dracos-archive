@@ -26,6 +26,11 @@ POL="$(readlink -f "${6:-./target/debug/dracpol}")"
 LOG="$(readlink -f "${7:-./target/debug/draclog}")"
 DRIVER="$(readlink -f build/phase7/m2-pty-driver.py)"
 ROOT="$(mktemp -d /tmp/drac-m5-e2e.XXXXXX)"
+OUT="$ROOT/e2e.out"
+ERR="$ROOT/e2e.err"
+LOGIN_OUT="$ROOT/login.out"
+LOGIN_ERR="$ROOT/login.err"
+export OUT ERR LOGIN_OUT LOGIN_ERR
 export DRAC_ACCOUNT_ROOT="$ROOT"
 export ROOT
 # login_run is exported as a function and runs under `bash -c`, so the
@@ -37,22 +42,22 @@ PASS=0; FAIL=0
 log() { echo "m5-e2e: $*"; }
 check() { # check <desc> <cmd...>
     local desc="$1"; shift
-    if "$@" >/tmp/m5-e2e.out 2>/tmp/m5-e2e.err; then
+    if "$@" >$OUT 2>$ERR; then
         PASS=$((PASS+1)); log "PASS: $desc"
     else
-        FAIL=$((FAIL+1)); log "FAIL: $desc (see /tmp/m5-e2e.out /tmp/m5-e2e.err)"
-        cat /tmp/m5-e2e.out /tmp/m5-e2e.err | sed 's/^/    /'
+        FAIL=$((FAIL+1)); log "FAIL: $desc (see $OUT $ERR)"
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 check_rc() { # check_rc <desc> <expected-rc> <cmd...>
     local desc="$1" want="$2"; shift 2
-    "$@" >/tmp/m5-e2e.out 2>/tmp/m5-e2e.err
+    "$@" >$OUT 2>$ERR
     local rc=$?
     if [ "$rc" = "$want" ]; then
         PASS=$((PASS+1)); log "PASS: $desc"
     else
         FAIL=$((FAIL+1)); log "FAIL: $desc (want rc $want, got $rc)"
-        cat /tmp/m5-e2e.out /tmp/m5-e2e.err | sed 's/^/    /'
+        cat $OUT $ERR | sed 's/^/    /'
     fi
 }
 check_out() { # check_out <desc> <file> <grep-pattern> (fixed string)
@@ -129,7 +134,7 @@ check_rc "audit append seq 1" 0 "$LOG" audit append --actor "root(0)" --event lo
 check_rc "audit append seq 2 (detail with pipe + backslash + spaces)" 0 "$LOG" audit append --actor "drac($MYUID)" --event dracdo.deny --subject drac --result deny --detail 'no rule: /bin/ls|arg\c'
 check_rc "audit append seq 3" 0 "$LOG" audit append --actor "root(0)" --event account.useradd --subject bob --result ok --detail "uid=60002"
 check_rc "audit verify OK (3 entries)" 0 "$LOG" audit verify
-check_out "verify reports 3 entries" /tmp/m5-e2e.out "3 entries"
+check_out "verify reports 3 entries" $OUT "3 entries"
 check "audit file is 0600" test "$(stat -c %a "$AUDIT_A")" = "600"
 "$LOG" audit show --event login.ok > /tmp/m5-show.out
 check "show --event filters to 1 line" test "$(wc -l < /tmp/m5-show.out)" = "1"
@@ -163,7 +168,7 @@ EOF
 check_rc "verify-config accepts the test policy" 0 "$POL" --root "$ROOT" verify-config
 check_rc "verify-config accepts the shipped default" 0 "$POL" verify-config --file crates/dracpol/dracpol.conf
 check_rc "check reboot drac -> auth-required (exit 2)" 2 "$POL" --root "$ROOT" check reboot drac
-check_out "check prints auth-required" /tmp/m5-e2e.out "auth-required"
+check_out "check prints auth-required" $OUT "auth-required"
 check_rc "check reboot bob -> deny (exit 1)" 1 "$POL" --root "$ROOT" check reboot bob
 check_rc "check backup bob -> allow (exit 0)" 0 "$POL" --root "$ROOT" check backup bob
 check_rc "check backup drac -> deny" 1 "$POL" --root "$ROOT" check backup drac
@@ -221,18 +226,18 @@ unset DRACKEY_ROOT DRACKEY_UID
 # --- §F: draclogin audit (unshare bind-mount, like M2) --------------
 # The audit log inside the namespace is /run/dracaudit.log, which is
 # the bind-mounted $ROOT/run — entries land in $ROOT/run/dracaudit.log.
-login_run() { # login_run <user> <password> — transcript to /tmp/m5-login.out, exit code in $?
+login_run() { # login_run <user> <password> — transcript to $LOGIN_OUT, exit code in $?
     local user="$1" pw="$2"
     python3 "$DRIVER" "$pw" -- sudo -n unshare -m bash -c \
         "mount --make-rprivate /; mount --bind $ROOT/etc /etc; mount --bind $ROOT/run /run; DRAC_AUDIT_LOG=/run/dracaudit.log exec $LOGIN $user" \
-        >/tmp/m5-login.out 2>/tmp/m5-login.err
+        >$LOGIN_OUT 2>$LOGIN_ERR
     return $?
 }
 export -f login_run
 check "draclogin drac correct password" bash -c \
-    'login_run drac "correct horse battery staple" && grep -Fq "LOGIN-OK-UID-'"$MYUID"'" /tmp/m5-login.out'
+    'login_run drac "correct horse battery staple" && grep -Fq "LOGIN-OK-UID-'"$MYUID"'" $LOGIN_OUT'
 check "draclogin drac wrong password refused" bash -c \
-    '! login_run drac "wrong password" && ! grep -Fq "LOGIN-OK" /tmp/m5-login.out'
+    '! login_run drac "wrong password" && ! grep -Fq "LOGIN-OK" $LOGIN_OUT'
 # The login audit file is created 0600 by root-run draclogin, so
 # the invoking user cannot read it — these checks run via sudo.
 check "audit has login.ok for drac" sudo -n grep -Fq "login.ok|drac|ok" "$ROOT/run/dracaudit.log"
