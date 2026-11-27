@@ -416,6 +416,207 @@ pub struct AppliedLayout {
     pub partitions: Vec<AppliedPartition>,
 }
 
+impl AppliedLayout {
+    /// Serialise the layout as JSON, so the CLI can chain
+    /// `apply-layout --layout-out FILE` into `install --layout
+    /// FILE` without re-probing the disk (the UUIDs read back
+    /// after formatting are part of the file). Hand-rolled
+    /// writer: the workspace has a JSON parser
+    /// (`dracdisk::json`) but no serialiser.
+    pub fn to_json(&self) -> String {
+        fn esc(s: &str) -> String {
+            let mut out = String::with_capacity(s.len() + 2);
+            for c in s.chars() {
+                match c {
+                    '"' => out.push_str("\\\""),
+                    '\\' => out.push_str("\\\\"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                    c => out.push(c),
+                }
+            }
+            out
+        }
+        fn opt_str(v: &Option<String>) -> String {
+            match v {
+                Some(s) => format!("\"{}\"", esc(s)),
+                None => "null".to_string(),
+            }
+        }
+        let mut parts = String::new();
+        for (i, p) in self.partitions.iter().enumerate() {
+            if i > 0 {
+                parts.push(',');
+            }
+            parts.push_str(&format!(
+                "{{\"mountpoint\":{},\"fs\":\"{}\",\"size_mib\":{},\"encrypted\":{},\"label\":{},\"device\":\"{}\",\"raw_device\":\"{}\",\"uuid\":{},\"luks_uuid\":{},\"part_uuid\":{},\"first_lba\":{},\"last_lba\":{}}}",
+                opt_str(&p.spec.mountpoint),
+                p.spec.fs.name(),
+                match p.spec.size_mib {
+                    Some(n) => n.to_string(),
+                    None => "null".to_string(),
+                },
+                p.spec.encrypted,
+                opt_str(&p.spec.label),
+                esc(&p.device),
+                esc(&p.raw_device),
+                opt_str(&p.uuid),
+                opt_str(&p.luks_uuid),
+                opt_str(&p.part_uuid),
+                p.first_lba,
+                p.last_lba,
+            ));
+        }
+        format!(
+            "{{\"disk\":\"{}\",\"table_kind\":\"{}\",\"sector_size\":{},\"total_sectors\":{},\"target_root\":\"{}\",\"dry_run\":{},\"partitions\":[{}]}}",
+            esc(&self.disk),
+            self.table_kind.name(),
+            self.sector_size,
+            self.total_sectors,
+            esc(&self.target_root.display().to_string()),
+            self.dry_run,
+            parts,
+        )
+    }
+
+    /// Parse a layout written by [`AppliedLayout::to_json`].
+    /// Unknown fields are ignored; missing required fields are
+    /// an error.
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        use dracdisk::json::{parse as parse_json, Json};
+        let v = parse_json(text).map_err(|e| format!("parse layout: {e}"))?;
+        let obj = match &v {
+            Json::Obj(_) => &v,
+            _ => return Err("layout must be a JSON object".to_string()),
+        };
+        let req_str = |key: &str| -> Result<String, String> {
+            match obj.get(key) {
+                Some(Json::Str(s)) => Ok(s.clone()),
+                _ => Err(format!("layout is missing string field '{key}'")),
+            }
+        };
+        let req_u64 = |key: &str| -> Result<u64, String> {
+            obj.get(key)
+                .and_then(|x| x.as_u64())
+                .ok_or_else(|| format!("layout is missing integer field '{key}'"))
+        };
+        let disk = req_str("disk")?;
+        let table_kind = match req_str("table_kind")?.as_str() {
+            "gpt" => TableKind::Gpt,
+            "mbr" => TableKind::Mbr,
+            other => return Err(format!("layout has unknown table kind '{other}'")),
+        };
+        let sector_size = req_u64("sector_size")?;
+        let total_sectors = req_u64("total_sectors")?;
+        let target_root = PathBuf::from(req_str("target_root")?);
+        let dry_run = match obj.get("dry_run") {
+            Some(Json::Bool(b)) => *b,
+            _ => return Err("layout is missing boolean field 'dry_run'".to_string()),
+        };
+        let parts_json = match obj.get("partitions") {
+            Some(Json::Arr(a)) => a.clone(),
+            _ => return Err("layout is missing array field 'partitions'".to_string()),
+        };
+        let mut partitions = Vec::with_capacity(parts_json.len());
+        for (i, p) in parts_json.iter().enumerate() {
+            let get = |key: &str| -> Result<&Json, String> {
+                p.get(key)
+                    .ok_or_else(|| format!("layout partition {i} is missing field '{key}'"))
+            };
+            let mountpoint = match get("mountpoint")? {
+                Json::Null => None,
+                Json::Str(s) => Some(s.clone()),
+                _ => {
+                    return Err(format!(
+                        "layout partition {i}: mountpoint must be a string or null"
+                    ))
+                }
+            };
+            let fs_name = match get("fs")? {
+                Json::Str(s) => s.clone(),
+                _ => return Err(format!("layout partition {i}: fs must be a string")),
+            };
+            let fs = match fs_name.as_str() {
+                "ext4" => Filesystem::Ext4,
+                "btrfs" => Filesystem::Btrfs,
+                "xfs" => Filesystem::Xfs,
+                "vfat" => Filesystem::Fat32,
+                "swap" => Filesystem::Swap,
+                other => {
+                    return Err(format!(
+                        "layout partition {i}: unknown filesystem '{other}'"
+                    ))
+                }
+            };
+            let size_mib = match get("size_mib")? {
+                Json::Null => None,
+                v => Some(v.as_u64().ok_or_else(|| {
+                    format!("layout partition {i}: size_mib must be a number or null")
+                })?),
+            };
+            let encrypted = match get("encrypted")? {
+                Json::Bool(b) => *b,
+                _ => return Err(format!("layout partition {i}: encrypted must be a boolean")),
+            };
+            let label = match get("label")? {
+                Json::Null => None,
+                Json::Str(s) => Some(s.clone()),
+                _ => {
+                    return Err(format!(
+                        "layout partition {i}: label must be a string or null"
+                    ))
+                }
+            };
+            let str_field = |key: &str| -> Result<String, String> {
+                match get(key)? {
+                    Json::Str(s) => Ok(s.clone()),
+                    _ => Err(format!("layout partition {i}: {key} must be a string")),
+                }
+            };
+            let opt_field = |key: &str| -> Result<Option<String>, String> {
+                match get(key)? {
+                    Json::Null => Ok(None),
+                    Json::Str(s) => Ok(Some(s.clone())),
+                    _ => Err(format!(
+                        "layout partition {i}: {key} must be a string or null"
+                    )),
+                }
+            };
+            partitions.push(AppliedPartition {
+                spec: PartitionSpec {
+                    mountpoint,
+                    fs,
+                    size_mib,
+                    encrypted,
+                    label,
+                },
+                device: str_field("device")?,
+                raw_device: str_field("raw_device")?,
+                uuid: opt_field("uuid")?,
+                luks_uuid: opt_field("luks_uuid")?,
+                part_uuid: opt_field("part_uuid")?,
+                first_lba: get("first_lba")?
+                    .as_u64()
+                    .ok_or_else(|| format!("layout partition {i}: first_lba must be a number"))?,
+                last_lba: get("last_lba")?
+                    .as_u64()
+                    .ok_or_else(|| format!("layout partition {i}: last_lba must be a number"))?,
+            });
+        }
+        Ok(AppliedLayout {
+            disk,
+            table_kind,
+            sector_size,
+            total_sectors,
+            target_root,
+            dry_run,
+            partitions,
+        })
+    }
+}
+
 /// A temporary key file holding the LUKS passphrase: created
 /// 0600, zeroed and deleted on drop — the passphrase never
 /// reaches the install log and never survives the install.
@@ -1139,5 +1340,76 @@ mod tests {
             .map(|&i| parts[i].spec.mountpoint.as_deref().unwrap())
             .collect();
         assert_eq!(points, vec!["/", "/boot", "/boot/efi"]);
+    }
+
+    #[test]
+    fn layout_json_round_trip() {
+        // The CLI chains apply-layout into install through
+        // this file, so the round-trip must be exact — including
+        // UUIDs, the LUKS UUID, and a label with characters
+        // that need escaping.
+        let layout = AppliedLayout {
+            disk: "nvme0n1".to_string(),
+            table_kind: TableKind::Gpt,
+            sector_size: 512,
+            total_sectors: 33_554_432,
+            target_root: PathBuf::from("/mnt/dracos-install"),
+            dry_run: false,
+            partitions: vec![
+                AppliedPartition {
+                    spec: PartitionSpec {
+                        mountpoint: Some("/boot/efi".to_string()),
+                        fs: Filesystem::Fat32,
+                        size_mib: Some(512),
+                        encrypted: false,
+                        label: Some("EFI".to_string()),
+                    },
+                    device: "/dev/nvme0n1p1".to_string(),
+                    raw_device: "/dev/nvme0n1p1".to_string(),
+                    uuid: Some("ABCD-1234".to_string()),
+                    luks_uuid: None,
+                    part_uuid: Some("11111111-2222-3333-4444-555555555555".to_string()),
+                    first_lba: 2048,
+                    last_lba: 1_050_623,
+                },
+                AppliedPartition {
+                    spec: PartitionSpec {
+                        mountpoint: Some("/".to_string()),
+                        fs: Filesystem::Btrfs,
+                        size_mib: None,
+                        encrypted: true,
+                        label: Some("dracos-\"root\" \\ test".to_string()),
+                    },
+                    device: "/dev/mapper/dracos-root".to_string(),
+                    raw_device: "/dev/nvme0n1p2".to_string(),
+                    uuid: Some("FS-UUID".to_string()),
+                    luks_uuid: Some("LUKS-UUID".to_string()),
+                    part_uuid: Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".to_string()),
+                    first_lba: 1_050_624,
+                    last_lba: 33_554_399,
+                },
+            ],
+        };
+        let text = layout.to_json();
+        let back = AppliedLayout::from_json(&text).unwrap();
+        assert_eq!(back.disk, "nvme0n1");
+        assert_eq!(back.table_kind, TableKind::Gpt);
+        assert_eq!(back.total_sectors, 33_554_432);
+        assert_eq!(back.target_root, PathBuf::from("/mnt/dracos-install"));
+        assert_eq!(back.partitions.len(), 2);
+        assert_eq!(back.partitions[0].uuid.as_deref(), Some("ABCD-1234"));
+        assert_eq!(
+            back.partitions[1].spec.label.as_deref(),
+            Some("dracos-\"root\" \\ test")
+        );
+        assert_eq!(back.partitions[1].luks_uuid.as_deref(), Some("LUKS-UUID"));
+        assert_eq!(back.partitions[1].device, "/dev/mapper/dracos-root");
+        // Malformed layouts are refused, not half-parsed.
+        assert!(AppliedLayout::from_json("not json").is_err());
+        assert!(AppliedLayout::from_json("{\"disk\": \"vda\"}").is_err());
+        assert!(AppliedLayout::from_json(
+            "{\"disk\":\"vda\",\"table_kind\":\"apple\",\"sector_size\":512,\"total_sectors\":1,\"target_root\":\"/mnt/x\",\"dry_run\":false,\"partitions\":[]}"
+        )
+        .is_err());
     }
 }

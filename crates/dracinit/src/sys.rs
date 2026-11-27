@@ -41,9 +41,11 @@ pub const RB_POWER_OFF: c_int = 0x4321_fedc_u32 as c_int;
 pub const RB_HALT_SYSTEM: c_int = 0xcdef_0123_u32 as c_int;
 
 /// `mount(2)` flags.
+pub const MS_RDONLY: c_ulong = 1;
 pub const MS_NOSUID: c_ulong = 2;
 pub const MS_NODEV: c_ulong = 4;
 pub const MS_NOEXEC: c_ulong = 8;
+pub const MS_MOVE: c_ulong = 8192;
 
 pub const O_RDWR: c_int = 2;
 pub const O_WRONLY: c_int = 1;
@@ -135,6 +137,7 @@ extern "C" {
     fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
     fn tcgetattr(fd: c_int, termios: *mut Termios) -> c_int;
     fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
+    fn chroot(path: *const c_char) -> c_int;
 }
 
 /// Last errno as an `io::Error`.
@@ -347,6 +350,29 @@ pub fn do_chdir(path: &str) -> io::Result<()> {
     } else {
         Err(last_error())
     }
+}
+
+/// `chroot(path)` — change the root directory (Phase 9 M3:
+/// the early-boot root switch). The caller must `chdir("/")`
+/// afterwards and exec the new init; the old root stays mounted
+/// (see `early.rs` — recorded as debt, the initramfs is ~35 MB).
+pub fn do_chroot(path: &str) -> io::Result<()> {
+    use std::ffi::CString;
+    let p = CString::new(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in chroot path"))?;
+    let r = unsafe { chroot(p.as_ptr()) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// `mount(source, target, NULL, MS_MOVE, NULL)` — move a mount
+/// (Phase 9 M3: move the initramfs `/dev` into the new root
+/// before the chroot, so the new init keeps its console).
+pub fn do_mount_move(source: &str, target: &str) -> io::Result<()> {
+    do_mount(source, target, "", MS_MOVE)
 }
 
 pub fn do_setuid(uid: uid_t) -> io::Result<()> {

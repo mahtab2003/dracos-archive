@@ -13,10 +13,13 @@
 //!
 //! Run: `cargo test -p dracinstall --release --test fuzz_parsers`
 
+use dracdisk::json::parse as parse_json;
+use dracinstall::apply::AppliedLayout;
 use dracinstall::dualboot::parse_os_release;
 use dracinstall::fstab::{entry_for, generate_fstab, swap_entry};
 use dracinstall::log::parse_line;
-use dracinstall::plan::{validate_locale, validate_timezone, Filesystem};
+use dracinstall::plan::{validate, validate_locale, validate_timezone, Filesystem};
+use dracinstall::plan_json::plan_from_json;
 
 /// Deterministic PRNG (xorshift64*), no external deps.
 struct Rng(u64);
@@ -99,6 +102,50 @@ fn fuzz_log_lines_never_panics() {
         let data = mutate(&mut rng, seed);
         let text = String::from_utf8_lossy(&data);
         let _ = parse_line(text.trim_end());
+    }
+}
+
+#[test]
+fn fuzz_plan_json_never_panics() {
+    // Phase 9 M3: the plan file is operator-supplied input
+    // (and the layout file is written by us but read back),
+    // so both parsers are fuzzed the same way.
+    let seeds: &[&[u8]] = &[
+        br#"{"disk": "vda", "disk_size_bytes": 8589934592, "user_password": "correct-horse"}"#,
+        br#"{"disk": "nvme0n1", "disk_size_bytes": 17179869184, "efi": false, "root_fs": "btrfs", "encrypted": true, "hostname": "vault", "timezone": "Asia/Karachi", "locale": "en_GB.UTF-8", "keyboard": "gb", "username": "mahtab", "user_password": "correct-horse", "edition": "core"}"#,
+        br#"{"disk": "sda", "user_password": "correct-horse", "layout": {"alongside": {"free_start_sector": 4000000, "free_sectors": 8388608}}}"#,
+        br#"{"disk": "sda", "user_password": "correct-horse", "layout": {"manual": {"partitions": [{"mountpoint": "/", "fs": "ext4", "size_mib": null, "encrypted": false, "label": "root"}]}}}"#,
+        b"{}",
+        b"",
+    ];
+    let mut rng = Rng(0x7a1c_90e2_4bd5_3816);
+    for _ in 0..2000 {
+        let seed = seeds[rng.below(seeds.len())];
+        let data = mutate(&mut rng, seed);
+        let text = String::from_utf8_lossy(&data);
+        if let Ok(v) = parse_json(&text) {
+            if let Ok(plan) = plan_from_json(&v) {
+                let _ = validate(&plan);
+            }
+        }
+    }
+}
+
+#[test]
+fn fuzz_layout_json_never_panics() {
+    let seeds: &[&[u8]] = &[
+        br#"{"disk":"vda","table_kind":"gpt","sector_size":512,"total_sectors":16777216,"target_root":"/mnt/dracos-install","dry_run":false,"partitions":[{"mountpoint":"/","fs":"ext4","size_mib":null,"encrypted":false,"label":"dracos-root","device":"/dev/vda3","raw_device":"/dev/vda3","uuid":"ROOT-UUID","luks_uuid":null,"part_uuid":null,"first_lba":2048,"last_lba":16777182}]}"#,
+        br#"{"disk":"vda","table_kind":"mbr","sector_size":512,"total_sectors":8388608,"target_root":"/mnt/x","dry_run":true,"partitions":[]}"#,
+        b"{}",
+        b"[]",
+        b"",
+    ];
+    let mut rng = Rng(0x3f8b_12a7_6e04_9c52);
+    for _ in 0..2000 {
+        let seed = seeds[rng.below(seeds.len())];
+        let data = mutate(&mut rng, seed);
+        let text = String::from_utf8_lossy(&data);
+        let _ = AppliedLayout::from_json(&text);
     }
 }
 

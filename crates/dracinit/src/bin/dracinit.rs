@@ -1040,6 +1040,33 @@ fn main() -> ExitCode {
         ),
     );
 
+    // Phase 9 M3: a kernel command line naming a root device
+    // means the installed system boots from disk: unlock it
+    // (when encrypted), mount it, and exec its init. On success
+    // this never returns; on failure the rescue shell runs.
+    // Skipped when the exec already happened once
+    // (DRACOS_ROOT_MOUNTED=1) or when no root= was given — the
+    // initramfs itself is then the root, as in every QEMU boot
+    // so far.
+    if std::env::var_os(dracinit::early::ROOT_MOUNTED_ENV).is_none() && opts.root.is_some() {
+        match dracinit::early::setup_root(&opts, &dracinit::early::EarlyConfig::live()) {
+            Ok(()) => {
+                log.error(
+                    "dracinit",
+                    "root switch returned unexpectedly — rescue shell",
+                );
+                rescue_shell(&log);
+            }
+            Err(e) => {
+                log.error(
+                    "dracinit",
+                    &format!("cannot switch to the installed root: {e}"),
+                );
+                rescue_shell(&log);
+            }
+        }
+    }
+
     if opts.rescue {
         log.warn("dracinit", "rescue requested on the kernel command line");
         rescue_shell(&log);

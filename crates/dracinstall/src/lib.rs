@@ -15,6 +15,7 @@
 pub mod apply;
 pub mod dualboot;
 pub mod fstab;
+pub mod install;
 pub mod log;
 pub mod plan;
 pub mod plan_json;

@@ -1,38 +1,56 @@
 //! `dracinstall` — thin CLI over the installer engine library.
 //!
-//! Phase 9 M2 ships `apply-layout` (partition + format + mount
-//! a target tree from a plan file); `install` (M3) and `tui`
-//! (M6) are still refused explicitly until then.
+//! Phase 9 M3 ships `install` (packages + base config into a
+//! target root prepared by `apply-layout`); `tui` (M6) is still
+//! refused explicitly until then. The two disk commands chain
+//! through a layout file: `apply-layout --layout-out FILE`
+//! writes the applied layout (with the UUIDs read back after
+//! formatting), and `install --layout FILE` reads it.
 //!
 //!   dracinstall probe [--sys-root DIR] [--dev-root DIR]
 //!   dracinstall detect --root DIR --partition NAME
 //!   dracinstall apply-layout --plan FILE [--passphrase-file FILE]
-//!       [--target-root DIR] [--dry-run] [--log PATH]
+//!       [--target-root DIR] [--dry-run] [--log PATH] [--layout-out FILE]
 //!       [--sys-root DIR] [--dev-root DIR] [--proc-root DIR] [--tool-dir DIR]
+//!   dracinstall install --plan FILE --layout FILE --repo URL
+//!       [--passphrase-file FILE] [--root-password-file FILE]
+//!       [--pubkey FILE] [--dracpkg-bin PATH] [--channel NAME] [--arch ARCH]
+//!       [--log PATH] [--dry-run]
 //!   dracinstall --help | --version
 
 use std::path::PathBuf;
 
-use dracinstall::apply::{apply_layout, ApplyConfig};
+use dracinstall::apply::{apply_layout, AppliedLayout, ApplyConfig};
 use dracinstall::dualboot::detect_in_mounted_root;
+use dracinstall::install::{install_system, InstallConfig};
 use dracinstall::log::InstallLog;
+use dracinstall::plan::InstallPlan;
 use dracinstall::plan_json::load_plan_file;
 use dracinstall::probe::{list_disks, probe_disk};
 
-fn usage() -> ! {
+fn print_usage() {
     eprintln!("dracinstall — dracOS installer engine (Phase 9)");
     eprintln!();
     eprintln!("Usage:");
     eprintln!("  dracinstall probe [--sys-root DIR] [--dev-root DIR]");
     eprintln!("  dracinstall detect --root DIR --partition NAME");
     eprintln!("  dracinstall apply-layout --plan FILE [--passphrase-file FILE]");
-    eprintln!("      [--target-root DIR] [--dry-run] [--log PATH]");
+    eprintln!("      [--target-root DIR] [--dry-run] [--log PATH] [--layout-out FILE]");
     eprintln!("      [--sys-root DIR] [--dev-root DIR] [--proc-root DIR] [--tool-dir DIR]");
+    eprintln!("  dracinstall install --plan FILE --layout FILE --repo URL");
+    eprintln!("      [--passphrase-file FILE] [--root-password-file FILE]");
+    eprintln!("      [--pubkey FILE] [--dracpkg-bin PATH] [--channel NAME] [--arch ARCH]");
+    eprintln!("      [--log PATH] [--dry-run]");
     eprintln!("  dracinstall --help | --version");
     eprintln!();
     eprintln!("probe lists whole disks and their partition tables (read-only).");
     eprintln!("detect classifies the OS on a read-only mounted partition root.");
     eprintln!("apply-layout partitions, formats and mounts a target tree from a plan file.");
+    eprintln!("install installs packages + base config into that target tree.");
+}
+
+fn usage() -> ! {
+    print_usage();
     std::process::exit(2);
 }
 
@@ -43,8 +61,7 @@ fn main() {
     }
     match args[0].as_str() {
         "--help" | "-h" => {
-            eprintln!("dracinstall — dracOS installer engine (Phase 9)");
-            eprintln!("probe | detect | apply-layout | --help | --version");
+            print_usage();
             std::process::exit(0);
         }
         "--version" => {
@@ -54,11 +71,9 @@ fn main() {
         "probe" => cmd_probe(&args[1..]),
         "detect" => cmd_detect(&args[1..]),
         "apply-layout" => cmd_apply_layout(&args[1..]),
-        "install" | "tui" => {
-            eprintln!(
-                "dracinstall {} is not implemented yet (Phase 9 M3/M6)",
-                args[0]
-            );
+        "install" => cmd_install(&args[1..]),
+        "tui" => {
+            eprintln!("dracinstall tui is not implemented yet (Phase 9 M6)");
             std::process::exit(2);
         }
         other => {
@@ -76,14 +91,178 @@ fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
 }
 
-fn cmd_apply_layout(args: &[String]) {
+/// Read one secret from a file (one trailing newline stripped).
+/// Used for the LUKS passphrase and the root password: neither
+/// ever lives in the plan file, and neither is ever logged.
+fn read_secret_file(path: &str, what: &str) -> String {
+    match std::fs::read_to_string(path) {
+        Ok(text) => text.trim_end_matches(['\n', '\r']).to_string(),
+        Err(e) => {
+            eprintln!("dracinstall: read {path}: {e} ({what})");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Load the plan file and fill in its secrets from their files.
+/// Shared by `apply-layout` and `install` so both commands see
+/// the same plan (and the same validation). The LUKS passphrase
+/// is always loaded when the plan is encrypted; the root
+/// password is loaded only when `need_root_password` is true
+/// (`apply-layout` never sets users, so it must not demand a
+/// `--root-password-file` for a plan that sets one).
+fn load_plan_with_secrets(
+    args: &[String],
+    sys_root: &std::path::Path,
+    need_root_password: bool,
+) -> InstallPlan {
     let plan_path = match flag_value(args, "--plan") {
         Some(p) => PathBuf::from(p),
         None => {
-            eprintln!("dracinstall apply-layout: --plan FILE is required");
+            eprintln!("dracinstall: --plan FILE is required");
             std::process::exit(2);
         }
     };
+    let mut plan = match load_plan_file(&plan_path) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("dracinstall: {e}");
+            std::process::exit(1);
+        }
+    };
+    // The encryption passphrase never lives in the plan file: it
+    // comes from --passphrase-file (one trailing newline stripped).
+    if plan.encrypted {
+        let pass_path = match flag_value(args, "--passphrase-file") {
+            Some(p) => p,
+            None => {
+                eprintln!("dracinstall: encrypted plan needs --passphrase-file FILE");
+                std::process::exit(2);
+            }
+        };
+        let pass = read_secret_file(&pass_path, "encryption passphrase");
+        plan.encryption_passphrase = Some(pass.clone());
+        plan.encryption_passphrase_confirm = Some(pass);
+    }
+    // The root password, likewise, never lives in the plan file.
+    if need_root_password && plan.root_password_set {
+        let pass_path = match flag_value(args, "--root-password-file") {
+            Some(p) => p,
+            None => {
+                eprintln!("dracinstall: root_password_set needs --root-password-file FILE");
+                std::process::exit(2);
+            }
+        };
+        plan.root_password = Some(read_secret_file(&pass_path, "root password"));
+    }
+    // Probe the disk size when the plan file omits it.
+    if plan.disk_size_bytes == 0 {
+        match dracdisk::sysfs::find_block_device(sys_root, &plan.disk) {
+            Ok(Some(dev)) => plan.disk_size_bytes = dev.size_bytes(),
+            Ok(None) => {
+                eprintln!(
+                    "dracinstall: disk {} not found under {}; give disk_size_bytes in the plan",
+                    plan.disk,
+                    sys_root.display()
+                );
+                std::process::exit(1);
+            }
+            Err(e) => {
+                eprintln!("dracinstall: probe disk size: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    plan
+}
+
+fn cmd_install(args: &[String]) {
+    let layout_path = match flag_value(args, "--layout") {
+        Some(p) => PathBuf::from(p),
+        None => {
+            eprintln!(
+                "dracinstall install: --layout FILE is required (from apply-layout --layout-out)"
+            );
+            std::process::exit(2);
+        }
+    };
+    let repo = match flag_value(args, "--repo") {
+        Some(r) => r,
+        None => {
+            eprintln!("dracinstall install: --repo URL is required (file:///repo on the live media, or an https:// URL)");
+            std::process::exit(2);
+        }
+    };
+    let log_path = flag_value(args, "--log")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/log/dracinstall.log"));
+    let dry_run = has_flag(args, "--dry-run");
+    let sys_root = flag_value(args, "--sys-root")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/sys"));
+
+    let plan = load_plan_with_secrets(args, &sys_root, true);
+    let layout_text = match std::fs::read_to_string(&layout_path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("dracinstall install: read {}: {e}", layout_path.display());
+            std::process::exit(1);
+        }
+    };
+    let layout = match AppliedLayout::from_json(&layout_text) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("dracinstall install: {e}");
+            std::process::exit(1);
+        }
+    };
+    if layout.disk != plan.disk {
+        eprintln!(
+            "dracinstall install: layout is for disk {} but the plan targets {}",
+            layout.disk, plan.disk
+        );
+        std::process::exit(1);
+    }
+    let log = match InstallLog::open_path(&log_path) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("dracinstall install: {e}");
+            std::process::exit(1);
+        }
+    };
+    let cfg = InstallConfig {
+        repo,
+        pubkey: flag_value(args, "--pubkey").map(PathBuf::from),
+        dracpkg_bin: flag_value(args, "--dracpkg-bin")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/usr/bin/dracpkg")),
+        channel: flag_value(args, "--channel").unwrap_or_else(|| "stable".to_string()),
+        arch: flag_value(args, "--arch").unwrap_or_else(|| "x86_64".to_string()),
+        dry_run,
+    };
+    match install_system(&plan, &layout, &cfg, &log) {
+        Ok(installed) => {
+            println!(
+                "INSTALLED {} -> {}",
+                installed.groups.join("+"),
+                installed.target_root.display()
+            );
+            println!(
+                "CMDLINE {installed_cmdline}",
+                installed_cmdline = installed.cmdline
+            );
+            if dry_run {
+                println!("DRY-RUN: no packages installed, no files written");
+            }
+        }
+        Err(e) => {
+            eprintln!("dracinstall install: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn cmd_apply_layout(args: &[String]) {
     let sys_root = flag_value(args, "--sys-root")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/sys"));
@@ -100,55 +279,10 @@ fn cmd_apply_layout(args: &[String]) {
     let log_path = flag_value(args, "--log")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/var/log/dracinstall.log"));
+    let layout_out = flag_value(args, "--layout-out").map(PathBuf::from);
     let dry_run = has_flag(args, "--dry-run");
 
-    let mut plan = match load_plan_file(&plan_path) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("dracinstall apply-layout: {e}");
-            std::process::exit(1);
-        }
-    };
-    // The encryption passphrase never lives in the plan file: it
-    // comes from --passphrase-file (one trailing newline stripped).
-    if plan.encrypted {
-        let pass_path = match flag_value(args, "--passphrase-file") {
-            Some(p) => p,
-            None => {
-                eprintln!("dracinstall apply-layout: encrypted plan needs --passphrase-file FILE");
-                std::process::exit(2);
-            }
-        };
-        match std::fs::read_to_string(&pass_path) {
-            Ok(text) => {
-                let pass = text.trim_end_matches(['\n', '\r']).to_string();
-                plan.encryption_passphrase = Some(pass.clone());
-                plan.encryption_passphrase_confirm = Some(pass);
-            }
-            Err(e) => {
-                eprintln!("dracinstall apply-layout: read {pass_path}: {e}");
-                std::process::exit(1);
-            }
-        }
-    }
-    // Probe the disk size when the plan file omits it.
-    if plan.disk_size_bytes == 0 {
-        match dracdisk::sysfs::find_block_device(&sys_root, &plan.disk) {
-            Ok(Some(dev)) => plan.disk_size_bytes = dev.size_bytes(),
-            Ok(None) => {
-                eprintln!(
-                    "dracinstall apply-layout: disk {} not found under {}; give disk_size_bytes in the plan",
-                    plan.disk,
-                    sys_root.display()
-                );
-                std::process::exit(1);
-            }
-            Err(e) => {
-                eprintln!("dracinstall apply-layout: probe disk size: {e}");
-                std::process::exit(1);
-            }
-        }
-    }
+    let plan = load_plan_with_secrets(args, &sys_root, false);
     let log = match InstallLog::open_path(&log_path) {
         Ok(l) => l,
         Err(e) => {
@@ -186,6 +320,16 @@ fn cmd_apply_layout(args: &[String]) {
                         .clone()
                         .unwrap_or_else(|| "(swap)".to_string()),
                 );
+            }
+            if let Some(out_path) = layout_out {
+                if let Err(e) = std::fs::write(&out_path, applied.to_json()) {
+                    eprintln!(
+                        "dracinstall apply-layout: write {}: {e}",
+                        out_path.display()
+                    );
+                    std::process::exit(1);
+                }
+                println!("LAYOUT {}", out_path.display());
             }
             if dry_run {
                 println!("DRY-RUN: no disk was touched");

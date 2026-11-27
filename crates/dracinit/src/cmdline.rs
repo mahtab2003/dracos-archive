@@ -1,9 +1,18 @@
 //! Kernel command line parsing (`/proc/cmdline`).
 //!
-//! Recognised keys (see `docs/PHASE2-DESIGN.md`):
+//! Recognised keys (see `docs/PHASE2-DESIGN.md`, Phase 9 M3):
 //! - `dracos.target=<name>` — boot target (default `multi-user.target`)
 //! - `dracos.rescue=1`, `single`, `1` — rescue mode
 //! - `dracos.log=<level>` — console log level (default INFO)
+//! - `root=<device>` — root filesystem device (`/dev/vda2`,
+//!   `UUID=<uuid>`, `/dev/mapper/dracos-root`). When present,
+//!   PID 1 mounts it at `/newroot` and switches into it
+//!   (Phase 9 M3); when absent, the initramfs itself is the root
+//!   (all QEMU boots so far).
+//! - `dracos.root=<spec>` / `cryptdevice=<spec>` — LUKS root to
+//!   unlock before mounting (`UUID=<uuid>` or `/dev/<dev>`,
+//!   optionally `:<mapper-name>`; default name `dracos-root`).
+//! - `ro` / `rw` — mount the root read-only / read-write.
 
 use draclog::Level;
 
@@ -13,6 +22,15 @@ pub struct BootOptions {
     pub target: String,
     pub rescue: bool,
     pub log_level: Level,
+    /// Root device from `root=`, if the kernel command line
+    /// names one.
+    pub root: Option<String>,
+    /// LUKS device to unlock, from `dracos.root=` or
+    /// `cryptdevice=`, if the command line names one.
+    pub crypt_root: Option<String>,
+    /// True when the command line says `ro` (default false:
+    /// the root is mounted read-write).
+    pub read_only: bool,
 }
 
 impl Default for BootOptions {
@@ -21,6 +39,9 @@ impl Default for BootOptions {
             target: "multi-user.target".to_string(),
             rescue: false,
             log_level: Level::Info,
+            root: None,
+            crypt_root: None,
+            read_only: false,
         }
     }
 }
@@ -32,6 +53,8 @@ pub fn parse_cmdline(text: &str) -> BootOptions {
     for token in text.split_whitespace() {
         match token {
             "single" | "1" | "s" => opts.rescue = true,
+            "ro" => opts.read_only = true,
+            "rw" => opts.read_only = false,
             _ => {
                 if let Some((key, value)) = token.split_once('=') {
                     match key {
@@ -42,6 +65,8 @@ pub fn parse_cmdline(text: &str) -> BootOptions {
                                 opts.log_level = level;
                             }
                         }
+                        "root" => opts.root = Some(value.to_string()),
+                        "dracos.root" | "cryptdevice" => opts.crypt_root = Some(value.to_string()),
                         _ => {}
                     }
                 }
@@ -82,6 +107,26 @@ mod tests {
         assert!(!o3.rescue);
         let o4 = parse_cmdline("dracos.rescue=1");
         assert!(o4.rescue);
+    }
+
+    #[test]
+    fn root_and_crypt_root() {
+        let o = parse_cmdline("root=UUID=1111-2222 ro dracos.root=UUID=abcd-efgh");
+        assert_eq!(o.root.as_deref(), Some("UUID=1111-2222"));
+        assert_eq!(o.crypt_root.as_deref(), Some("UUID=abcd-efgh"));
+        assert!(o.read_only);
+        let o2 = parse_cmdline("root=/dev/mapper/dracos-root cryptdevice=UUID=abcd:dracos-root rw");
+        assert_eq!(o2.root.as_deref(), Some("/dev/mapper/dracos-root"));
+        assert_eq!(o2.crypt_root.as_deref(), Some("UUID=abcd:dracos-root"));
+        assert!(!o2.read_only);
+        // Later tokens win; unknown root forms are kept verbatim
+        // (early.rs validates them).
+        let o3 = parse_cmdline("root=/dev/vda1 root=/dev/vda2");
+        assert_eq!(o3.root.as_deref(), Some("/dev/vda2"));
+        let o4 = parse_cmdline("");
+        assert_eq!(o4.root, None);
+        assert_eq!(o4.crypt_root, None);
+        assert!(!o4.read_only);
     }
 
     #[test]

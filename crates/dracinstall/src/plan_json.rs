@@ -33,7 +33,9 @@
 //!
 //! The encryption passphrase is NEVER read from the plan file:
 //! it comes from `--passphrase-file` on the command line, so a
-//! plan file left on disk contains no secret.
+//! plan file left on disk contains no secret. The root password
+//! is the same: it comes from `--root-password-file`, never
+//! from the plan file.
 
 use std::path::Path;
 

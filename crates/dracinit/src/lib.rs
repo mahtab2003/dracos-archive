@@ -8,5 +8,6 @@
 
 pub mod cmdline;
 pub mod control;
+pub mod early;
 pub mod sys;
 pub mod unit;

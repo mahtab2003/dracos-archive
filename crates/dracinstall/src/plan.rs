@@ -179,6 +179,10 @@ pub struct InstallPlan {
     /// Whether a root password is set (otherwise root login is
     /// locked and the first user administers via `dracdo`).
     pub root_password_set: bool,
+    /// Root password, when `root_password_set`. Like the LUKS
+    /// passphrase it never lives in the plan file: the CLI fills
+    /// it from `--root-password-file`, and it is never logged.
+    pub root_password: Option<String>,
     /// Edition to install.
     pub edition: Edition,
 }
@@ -205,6 +209,7 @@ impl InstallPlan {
             user_full_name: None,
             user_password: String::new(),
             root_password_set: false,
+            root_password: None,
             edition: Edition::Tui,
         }
     }
@@ -558,6 +563,24 @@ pub fn validate(plan: &InstallPlan) -> Result<(), Vec<String>> {
         if full.is_empty() || full.len() > 64 || full.contains('\n') || full.contains(':') {
             errs.push("full name must be 1-64 characters without ':' or newline".to_string());
         }
+    }
+    // Root password: present exactly when one is to be set, and
+    // it must pass the same policy as the user password. The
+    // value itself is never logged (see install.rs).
+    match (plan.root_password_set, &plan.root_password) {
+        (true, Some(p)) => {
+            if let Err(e) = check_password_policy(p, "root") {
+                errs.push(format!("root password: {e}"));
+            }
+        }
+        (true, None) => errs.push(
+            "root_password_set is true but no root password was given (use --root-password-file)"
+                .to_string(),
+        ),
+        (false, Some(_)) => {
+            errs.push("root password given but root_password_set is false".to_string())
+        }
+        (false, None) => {}
     }
 
     if errs.is_empty() {

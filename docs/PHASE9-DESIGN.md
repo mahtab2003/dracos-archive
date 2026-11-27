@@ -168,6 +168,36 @@ the disk.
   first user (via `dracaccount`/`dracpam` services),
   `/etc/fstab`, kernel cmdline + initramfs LUKS unlock
   (decision 8); sysroot smoke.
+  - IMPLEMENTED 2026-11-27/28: `dracinstall::install`
+  (`install_system`): packages via the `dracpkg` binary
+  (`update` + `group install drac-core` [+ `drac-tui`],
+  `--state-dir` under the target root so the cached index
+  belongs to the installed system); config writes
+  `/etc/hostname`, `/etc/timezone` (+ `/etc/localtime`
+  symlink when the zone file exists in the target),
+  `/etc/locale.conf` (`LANG=`), `/etc/vconsole.conf`
+  (`KEYMAP=`), the first user + root password via a rooted
+  `dracaccount::AccountDb` (home `/home/<user>`, shell
+  `/bin/dracsh`; root locked unless a root password is set),
+  `/etc/fstab` (refuses a hand-edited one), kernel cmdline
+  to `/etc/dracos/cmdline` (M4's `grub.cfg` reads it),
+  the repo pubkey to
+  `/usr/share/dracpkg/dracos-repo-signing.pub` when the
+  dracpkg package did not install one, and `/sbin/init`
+  → `dracinit`. CLI: `dracinstall install --plan --layout
+  --repo …` (the layout file comes from `apply-layout
+  --layout-out`). The root password and the LUKS passphrase
+  both come from `--*-file`, never from the plan file, and
+  are never logged. `dracinit` gains `root=` /
+  `dracos.root=` / `cryptdevice=` cmdline parsing and
+  `dracinit::early::setup_root` (unlock → mount at
+  `/newroot` → move `/dev` → chroot → exec `/sbin/init`
+  with `DRACOS_ROOT_MOUNTED=1`); failure drops to the
+  rescue shell. Debt: the old initramfs root stays mounted
+  after the chroot (no pivot_root yet); the initramfs must
+  contain `cryptsetup` + `blkid` (the M5 rootfs builder
+  adds them); tzdata is not in Core yet, so `/etc/localtime`
+  is only linked when the zone file exists.
 - **M4 — Bootloader.** GRUB2 built from source; install
   BIOS (MBR + core.img) and UEFI (EFI system partition +
   `grubx64.efi`); `grub.cfg` generation incl. dual-boot

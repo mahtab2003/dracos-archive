@@ -3,7 +3,7 @@ name = "dracinstall"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "dracOS installer engine (Phase 9 M2): install-plan model + validation, disk probe, fstab generation, read-only dual-boot detection, install log, partition + format + mount (apply_layout)"
+description = "dracOS installer engine (Phase 9 M3): install-plan model + validation, disk probe, fstab generation, read-only dual-boot detection, install log, partition + format + mount (apply_layout), system install into target root (install_system)"
 
 [dependencies]
 dracaccount = { path = "../dracaccount" }
