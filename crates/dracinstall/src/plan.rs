@@ -488,7 +488,9 @@ pub fn validate(plan: &InstallPlan) -> Result<(), Vec<String>> {
         Filesystem::Swap => errs.push("root cannot be swap".to_string()),
     }
     // Alongside: the free region must fit the fixed partitions +
-    // the edition minimum root.
+    // the edition minimum root, plus 1 MiB of slack for the
+    // 1 MiB partition alignment `compute_layout` applies (the
+    // region start rounds up to the next boundary).
     if let LayoutKind::Alongside {
         free_start_sector,
         free_sectors,
@@ -498,10 +500,10 @@ pub fn validate(plan: &InstallPlan) -> Result<(), Vec<String>> {
             errs.push("alongside free region starts at sector 0".to_string());
         }
         let free_mib = free_sectors.saturating_mul(512) / (1024 * 1024);
-        if free_mib < fixed_mib.saturating_add(min_root) {
+        if free_mib < fixed_mib.saturating_add(min_root).saturating_add(1) {
             errs.push(format!(
                 "alongside free region is {free_mib} MiB; the install needs at least {} MiB",
-                fixed_mib + min_root
+                fixed_mib + min_root + 1
             ));
         }
     }

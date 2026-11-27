@@ -457,6 +457,82 @@ pub fn cmd_umount(target: &str, cfg: &OpsConfig) -> Result<(), String> {
     Ok(())
 }
 
+/// `mkswap` on a partition (Phase 9 M2: the installer's swap
+/// partition). Same destructive guard as `mkfs`; the caller
+/// (the installer) does not `swapon` — the installed system
+/// activates swap from its fstab at boot.
+pub fn cmd_mkswap(dev: &Path, label: Option<&str>, cfg: &OpsConfig) -> Result<(), String> {
+    guard_device(dev, cfg)?;
+    let mut args: Vec<String> = Vec::new();
+    if let Some(l) = label {
+        args.push("-L".to_string());
+        args.push(l.to_string());
+    }
+    args.push(dev.display().to_string());
+    let _ = run_tool("mkswap", &args, &[0], cfg)?;
+    // Self-check: the device must now report a swap signature.
+    let got = run_tool(
+        "blkid",
+        &[
+            "-o".to_string(),
+            "value".to_string(),
+            "-s".to_string(),
+            "TYPE".to_string(),
+            dev.display().to_string(),
+        ],
+        &[0],
+        cfg,
+    )?;
+    if got.trim() != "swap" {
+        return Err(format!(
+            "mkswap on {} finished but blkid reports type {:?}, not swap",
+            dev.display(),
+            got.trim()
+        ));
+    }
+    println!("mkswap on {}: done", dev.display());
+    Ok(())
+}
+
+/// Filesystem UUID of `dev` from `blkid` (`None` when the device
+/// has no UUID — e.g. a swap partition before `mkswap`, or an
+/// unformatted partition). `blkid` exit 2 means "no such tag".
+pub fn blkid_uuid(dev: &Path, cfg: &OpsConfig) -> Result<Option<String>, String> {
+    let out = run_tool(
+        "blkid",
+        &[
+            "-s".to_string(),
+            "UUID".to_string(),
+            "-o".to_string(),
+            "value".to_string(),
+            dev.display().to_string(),
+        ],
+        &[0, 2],
+        cfg,
+    )?;
+    let uuid = out.trim().to_string();
+    Ok(if uuid.is_empty() { None } else { Some(uuid) })
+}
+
+/// Ask the kernel to re-read a disk's partition table after the
+/// installer rewrote it: `partprobe` first, `blockdev --rereadpt`
+/// as the fallback. Fails when neither tool can do it — the
+/// installer must not format partitions the kernel cannot see.
+pub fn reread_partition_table(dev: &Path, cfg: &OpsConfig) -> Result<(), String> {
+    let dev_s = dev.display().to_string();
+    if run_tool("partprobe", &[dev_s.clone()], &[0], cfg).is_ok() {
+        return Ok(());
+    }
+    run_tool(
+        "blockdev",
+        &["--rereadpt".to_string(), dev_s],
+        &[0],
+        cfg,
+    )
+    .map(|_| ())
+    .map_err(|e| format!("partition table re-read failed (partprobe and blockdev --rereadpt both failed; last error: {e})"))
+}
+
 /// `dracdisk fsck <dev> [--type T] [--repair]`
 pub fn cmd_fsck(
     dev: &Path,
