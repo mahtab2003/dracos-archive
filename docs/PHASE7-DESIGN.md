@@ -503,6 +503,25 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   it also proves the dropped appends never corrupt it.
   Whether non-root audit needs a privileged writer is an M7
   gate question, not an M6 blocker.
+  **Rootfs build RUN 1 FAILED 2026-11-27 (chroot smoke):**
+  `dracbox -- /bin/true` in the staging chroot dies EPERM.
+  PROVEN a kernel rule, not a dracbox bug: a static C probe
+  (`unshare(CLONE_NEWUSER)`) + busybox `unshare -U` both
+  succeed on the host as root and as uid 1001, and both fail
+  EPERM inside the chroot (with and without the /proc+/dev
+  bind mounts); no AppArmor denial in dmesg. The kernel
+  refuses userns creation from inside a chroot (a new userns
+  would let the process escape it). FIX: the chroot
+  `dracbox -- /bin/true` step is removed from
+  `build-rootfs-p7m6.sh` (do-not-re-add note in the script);
+  dracbox is already proven by the M6 host e2e (52/52) and
+  the sysroot smoke, and the QEMU guest is the arbiter.
+  Everything else in run 1 passed. ALSO FIXED in the same
+  pass: the screen wrapper that printed ROOTFS-P7M6-EXIT=0
+  for the failed build — `${PIPESTATUS[0]}` in double quotes
+  was expanded by the outer shell (0 from `cd`) before
+  screen started (same always-0 class as the M6 verify bug);
+  the wrapper now single-quotes the inner bash -c.
 - **M7 — Gate.** `build/phase7/run-p7-gate.sh`; security review;
   `docs/PHASE7-REPORT.md`; commit. Phase 7 DONE only when the gate
   passes (rule 4).

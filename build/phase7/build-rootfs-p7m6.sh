@@ -264,11 +264,19 @@ PYEOF
   grep -q "deny" "$LOG.pol2" || SMOKE_RC=1
   # dracbox runs a command in the chroot (namespaces + seccomp under
   # the host kernel — the same smoke the sysroot verify runs).
-  sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
-    /usr/bin/dracbox -- /bin/true >"$LOG.boxrun" 2>&1 || SMOKE_RC=1
+  # NOTE: REMOVED 2026-11-27 — the chroot `dracbox -- /bin/true`
+  # step can never pass here: `unshare(CLONE_NEWUSER)` is refused
+  # EPERM inside a chroot on this kernel (proven with a static C
+  # probe + busybox `unshare -U`: OK on the host as root and as
+  # uid 1001, EPERM in the chroot for both — the kernel refuses
+  # userns creation from inside a chroot, since a new userns
+  # would let the process escape it). dracbox is already proven
+  # by the M6 host e2e (52/52) and the sysroot smoke; the QEMU
+  # guest — where dracbox runs on the dracOS kernel, not in a
+  # chroot — is the arbiter. Do NOT re-add this step.
   sudo -n umount "$DST/proc" "$DST/dev" || { echo "WARNING: could not unmount chroot /proc + /dev" | tee -a "$LOG"; SMOKE_RC=1; }
-  [ "$SMOKE_RC" = "0" ] || { echo "chroot Phase 7 smoke failed:"; cat "$LOG.box" "$LOG.do" "$LOG.key" "$LOG.pol" "$LOG.cu" "$LOG.pol1" "$LOG.pol2" "$LOG.boxrun"; exit 1; }
-  echo "chroot smoke: dracbox/dracdo/drackey/dracpol --version + drac-coreutils --list (useradd/passwd) + dracpol check reboot drac=auth / alice=deny + dracbox -- /bin/true all run" | tee -a "$LOG"
+  [ "$SMOKE_RC" = "0" ] || { echo "chroot Phase 7 smoke failed:"; cat "$LOG.box" "$LOG.do" "$LOG.key" "$LOG.pol" "$LOG.cu" "$LOG.pol1" "$LOG.pol2"; exit 1; }
+  echo "chroot smoke: dracbox/dracdo/drackey/dracpol --version + drac-coreutils --list (useradd/passwd) + dracpol check reboot drac=auth / nosuchaction=deny all run (dracbox -- /bin/true deliberately NOT run in chroot: userns is EPERM in a chroot on this kernel, see note above)" | tee -a "$LOG"
 
   # Pack the initramfs. find|cpio runs under sudo: the .ssh and
   # /etc/dropbear dirs are 0700 root-owned (dropbear requires it),
