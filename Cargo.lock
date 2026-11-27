@@ -127,6 +127,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dracsettings-tui"
+version = "0.1.0"
+dependencies = [
+ "dracaccount",
+ "dracinit",
+ "drackey",
+ "draclog",
+ "dracpam",
+ "dractui",
+]
+
+[[package]]
 name = "dracsh"
 version = "0.1.0"
 

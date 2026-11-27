@@ -78,7 +78,7 @@ step_build() {
     cargo build --release --workspace 2>&1 | tee "$LOG.build"
   test "${PIPESTATUS[0]}" -eq 0 || { echo "CARGO BUILD FAILED"; exit 1; }
   echo "=== cargo build exit 0 ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui; do
     [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
     echo "$b: $(stat -c %s "$OUT/$b") bytes"
   done
@@ -90,11 +90,11 @@ step_verify() {
   [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== linkage (readelf -d NEEDED) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui; do
     echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui; do
     max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "$b: max $max"
     case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
@@ -305,6 +305,19 @@ EOF
   grep -q "not ttys" "$SMOKE8/disk-notty.out" || { echo "dracdisk tui non-tty refusal lacks the message"; cat "$SMOKE8/disk-notty.out"; rm -rf "$SMOKE8"; exit 1; }
   echo "dracnet tui + dracdisk tui --help + non-tty refusal under sysroot loader: OK"
   rm -rf "$SMOKE8"
+  echo "=== dracsettings-tui smoke (sysroot loader) ==="
+  # Phase 8 M7: the sysroot dracsettings-tui prints --help under
+  # the sysroot loader and refuses a non-tty stdin. Outputs live
+  # under a mktemp dir, never fixed /tmp paths (Phase 7 lesson).
+  SMOKE9=$(mktemp -d /tmp/p8m7-smoke.XXXXXX)
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracsettings-tui" --help > "$SMOKE9/help.out" 2>&1 \
+    || { echo "dracsettings-tui --help smoke FAILED"; cat "$SMOKE9/help.out"; rm -rf "$SMOKE9"; exit 1; }
+  grep -q "usage: dracsettings-tui" "$SMOKE9/help.out" || { echo "dracsettings-tui --help output lacks usage"; cat "$SMOKE9/help.out"; rm -rf "$SMOKE9"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracsettings-tui" < /dev/null > "$SMOKE9/notty.out" 2>&1 \
+    && { echo "FAIL: sysroot dracsettings-tui accepted a non-tty"; rm -rf "$SMOKE9"; exit 1; }
+  grep -q "not ttys" "$SMOKE9/notty.out" || { echo "dracsettings-tui non-tty refusal lacks the message"; cat "$SMOKE9/notty.out"; rm -rf "$SMOKE9"; exit 1; }
+  echo "dracsettings-tui --help + non-tty refusal under sysroot loader: OK"
+  rm -rf "$SMOKE9"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 

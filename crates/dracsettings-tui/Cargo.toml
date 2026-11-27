@@ -1,0 +1,22 @@
+[package]
+name = "dracsettings-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS settings front-end TUI: hostname, timezone, users/groups, services and keychain status over the dractui framework — stdlib only, no external crates"
+
+[lib]
+name = "dracsettings_tui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dracsettings-tui"
+path = "src/bin/dracsettings-tui.rs"
+
+[dependencies]
+dractui = { path = "../dractui" }
+dracaccount = { path = "../dracaccount" }
+dracpam = { path = "../dracpam" }
+dracinit = { path = "../dracinit" }
+drackey = { path = "../drackey" }
+draclog = { path = "../draclog" }

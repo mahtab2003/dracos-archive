@@ -137,6 +137,19 @@ and `group remove drac-tui` returns it to a clean Core.
     the settings screen only reports). Every change writes
     through the owning library and is audited (draclog audit
     facility, M5 of Phase 7).
+
+    M7 NOTE (2026-11-27): start/stop is NOT in the first
+    `dracsettings-tui` build. dracinit (PID 1) has no runtime
+    control channel — it only supervises children it started at
+    boot and handles shutdown signals — so no userspace program
+    can start or stop a supervised service without PID 1
+    cooperation. The Services view therefore reports running
+    state (read from /proc, matched on ExecStart) and enable
+    state, and does enable/disable only. Runtime start/stop
+    needs a dracinit control socket (root-only, e.g.
+    /run/dracinit.sock, start/stop commands) as the next M7
+    step, QEMU-verified with the gate; the TUI's status bar says
+    so until it lands.
 12. **The `drac-tui` group is real packages (M7).** The group lists
     the real member package names; the gate builds real `.drac`
     packages for the TUI binaries with `dracpkg build`, publishes

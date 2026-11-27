@@ -222,10 +222,16 @@ pub fn render_list(
 
 /// A single-line text field: insertion, cursor movement, deletion.
 #[derive(Debug, Clone, Default)]
+/// A single-line editable text field (Phase 8 M1). Text is stored
+/// as `String`; `cursor` counts characters, never bytes. When
+/// `masked` is set (Phase 8 M7, password entry) the rendered text
+/// is `*` per character — the stored text is unchanged, and the
+/// e2e transcript never carries a password.
 pub struct TextField {
     pub text: String,
     /// Cursor position in *characters* (not bytes).
     pub cursor: usize,
+    pub masked: bool,
 }
 
 impl TextField {
@@ -233,7 +239,13 @@ impl TextField {
         TextField {
             text: text.to_string(),
             cursor: text.chars().count(),
+            masked: false,
         }
+    }
+
+    /// Render `*` per character instead of the text itself.
+    pub fn set_masked(&mut self, masked: bool) {
+        self.masked = masked;
     }
 
     pub fn len_chars(&self) -> usize {
@@ -336,12 +348,20 @@ impl TextField {
         if cursor as u16 >= rect.w {
             start = cursor - rect.w as usize + 1;
         }
-        let visible: String = self
-            .text
-            .chars()
-            .skip(start)
-            .take(rect.w as usize)
-            .collect();
+        let visible: String = if self.masked {
+            self.text
+                .chars()
+                .skip(start)
+                .take(rect.w as usize)
+                .map(|_| '*')
+                .collect()
+        } else {
+            self.text
+                .chars()
+                .skip(start)
+                .take(rect.w as usize)
+                .collect()
+        };
         buf.write_str(rect.x, rect.y, &visible, style);
         rect.x + (cursor - start) as u16
     }
@@ -567,6 +587,24 @@ mod tests {
         let mut buf2 = Buffer::new(20, 1);
         progress_bar(&mut buf2, Rect::new(0, 0, 20, 1), -0.5, &theme());
         assert_eq!(buf2.get(0, 0).unwrap().ch, '[');
+    }
+
+    #[test]
+    fn masked_field_renders_stars_not_text() {
+        let mut buf = Buffer::new(10, 1);
+        let mut f = TextField::new("secret");
+        f.set_masked(true);
+        f.render(&mut buf, Rect::new(0, 0, 10, 1), &theme());
+        let row: String = (0..6).map(|x| buf.get(x, 0).unwrap().ch).collect();
+        assert_eq!(row, "******");
+        // The stored text is unchanged (the value still submits).
+        assert_eq!(f.text, "secret");
+        // Unmasked renders the text itself.
+        let mut buf2 = Buffer::new(10, 1);
+        let g = TextField::new("secret");
+        g.render(&mut buf2, Rect::new(0, 0, 10, 1), &theme());
+        let row2: String = (0..6).map(|x| buf2.get(x, 0).unwrap().ch).collect();
+        assert_eq!(row2, "secret");
     }
 
     #[test]
