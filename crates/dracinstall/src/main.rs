@@ -1,11 +1,12 @@
 //! `dracinstall` — thin CLI over the installer engine library.
 //!
-//! Phase 9 M3 ships `install` (packages + base config into a
+//! Phase 9 M4 ships `bootloader` (GRUB2 from source + grub.cfg)
+//! alongside M3's `install` (packages + base config into a
 //! target root prepared by `apply-layout`); `tui` (M6) is still
-//! refused explicitly until then. The two disk commands chain
+//! refused explicitly until then. The disk commands chain
 //! through a layout file: `apply-layout --layout-out FILE`
 //! writes the applied layout (with the UUIDs read back after
-//! formatting), and `install --layout FILE` reads it.
+//! formatting), and `install`/`bootloader --layout FILE` read it.
 //!
 //!   dracinstall probe [--sys-root DIR] [--dev-root DIR]
 //!   dracinstall detect --root DIR --partition NAME
@@ -15,6 +16,10 @@
 //!   dracinstall install --plan FILE --layout FILE --repo URL
 //!       [--passphrase-file FILE] [--root-password-file FILE]
 //!       [--pubkey FILE] [--dracpkg-bin PATH] [--channel NAME] [--arch ARCH]
+//!       [--log PATH] [--dry-run]
+//!   dracinstall bootloader --plan FILE --layout FILE
+//!       [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--timeout N]
+//!       [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...
 //!       [--log PATH] [--dry-run]
 //!   dracinstall --help | --version
 
@@ -41,12 +46,17 @@ fn print_usage() {
     eprintln!("      [--passphrase-file FILE] [--root-password-file FILE]");
     eprintln!("      [--pubkey FILE] [--dracpkg-bin PATH] [--channel NAME] [--arch ARCH]");
     eprintln!("      [--log PATH] [--dry-run]");
+    eprintln!("  dracinstall bootloader --plan FILE --layout FILE");
+    eprintln!("      [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--timeout N]");
+    eprintln!("      [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...");
+    eprintln!("      [--log PATH] [--dry-run]");
     eprintln!("  dracinstall --help | --version");
     eprintln!();
     eprintln!("probe lists whole disks and their partition tables (read-only).");
     eprintln!("detect classifies the OS on a read-only mounted partition root.");
     eprintln!("apply-layout partitions, formats and mounts a target tree from a plan file.");
     eprintln!("install installs packages + base config into that target tree.");
+    eprintln!("bootloader installs GRUB2 (built from source) + grub.cfg into that target tree.");
 }
 
 fn usage() -> ! {
@@ -72,6 +82,7 @@ fn main() {
         "detect" => cmd_detect(&args[1..]),
         "apply-layout" => cmd_apply_layout(&args[1..]),
         "install" => cmd_install(&args[1..]),
+        "bootloader" => cmd_bootloader(&args[1..]),
         "tui" => {
             eprintln!("dracinstall tui is not implemented yet (Phase 9 M6)");
             std::process::exit(2);
@@ -85,6 +96,14 @@ fn main() {
 
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+
+/// All values of a repeatable `--flag VALUE` option, in order.
+fn flag_values(args: &[String], flag: &str) -> Vec<String> {
+    args.windows(2)
+        .filter(|w| w[0] == flag)
+        .map(|w| w[1].clone())
+        .collect()
 }
 
 fn has_flag(args: &[String], flag: &str) -> bool {
@@ -105,16 +124,20 @@ fn read_secret_file(path: &str, what: &str) -> String {
 }
 
 /// Load the plan file and fill in its secrets from their files.
-/// Shared by `apply-layout` and `install` so both commands see
-/// the same plan (and the same validation). The LUKS passphrase
-/// is always loaded when the plan is encrypted; the root
-/// password is loaded only when `need_root_password` is true
-/// (`apply-layout` never sets users, so it must not demand a
-/// `--root-password-file` for a plan that sets one).
+/// Shared by `apply-layout`, `install` and `bootloader` so the
+/// disk commands see the same plan (and the same validation).
+/// The LUKS passphrase is loaded only when `need_passphrase`
+/// is true (`apply-layout` and `install` take it; `bootloader`
+/// never uses it, so it must not demand a `--passphrase-file`
+/// for an encrypted plan). The root password is loaded only
+/// when `need_root_password` is true (`apply-layout` never sets
+/// users, so it must not demand a `--root-password-file` for a
+/// plan that sets one).
 fn load_plan_with_secrets(
     args: &[String],
     sys_root: &std::path::Path,
     need_root_password: bool,
+    need_passphrase: bool,
 ) -> InstallPlan {
     let plan_path = match flag_value(args, "--plan") {
         Some(p) => PathBuf::from(p),
@@ -132,7 +155,8 @@ fn load_plan_with_secrets(
     };
     // The encryption passphrase never lives in the plan file: it
     // comes from --passphrase-file (one trailing newline stripped).
-    if plan.encrypted {
+    // Only commands that actually use it load it.
+    if need_passphrase && plan.encrypted {
         let pass_path = match flag_value(args, "--passphrase-file") {
             Some(p) => p,
             None => {
@@ -201,7 +225,7 @@ fn cmd_install(args: &[String]) {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/sys"));
 
-    let plan = load_plan_with_secrets(args, &sys_root, true);
+    let plan = load_plan_with_secrets(args, &sys_root, true, true);
     let layout_text = match std::fs::read_to_string(&layout_path) {
         Ok(t) => t,
         Err(e) => {
@@ -262,6 +286,144 @@ fn cmd_install(args: &[String]) {
     }
 }
 
+fn cmd_bootloader(args: &[String]) {
+    let layout_path = match flag_value(args, "--layout") {
+        Some(p) => PathBuf::from(p),
+        None => {
+            eprintln!(
+                "dracinstall bootloader: --layout FILE is required (from apply-layout --layout-out)"
+            );
+            std::process::exit(2);
+        }
+    };
+    let log_path = flag_value(args, "--log")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/log/dracinstall.log"));
+    let dry_run = has_flag(args, "--dry-run");
+    let sys_root = flag_value(args, "--sys-root")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/sys"));
+    let timeout_secs = match flag_value(args, "--timeout") {
+        Some(t) => match t.parse::<u32>() {
+            Ok(n) => n,
+            Err(_) => {
+                eprintln!("dracinstall bootloader: --timeout must be a number of seconds");
+                std::process::exit(2);
+            }
+        },
+        None => 5,
+    };
+
+    // The bootloader never uses the LUKS passphrase or the root
+    // password, so neither file is demanded for an encrypted
+    // plan or a plan that sets a root password.
+    let plan = load_plan_with_secrets(args, &sys_root, false, false);
+    let layout_text = match std::fs::read_to_string(&layout_path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!(
+                "dracinstall bootloader: read {}: {e}",
+                layout_path.display()
+            );
+            std::process::exit(1);
+        }
+    };
+    let layout = match AppliedLayout::from_json(&layout_text) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("dracinstall bootloader: {e}");
+            std::process::exit(1);
+        }
+    };
+    if layout.disk != plan.disk {
+        eprintln!(
+            "dracinstall bootloader: layout is for disk {} but the plan targets {}",
+            layout.disk, plan.disk
+        );
+        std::process::exit(1);
+    }
+    // Dual-boot entries: the caller (M6 TUI, or the operator)
+    // mounted each other OS read-only and hands us the mount
+    // point; detection itself is the M1 read-only code.
+    let mut others = Vec::new();
+    for spec in flag_values(args, "--other") {
+        let Some((partition, dir)) = spec.split_once(':') else {
+            eprintln!("dracinstall bootloader: --other needs PARTITION:DIR (got '{spec}')");
+            std::process::exit(2);
+        };
+        match dracinstall::dualboot::detect_in_mounted_root(partition, std::path::Path::new(dir)) {
+            Ok(Some(os)) => {
+                println!("DETECTED {}: {:?} {}", os.partition, os.kind, os.name);
+                others.push(os);
+            }
+            Ok(None) => println!("{partition}: no operating system detected"),
+            Err(e) => {
+                eprintln!("dracinstall bootloader: detect {partition}: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    for spec in flag_values(args, "--other-esp") {
+        let Some((partition, dir)) = spec.split_once(':') else {
+            eprintln!("dracinstall bootloader: --other-esp needs PARTITION:DIR (got '{spec}')");
+            std::process::exit(2);
+        };
+        match dracinstall::dualboot::detect_in_mounted_esp(partition, std::path::Path::new(dir)) {
+            Ok(Some(os)) => {
+                println!("DETECTED {}: {:?} {}", os.partition, os.kind, os.name);
+                others.push(os);
+            }
+            Ok(None) => println!("{partition}: no operating system detected"),
+            Err(e) => {
+                eprintln!("dracinstall bootloader: detect {partition}: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let log = match InstallLog::open_path(&log_path) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("dracinstall bootloader: {e}");
+            std::process::exit(1);
+        }
+    };
+    let cfg = dracinstall::bootloader::BootloaderConfig {
+        grub_pc_dir: flag_value(args, "--grub-pc-dir")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(dracinstall::bootloader::DEFAULT_GRUB_PC_DIR)),
+        grub_efi_dir: flag_value(args, "--grub-efi-dir")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(dracinstall::bootloader::DEFAULT_GRUB_EFI_DIR)),
+        timeout_secs,
+        dry_run,
+    };
+    match dracinstall::bootloader::install_bootloader(&plan, &layout, &others, &cfg, &log) {
+        Ok(installed) => {
+            println!(
+                "BOOTLOADER {} -> {}",
+                installed.mode.name(),
+                installed.cfg_path.display()
+            );
+            println!(
+                "KERNEL {} initrd {}",
+                installed.kernel,
+                installed.initrd.as_deref().unwrap_or("(none)")
+            );
+            println!("ENTRIES {}", installed.entries);
+            for s in &installed.skipped {
+                println!("SKIPPED {s}");
+            }
+            if dry_run {
+                println!("DRY-RUN: no bootloader installed, no files written");
+            }
+        }
+        Err(e) => {
+            eprintln!("dracinstall bootloader: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn cmd_apply_layout(args: &[String]) {
     let sys_root = flag_value(args, "--sys-root")
         .map(PathBuf::from)
@@ -282,7 +444,7 @@ fn cmd_apply_layout(args: &[String]) {
     let layout_out = flag_value(args, "--layout-out").map(PathBuf::from);
     let dry_run = has_flag(args, "--dry-run");
 
-    let plan = load_plan_with_secrets(args, &sys_root, false);
+    let plan = load_plan_with_secrets(args, &sys_root, false, true);
     let log = match InstallLog::open_path(&log_path) {
         Ok(l) => l,
         Err(e) => {

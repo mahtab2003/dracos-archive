@@ -14,11 +14,12 @@
 //! Run: `cargo test -p dracinstall --release --test fuzz_parsers`
 
 use dracdisk::json::parse as parse_json;
-use dracinstall::apply::AppliedLayout;
-use dracinstall::dualboot::parse_os_release;
+use dracinstall::apply::{AppliedLayout, AppliedPartition, TableKind};
+use dracinstall::bootloader::{generate_grub_cfg, KernelFiles};
+use dracinstall::dualboot::{parse_os_release, DetectedOs, OsKind};
 use dracinstall::fstab::{entry_for, generate_fstab, swap_entry};
 use dracinstall::log::parse_line;
-use dracinstall::plan::{validate, validate_locale, validate_timezone, Filesystem};
+use dracinstall::plan::{validate, validate_locale, validate_timezone, Filesystem, PartitionSpec};
 use dracinstall::plan_json::plan_from_json;
 
 /// Deterministic PRNG (xorshift64*), no external deps.
@@ -179,5 +180,127 @@ fn fuzz_fstab_inputs_never_panics() {
                 .unwrap_or_else(|_| entry_for("vda2", None, "/boot", Filesystem::Ext4).unwrap()),
         ];
         let _ = generate_fstab(&entries);
+    }
+}
+
+#[test]
+fn fuzz_grub_cfg_never_panics_and_never_injects() {
+    // Phase 9 M4: the grub.cfg generator takes operator/foreign
+    // strings (cmdline from /etc/dracos/cmdline, kernel names,
+    // detected OS names + EFI paths). A mutated input must never
+    // panic, and a generated config must never smuggle a second
+    // GRUB command in: every output line must be one of the
+    // shapes the generator itself writes.
+    let layout = AppliedLayout {
+        disk: "vda".to_string(),
+        table_kind: TableKind::Gpt,
+        sector_size: 512,
+        total_sectors: 16_777_216,
+        target_root: std::path::PathBuf::from("/mnt/x"),
+        dry_run: false,
+        partitions: vec![
+            AppliedPartition {
+                spec: PartitionSpec {
+                    mountpoint: Some("/boot/efi".to_string()),
+                    fs: Filesystem::Fat32,
+                    size_mib: None,
+                    encrypted: false,
+                    label: None,
+                },
+                device: "/dev/vda1".to_string(),
+                raw_device: "/dev/vda1".to_string(),
+                uuid: Some("ABCD-1234".to_string()),
+                luks_uuid: None,
+                part_uuid: None,
+                first_lba: 2048,
+                last_lba: 4096,
+            },
+            AppliedPartition {
+                spec: PartitionSpec {
+                    mountpoint: Some("/".to_string()),
+                    fs: Filesystem::Ext4,
+                    size_mib: None,
+                    encrypted: false,
+                    label: None,
+                },
+                device: "/dev/vda2".to_string(),
+                raw_device: "/dev/vda2".to_string(),
+                uuid: Some("ROOT-UUID".to_string()),
+                luks_uuid: None,
+                part_uuid: None,
+                first_lba: 4096,
+                last_lba: 8192,
+            },
+        ],
+    };
+    let seeds: &[&[u8]] = &[
+        b"root=UUID=ROOT-UUID ro",
+        b"root=UUID=ROOT-UUID ro\nset default=9",
+        b"root=UUID=X ro # comment",
+        b"vmlinuz-6.18.65-dracos",
+        b"Windows",
+        b"EFI/Microsoft/Boot/bootmgfw.efi",
+        b"a'b\nc",
+        b"",
+    ];
+    let mut rng = Rng(0x6d1e_83b4_2a05_7f19);
+    for _ in 0..2000 {
+        let cmd_seed = seeds[rng.below(seeds.len())];
+        let kern_seed = seeds[rng.below(seeds.len())];
+        let name_seed = seeds[rng.below(seeds.len())];
+        let ev_seed = seeds[rng.below(seeds.len())];
+        let cmdline = String::from_utf8_lossy(&mutate(&mut rng, cmd_seed)).into_owned();
+        let kernel = String::from_utf8_lossy(&mutate(&mut rng, kern_seed)).into_owned();
+        let name = String::from_utf8_lossy(&mutate(&mut rng, name_seed)).into_owned();
+        let evidence = String::from_utf8_lossy(&mutate(&mut rng, ev_seed)).into_owned();
+        let files = KernelFiles {
+            kernel,
+            initrd: None,
+        };
+        let other = DetectedOs {
+            partition: "vda1".to_string(),
+            kind: OsKind::Windows,
+            name,
+            version: None,
+            evidence: vec![evidence],
+        };
+        let Ok(generated) = generate_grub_cfg(&cmdline, &files, &layout, &[other], 5) else {
+            continue;
+        };
+        for line in generated.text.lines() {
+            let ok = line.is_empty()
+                || line.starts_with('#')
+                || line.starts_with("set timeout=")
+                || line == "set default=0"
+                || line.starts_with("menuentry '")
+                || line.starts_with("    search --no-floppy")
+                || line.starts_with("    linux ")
+                || line.starts_with("    initrd ")
+                || line.starts_with("    chainloader ")
+                || line == "}";
+            assert!(
+                ok,
+                "injected line in grub.cfg: {line:?}\n{}",
+                generated.text
+            );
+        }
+        // Exactly one linux line (the dracOS entry) and no
+        // second `set default`.
+        assert_eq!(
+            generated
+                .text
+                .lines()
+                .filter(|l| l.starts_with("    linux "))
+                .count(),
+            1
+        );
+        assert_eq!(
+            generated
+                .text
+                .lines()
+                .filter(|l| l.starts_with("set default="))
+                .count(),
+            1
+        );
     }
 }

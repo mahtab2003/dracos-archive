@@ -203,6 +203,46 @@ the disk.
   `grubx64.efi`); `grub.cfg` generation incl. dual-boot
   entries from M1 detection; QEMU boot from the installed
   disk (BIOS first, UEFI when OVMF is available).
+  - IMPLEMENTED 2026-11-27/28 (verify pending): GRUB **2.14**
+    (latest stable, released 14 Jan 2026 — chosen over 2.12
+    because it adds Argon2 KDF for LUKS2, which 2.12 cannot
+    unlock; the stretch-goal GRUB cryptodisk unlock needs
+    it), fetched from ftp.gnu.org + mirrors.kernel.org
+    (byte-identical SHA256
+    bc8d3c73535b8838d8c8e2654d73edc4e6ae8c8acdb45d5df5dc9a1547446d43)
+    and GPG-verified against Daniel Kiper's release key
+    (fingerprint BE5C23209ACDDACEB20DB0A28C8189F1988C2166).
+    Built from source on the VPS in `build/phase9/grub/{pc,efi}`
+    (`i386-pc` + `x86_64-efi`, `--disable-werror
+    --disable-grub-mount --disable-efiemu`). `dracinstall`
+    gains `bootloader.rs`: pure `generate_grub_cfg` (dracOS
+    entry first with `search --fs-uuid` for the partition
+    holding `/boot` — `/vmlinuz-…` on a separate `/boot`,
+    `/boot/vmlinuz-…` on the root partition — then one
+    chainloader entry per detected OS naming a bootable EFI
+    file; an OS with no bootable EFI evidence is skipped,
+    never guessed); `find_kernel` (newest `vmlinuz-*` in the
+    target `/boot` + matching initrd; a missing kernel is an
+    error naming the live-media staging step); `install_bootloader`
+    (BIOS: our `grub-install --target=i386-pc`, then MBR
+    non-zero + `core.img` checks; UEFI: our `grub-mkimage`
+    with 13 modules, MZ-header check, fallback
+    `EFI/BOOT/BOOTX64.EFI`, `grub.cfg` in `/EFI/dracos`).
+    CLI `dracinstall bootloader --plan --layout
+    [--grub-pc-dir] [--grub-efi-dir] [--timeout N]
+    [--other PART:DIR]... [--other-esp PART:DIR]...
+    [--dry-run]`; the bootloader never demands the LUKS
+    passphrase or root password (new `need_passphrase`
+    parameter on the shared plan loader). Defaults for the
+    GRUB trees are `/usr/share/dracos/grub/{pc,efi}` — the
+    M5 live-media builder installs the built GRUB there.
+    UEFI with no ESP, plan/layout firmware mismatch, and an
+    encrypted root with no initrd are all refused. Debt: the
+    kernel staging into `/boot` is the live media's job
+    (M5); the BIOS core.img relies on `grub-install`'s
+    auto-detected module set plus runtime loading from
+    `/boot/grub/i386-pc` (the QEMU boot in the verify is the
+    proof — if a command is ever missing, pass `--modules`).
 - **M5 — Live media.** ISO build (`xorriso`, hybrid
   BIOS+UEFI): kernel + initramfs + installer + signed
   on-media repo; live boot in QEMU to the installer on

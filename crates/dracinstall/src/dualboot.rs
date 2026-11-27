@@ -274,6 +274,53 @@ pub fn detect_in_mounted_root(partition: &str, root: &Path) -> Result<Option<Det
     Ok(detect_from_root(partition, &text, &boot_files))
 }
 
+/// Classify a partition from a mounted EFI system partition
+/// (the caller mounted it read-only): walk `<esp>/EFI`
+/// (max depth 4, max 512 entries — an ESP listing is foreign
+/// data, and the walk must stay bounded) and classify the
+/// listing. A missing `EFI` directory yields `None`.
+pub fn detect_in_mounted_esp(
+    partition: &str,
+    esp_root: &Path,
+) -> Result<Option<DetectedOs>, String> {
+    fn walk(dir: &Path, rel: &str, depth: u32, out: &mut Vec<String>) {
+        if depth > 4 || out.len() >= 512 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if out.len() >= 512 {
+                return;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) else {
+                continue;
+            };
+            let path = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            if ft.is_dir() {
+                walk(&entry.path(), &path, depth + 1, out);
+            } else if ft.is_file() {
+                out.push(path);
+            }
+        }
+    }
+    let efi_dir = esp_root.join("EFI");
+    if !efi_dir.is_dir() {
+        return Ok(None);
+    }
+    let mut files = Vec::new();
+    walk(&efi_dir, "EFI", 0, &mut files);
+    Ok(detect_from_efi_listing(partition, &files))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,6 +390,25 @@ mod tests {
     fn no_os_release_is_no_detection() {
         assert!(detect_from_root("vda2", "", &[]).is_none());
         assert!(detect_from_root("vda2", "NAME=\"x\"\n", &[]).is_none());
+    }
+
+    #[test]
+    fn mounted_esp_detection_roundtrip() {
+        let dir = std::env::temp_dir().join("dracinstall-dualboot-esp-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("EFI/Microsoft/Boot")).unwrap();
+        std::fs::create_dir_all(dir.join("EFI/BOOT")).unwrap();
+        std::fs::write(dir.join("EFI/Microsoft/Boot/bootmgfw.efi"), b"fake").unwrap();
+        std::fs::write(dir.join("EFI/BOOT/BOOTX64.EFI"), b"fake").unwrap();
+        let d = detect_in_mounted_esp("vda1", &dir).unwrap().unwrap();
+        assert_eq!(d.kind, OsKind::Windows);
+        let _ = std::fs::remove_dir_all(&dir);
+        // No EFI directory at all: None, not an error.
+        let dir2 = std::env::temp_dir().join("dracinstall-dualboot-esp-test2");
+        let _ = std::fs::remove_dir_all(&dir2);
+        std::fs::create_dir_all(&dir2).unwrap();
+        assert!(detect_in_mounted_esp("vda1", &dir2).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 
     #[test]

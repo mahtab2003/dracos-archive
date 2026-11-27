@@ -1,0 +1,1065 @@
+//! `dracinstall bootloader` (Phase 9 M4): install GRUB2 built
+//! from source into the target system and generate `grub.cfg`.
+//!
+//! Two modes, chosen by the plan + applied layout (they must
+//! agree — a GPT layout is UEFI, an MBR layout is BIOS):
+//! * BIOS (`i386-pc`): our built `grub-install` writes boot.img
+//!   into the MBR and core.img into the post-MBR gap the M2
+//!   layout reserves, and installs the modules under
+//!   `<target>/boot/grub/i386-pc`.
+//! * UEFI (`x86_64-efi`): our built `grub-mkimage` builds
+//!   `grubx64.efi` (prefix `/EFI/dracos`) into the EFI system
+//!   partition, copied to the fallback `EFI/BOOT/BOOTX64.EFI`
+//!   that OVMF boots, with `grub.cfg` in `/EFI/dracos`.
+//!
+//! The GRUB tools are NEVER the host's Debian binaries (design
+//! decision 3): they come from the from-source build
+//! (`build/phase9/grub/{pc,efi}`), whose location is a
+//! [`BootloaderConfig`] field so tests and the live media can
+//! point at it. The defaults are the paths the M5 live media
+//! builder installs the built GRUB to.
+//!
+//! `grub.cfg` generation is pure ([`generate_grub_cfg`]): the
+//! dracOS entry first (default), then one chainloader entry per
+//! detected other OS that names a bootable EFI file. An OS with
+//! no bootable EFI evidence is SKIPPED, never guessed — the
+//! skipped entries are returned so the caller can log them.
+//! The kernel/initrd are discovered in the target root's
+//! `/boot` ([`find_kernel`]); the live media stages them there
+//! before this step runs (M5), so a missing kernel is an error
+//! naming that staging step, not a silent fallback.
+//!
+//! GRUB path rules the generator relies on: when `/boot` is a
+//! separate partition (the LUKS layout), the kernel is addressed
+//! as `/vmlinuz-…` on that partition; otherwise it is
+//! `/boot/vmlinuz-…` on the root partition. The entry sets the
+//! root with `search --fs-uuid` on the partition that holds
+//! `/boot`, so the same config works whether the ESP, `/boot`
+//! and `/` are one disk or several.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::apply::{AppliedLayout, TableKind};
+use crate::dualboot::DetectedOs;
+use crate::log::InstallLog;
+use crate::plan::InstallPlan;
+
+/// Default install path of the built GRUB BIOS tree on the
+/// live media (M5 installs the `build/phase9/grub/pc` prefix
+/// here).
+pub const DEFAULT_GRUB_PC_DIR: &str = "/usr/share/dracos/grub/pc";
+
+/// Default install path of the built GRUB UEFI tree on the
+/// live media.
+pub const DEFAULT_GRUB_EFI_DIR: &str = "/usr/share/dracos/grub/efi";
+
+/// Modules baked into the UEFI `grubx64.efi` (explicit —
+// `grub-mkimage` does no auto-detection). `normal` pulls its
+/// own dependencies; the filesystem modules cover every root
+/// filesystem the installer can create, and `search_fs_uuid`
+/// is what the generated config uses to find `/boot`.
+pub const EFI_MODULES: &[&str] = &[
+    "part_gpt",
+    "part_msdos",
+    "fat",
+    "ext2",
+    "btrfs",
+    "xfs",
+    "normal",
+    "linux",
+    "search",
+    "search_fs_uuid",
+    "configfile",
+    "chain",
+    "echo",
+];
+
+/// Which bootloader mode was installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootMode {
+    Bios,
+    Uefi,
+}
+
+impl BootMode {
+    pub fn name(&self) -> &'static str {
+        match self {
+            BootMode::Bios => "bios",
+            BootMode::Uefi => "uefi",
+        }
+    }
+}
+
+/// Runtime configuration for [`install_bootloader`].
+#[derive(Debug, Clone)]
+pub struct BootloaderConfig {
+    /// Directory holding the built GRUB BIOS tree
+    /// (`sbin/grub-install`, `lib/grub/i386-pc`).
+    pub grub_pc_dir: PathBuf,
+    /// Directory holding the built GRUB UEFI tree
+    /// (`bin/grub-mkimage`, `lib/grub/x86_64-efi`).
+    pub grub_efi_dir: PathBuf,
+    /// GRUB menu timeout in seconds (default 5).
+    pub timeout_secs: u32,
+    /// Print the steps without installing or writing anything.
+    pub dry_run: bool,
+}
+
+impl BootloaderConfig {
+    pub fn defaults() -> Self {
+        BootloaderConfig {
+            grub_pc_dir: PathBuf::from(DEFAULT_GRUB_PC_DIR),
+            grub_efi_dir: PathBuf::from(DEFAULT_GRUB_EFI_DIR),
+            timeout_secs: 5,
+            dry_run: false,
+        }
+    }
+}
+
+/// What [`install_bootloader`] installed.
+#[derive(Debug, Clone)]
+pub struct InstalledBootloader {
+    pub mode: BootMode,
+    /// Kernel file name as found in the target `/boot`, e.g.
+    /// `vmlinuz-6.18.65-dracos`.
+    pub kernel: String,
+    /// Initrd file name, when one was found.
+    pub initrd: Option<String>,
+    /// Where `grub.cfg` was written (inside the target root).
+    pub cfg_path: PathBuf,
+    /// Menu entries written (dracOS + dual-boot).
+    pub entries: usize,
+    /// Other OSes skipped (no bootable EFI evidence), with the
+    /// reason each was skipped.
+    pub skipped: Vec<String>,
+}
+
+/// Kernel + initrd found in a target root's `/boot`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KernelFiles {
+    /// Kernel file name, e.g. `vmlinuz-6.18.65-dracos`.
+    pub kernel: String,
+    /// Initrd file name, e.g. `initrd.img-6.18.65-dracos`.
+    pub initrd: Option<String>,
+}
+
+/// Find the kernel (and matching initrd) in `<target>/boot`:
+/// the `vmlinuz-*` with the greatest version suffix wins (the
+/// live media stages exactly one; a second one means a
+/// re-install staged a newer kernel). The initrd must carry
+/// the same suffix; a kernel with no matching initrd is
+/// reported as kernel-only — the caller decides whether that
+/// is acceptable (plain root) or an error (LUKS root).
+pub fn find_kernel(target_root: &Path) -> Result<KernelFiles, String> {
+    let boot = target_root.join("boot");
+    let entries = std::fs::read_dir(&boot).map_err(|e| format!("read {}: {e}", boot.display()))?;
+    let mut kernels: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_file() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) else {
+            continue;
+        };
+        if name.starts_with("vmlinuz-") && name.len() > "vmlinuz-".len() {
+            kernels.push(name);
+        }
+    }
+    kernels.sort();
+    let kernel = kernels
+        .pop()
+        .ok_or_else(|| {
+            format!(
+                "no vmlinuz-* kernel in {} — the live media stages the kernel into /boot before the bootloader step (Phase 9 M5)",
+                boot.display()
+            )
+        })?;
+    let suffix = &kernel["vmlinuz-".len()..];
+    let initrd_name = format!("initrd.img-{suffix}");
+    let initrd = if boot.join(&initrd_name).is_file() {
+        Some(initrd_name)
+    } else {
+        None
+    };
+    Ok(KernelFiles { kernel, initrd })
+}
+
+/// A GRUB path (kernel, initrd, chainloader target): absolute,
+/// under `/boot` or `/EFI`, no whitespace, quotes, backslashes
+/// or control characters. Anything else is foreign data and is
+/// refused, never quoted into the config.
+fn valid_grub_path(path: &str) -> bool {
+    if !path.starts_with('/') {
+        return false;
+    }
+    path.chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '-' | '_' | '+' | '='))
+}
+
+/// A kernel command line: one line, no control characters, no
+/// `#` (which would comment out the rest of the `linux` line
+/// in GRUB). The line comes from our own `/etc/dracos/cmdline`,
+/// but it is validated here anyway — a hand-edited cmdline
+/// must not smuggle a second GRUB command into the config.
+fn valid_cmdline(cmdline: &str) -> bool {
+    !cmdline.is_empty()
+        && cmdline
+            .chars()
+            .all(|c| !c.is_control() && c != '#' && c != '\n' && c != '\r')
+}
+
+/// A menu-entry title: printable, no single quote (titles are
+/// single-quoted in the config), no control characters.
+fn valid_title(title: &str) -> bool {
+    !title.is_empty()
+        && title
+            .chars()
+            .all(|c| !c.is_control() && c != '\'' && c != '\n' && c != '\r')
+}
+
+/// The partition that holds `/boot`: a separate `/boot`
+/// partition when the layout has one, otherwise the root
+/// partition. Returns (partition, grub path prefix): the
+/// kernel is `/vmlinuz-…` on a separate `/boot`, and
+/// `/boot/vmlinuz-…` on the root partition.
+fn boot_partition(
+    layout: &AppliedLayout,
+) -> Result<(&crate::apply::AppliedPartition, &str), String> {
+    let root = layout
+        .partitions
+        .iter()
+        .find(|p| p.spec.mountpoint.as_deref() == Some("/"))
+        .ok_or("applied layout has no root partition".to_string())?;
+    match layout
+        .partitions
+        .iter()
+        .find(|p| p.spec.mountpoint.as_deref() == Some("/boot"))
+    {
+        Some(boot) => Ok((boot, "")),
+        None => Ok((root, "/boot")),
+    }
+}
+
+/// The result of [`generate_grub_cfg`]: the config text plus
+/// the other OSes that were skipped (and why).
+#[derive(Debug, Clone)]
+pub struct GeneratedGrubCfg {
+    pub text: String,
+    pub skipped: Vec<String>,
+}
+
+/// Generate `grub.cfg` for an installed system. Pure — no disk
+/// is touched.
+///
+/// * The dracOS entry is first (`set default=0`), with
+///   `search --fs-uuid` for the partition holding `/boot`,
+///   then `linux <kernel> <cmdline>` and `initrd` when one
+///   was found.
+/// * One chainloader entry per detected other OS that names a
+///   bootable EFI file in its evidence
+///   (`EFI/Microsoft/Boot/bootmgfw.efi`,
+///   `EFI/<vendor>/grubx64.efi`): `search --file` finds the
+///   partition holding it, then `chainloader` runs it.
+/// * An OS with no bootable EFI evidence is skipped, never
+///   guessed, and listed in `skipped`.
+pub fn generate_grub_cfg(
+    cmdline: &str,
+    kernel: &KernelFiles,
+    layout: &AppliedLayout,
+    others: &[DetectedOs],
+    timeout_secs: u32,
+) -> Result<GeneratedGrubCfg, String> {
+    let cmdline = cmdline.trim();
+    if !valid_cmdline(cmdline) {
+        return Err(
+            "kernel command line is empty or contains a control character or '#'".to_string(),
+        );
+    }
+    let kernel_path = format!("/boot/{}", kernel.kernel);
+    if !valid_grub_path(&kernel_path) {
+        return Err(format!("unsafe kernel path: {}", kernel.kernel));
+    }
+    if let Some(initrd) = &kernel.initrd {
+        let initrd_path = format!("/boot/{initrd}");
+        if !valid_grub_path(&initrd_path) {
+            return Err(format!("unsafe initrd path: {initrd}"));
+        }
+    }
+    let (boot_part, boot_prefix) = boot_partition(layout)?;
+    let search_uuid = boot_part.uuid.as_deref().ok_or(
+        "the partition holding /boot has no filesystem UUID (apply_layout did not read it back)"
+            .to_string(),
+    )?;
+    if search_uuid.contains(char::is_whitespace) || search_uuid.contains('\'') {
+        return Err("unsafe filesystem UUID for /boot".to_string());
+    }
+    let kernel_grub_path = format!("{boot_prefix}/{}", kernel.kernel);
+    let initrd_grub_path = kernel.initrd.as_ref().map(|i| format!("{boot_prefix}/{i}"));
+
+    let mut out = String::new();
+    out.push_str("# Generated by dracinstall — do not edit by hand.\n");
+    out.push_str("# Re-run `dracinstall bootloader` to regenerate.\n");
+    out.push_str(&format!("set timeout={timeout_secs}\n"));
+    out.push_str("set default=0\n");
+    out.push('\n');
+    out.push_str("menuentry 'dracOS' {\n");
+    out.push_str(&format!(
+        "    search --no-floppy --fs-uuid --set=root {search_uuid}\n"
+    ));
+    out.push_str(&format!("    linux {kernel_grub_path} {cmdline}\n"));
+    if let Some(initrd) = &initrd_grub_path {
+        out.push_str(&format!("    initrd {initrd}\n"));
+    }
+    out.push_str("}\n");
+
+    let mut skipped = Vec::new();
+    for os in others {
+        // The chainloader target is the first EFI evidence path
+        // that names a .efi file under EFI/ (the detector only
+        // records such paths as boot evidence).
+        let target = os.evidence.iter().find(|e| {
+            let lower = e.to_ascii_lowercase();
+            lower.starts_with("efi/") && lower.ends_with(".efi")
+        });
+        let Some(target) = target else {
+            skipped.push(format!(
+                "{} on {}: no bootable EFI file in its evidence",
+                os.name, os.partition
+            ));
+            continue;
+        };
+        let chain_path = format!("/{target}");
+        if !valid_grub_path(&chain_path) {
+            skipped.push(format!(
+                "{} on {}: unsafe EFI path {}",
+                os.name, os.partition, target
+            ));
+            continue;
+        }
+        let title = format!("{} (on {})", os.name, os.partition);
+        if !valid_title(&title) {
+            skipped.push(format!(
+                "{} on {}: unsafe menu title",
+                os.name, os.partition
+            ));
+            continue;
+        }
+        out.push('\n');
+        out.push_str(&format!("menuentry '{title}' {{\n"));
+        out.push_str(&format!(
+            "    search --no-floppy --file --set=root {chain_path}\n"
+        ));
+        out.push_str("    chainloader ");
+        out.push_str(&chain_path);
+        out.push('\n');
+        out.push_str("}\n");
+    }
+    Ok(GeneratedGrubCfg { text: out, skipped })
+}
+
+/// Run one GRUB tool, capturing its output. The command line
+/// is logged (it contains no secrets); on failure the error
+/// carries the tool's stderr tail.
+fn run_grub_tool(
+    bin: &Path,
+    args: &[String],
+    log: &InstallLog,
+    step: &str,
+) -> Result<String, String> {
+    let fail = |detail: &str| -> String {
+        let _ = log.record(step, false, detail);
+        format!("{step}: {detail}")
+    };
+    let out = Command::new(bin)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| fail(&format!("run {}: {e}", bin.display())))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr);
+    if !err.is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&err);
+    }
+    if out.status.success() {
+        let _ = log.record(step, true, text.trim());
+        Ok(text)
+    } else {
+        let tail: String = text.lines().rev().take(5).collect::<Vec<_>>().join("\n");
+        Err(fail(&format!(
+            "{} exited {}: {tail}",
+            args.join(" "),
+            out.status
+        )))
+    }
+}
+
+/// Write `text` to `path` (creating parent directories),
+/// recording the step in the install log.
+fn write_file(path: &Path, text: &str, log: &InstallLog, step: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("{step}: create {}: {e}", parent.display()))?;
+    }
+    std::fs::write(path, text).map_err(|e| format!("{step}: write {}: {e}", path.display()))?;
+    let _ = log.record(step, true, &format!("wrote {}", path.display()));
+    Ok(())
+}
+
+/// The EFI system partition as mounted in the target root:
+/// the layout's `/boot/efi` partition, mounted at
+/// `<target>/boot/efi` by `apply_layout`.
+fn esp_dir(layout: &AppliedLayout) -> Result<PathBuf, String> {
+    let esp = layout
+        .partitions
+        .iter()
+        .find(|p| p.spec.mountpoint.as_deref() == Some("/boot/efi"));
+    match esp {
+        Some(_) => Ok(layout.target_root.join("boot/efi")),
+        None => {
+            Err("UEFI install needs an EFI system partition (/boot/efi) in the layout".to_string())
+        }
+    }
+}
+
+/// Install the bootloader into a target root prepared by
+/// `apply_layout` and populated by `install_system`: read the
+/// kernel command line from `<target>/etc/dracos/cmdline`,
+/// discover the kernel in `<target>/boot`, generate
+/// `grub.cfg`, and install GRUB for the layout's mode
+/// (BIOS for MBR, UEFI for GPT).
+///
+/// The GRUB tools are the from-source build named in `cfg`
+/// — never the host's binaries. On failure the error names
+/// the step; a half-installed bootloader is re-runnable
+/// (install again from the same plan).
+pub fn install_bootloader(
+    plan: &InstallPlan,
+    layout: &AppliedLayout,
+    others: &[DetectedOs],
+    cfg: &BootloaderConfig,
+    log: &InstallLog,
+) -> Result<InstalledBootloader, String> {
+    let fail = |step: &str, detail: &str| -> String {
+        let _ = log.record(step, false, detail);
+        format!("{step}: {detail}")
+    };
+    if layout.dry_run {
+        return Err(fail(
+            "bootloader",
+            "cannot install a bootloader into a dry-run layout (no target tree was mounted)",
+        ));
+    }
+    if !layout.target_root.is_dir() {
+        return Err(fail(
+            "bootloader",
+            &format!(
+                "target root {} is not a directory",
+                layout.target_root.display()
+            ),
+        ));
+    }
+    // The plan and the layout must agree on firmware: GPT is
+    // UEFI, MBR is BIOS. A mismatch means the layout came from
+    // a different plan than the one being installed.
+    let mode = match (plan.efi, layout.table_kind) {
+        (true, TableKind::Gpt) => BootMode::Uefi,
+        (false, TableKind::Mbr) => BootMode::Bios,
+        (true, TableKind::Mbr) => {
+            return Err(fail(
+                "bootloader",
+                "plan is UEFI but the layout is MBR (GPT expected)",
+            ));
+        }
+        (false, TableKind::Gpt) => {
+            return Err(fail(
+                "bootloader",
+                "plan is BIOS but the layout is GPT (MBR expected)",
+            ));
+        }
+    };
+    let _ = log.record(
+        "bootloader-mode",
+        true,
+        &format!(
+            "mode {} (plan efi={}, table {})",
+            mode.name(),
+            plan.efi,
+            layout.table_kind.name()
+        ),
+    );
+    // Kernel command line (written by install_system).
+    let cmdline_path = layout.target_root.join("etc/dracos/cmdline");
+    let cmdline = std::fs::read_to_string(&cmdline_path).map_err(|e| {
+        fail(
+            "bootloader-cmdline",
+            &format!("read {}: {e}", cmdline_path.display()),
+        )
+    })?;
+    let cmdline = cmdline.trim().to_string();
+    if cmdline.is_empty() {
+        return Err(fail(
+            "bootloader-cmdline",
+            "/etc/dracos/cmdline is empty (install_system did not run?)",
+        ));
+    }
+    // Kernel + initrd in the target /boot.
+    let kernel = find_kernel(&layout.target_root).map_err(|e| fail("bootloader-kernel", &e))?;
+    // An encrypted root cannot boot without an initramfs: the
+    // unlock prompt lives in it (design decision 8).
+    let root_encrypted = layout
+        .partitions
+        .iter()
+        .any(|p| p.spec.mountpoint.as_deref() == Some("/") && p.spec.encrypted);
+    if root_encrypted && kernel.initrd.is_none() {
+        return Err(fail(
+            "bootloader-kernel",
+            "encrypted root needs an initrd in /boot (the LUKS unlock prompt lives in the initramfs)",
+        ));
+    }
+    let generated = generate_grub_cfg(&cmdline, &kernel, layout, others, cfg.timeout_secs)
+        .map_err(|e| fail("bootloader-cfg", &e))?;
+    let entries = 1 + others.len() - generated.skipped.len();
+    if cfg.dry_run {
+        let _ = log.record(
+            "dry-run",
+            true,
+            &format!(
+                "would install {} bootloader: kernel {}, initrd {}, {} entries, grub.cfg:\n{}",
+                mode.name(),
+                kernel.kernel,
+                kernel.initrd.as_deref().unwrap_or("(none)"),
+                entries,
+                generated.text
+            ),
+        );
+        return Ok(InstalledBootloader {
+            mode,
+            kernel: kernel.kernel,
+            initrd: kernel.initrd,
+            cfg_path: layout.target_root.join("boot/grub/grub.cfg"),
+            entries,
+            skipped: generated.skipped,
+        });
+    }
+    let cfg_path = match mode {
+        BootMode::Bios => {
+            let boot_dir = layout.target_root.join("boot");
+            let grub_install = cfg.grub_pc_dir.join("sbin/grub-install");
+            if !grub_install.is_file() {
+                return Err(fail(
+                    "bootloader-bios",
+                    &format!(
+                        "built grub-install not found at {} (GRUB was not built, or --grub-pc-dir is wrong)",
+                        grub_install.display()
+                    ),
+                ));
+            }
+            let disk_dev = format!("/dev/{}", layout.disk);
+            let args = vec![
+                "--target=i386-pc".to_string(),
+                format!("--boot-directory={}", boot_dir.display()),
+                disk_dev,
+            ];
+            run_grub_tool(&grub_install, &args, log, "bootloader-bios")?;
+            // grub-install does not write grub.cfg: we do.
+            let cfg_path = boot_dir.join("grub/grub.cfg");
+            write_file(&cfg_path, &generated.text, log, "bootloader-cfg")?;
+            // Proof the install landed: core.img exists and the
+            // MBR is no longer zeroed.
+            let core = boot_dir.join("grub/i386-pc/core.img");
+            if !core.is_file() {
+                return Err(fail(
+                    "bootloader-bios",
+                    "grub-install succeeded but core.img is missing",
+                ));
+            }
+            let mbr = std::fs::read(format!("/dev/{}", layout.disk))
+                .map_err(|e| fail("bootloader-bios", &format!("read MBR: {e}")))?;
+            if mbr.len() < 512 || mbr[..446].iter().all(|b| *b == 0) {
+                return Err(fail(
+                    "bootloader-bios",
+                    "grub-install succeeded but the MBR boot code is still zeroed",
+                ));
+            }
+            cfg_path
+        }
+        BootMode::Uefi => {
+            let esp = esp_dir(layout)?;
+            if !esp.is_dir() {
+                return Err(fail(
+                    "bootloader-uefi",
+                    &format!("ESP {} is not a mounted directory", esp.display()),
+                ));
+            }
+            let grub_mkimage = cfg.grub_efi_dir.join("bin/grub-mkimage");
+            if !grub_mkimage.is_file() {
+                return Err(fail(
+                    "bootloader-uefi",
+                    &format!(
+                        "built grub-mkimage not found at {} (GRUB was not built, or --grub-efi-dir is wrong)",
+                        grub_mkimage.display()
+                    ),
+                ));
+            }
+            let efi_dir = esp.join("EFI/dracos");
+            std::fs::create_dir_all(&efi_dir).map_err(|e| {
+                fail(
+                    "bootloader-uefi",
+                    &format!("create {}: {e}", efi_dir.display()),
+                )
+            })?;
+            let efi_bin = efi_dir.join("grubx64.efi");
+            let mut args = vec![
+                "-O".to_string(),
+                "x86_64-efi".to_string(),
+                "-o".to_string(),
+                efi_bin.display().to_string(),
+                "-p".to_string(),
+                "/EFI/dracos".to_string(),
+            ];
+            args.extend(EFI_MODULES.iter().map(|m| m.to_string()));
+            run_grub_tool(&grub_mkimage, &args, log, "bootloader-uefi")?;
+            // The image must be a PE binary (MZ header).
+            let head = std::fs::read(&efi_bin).map_err(|e| {
+                fail(
+                    "bootloader-uefi",
+                    &format!("read {}: {e}", efi_bin.display()),
+                )
+            })?;
+            if head.len() < 2 || &head[..2] != b"MZ" {
+                return Err(fail(
+                    "bootloader-uefi",
+                    "grub-mkimage succeeded but grubx64.efi has no MZ header",
+                ));
+            }
+            // Fallback path OVMF boots without an NVRAM entry.
+            let fallback_dir = esp.join("EFI/BOOT");
+            std::fs::create_dir_all(&fallback_dir).map_err(|e| {
+                fail(
+                    "bootloader-uefi",
+                    &format!("create {}: {e}", fallback_dir.display()),
+                )
+            })?;
+            let fallback = fallback_dir.join("BOOTX64.EFI");
+            std::fs::copy(&efi_bin, &fallback).map_err(|e| {
+                fail(
+                    "bootloader-uefi",
+                    &format!("copy fallback {}: {e}", fallback.display()),
+                )
+            })?;
+            let _ = log.record(
+                "bootloader-uefi",
+                true,
+                &format!("fallback {} written", fallback.display()),
+            );
+            let cfg_path = efi_dir.join("grub.cfg");
+            write_file(&cfg_path, &generated.text, log, "bootloader-cfg")?;
+            cfg_path
+        }
+    };
+    for s in &generated.skipped {
+        let _ = log.record("bootloader-skip", true, s);
+    }
+    Ok(InstalledBootloader {
+        mode,
+        kernel: kernel.kernel,
+        initrd: kernel.initrd,
+        cfg_path,
+        entries,
+        skipped: generated.skipped,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apply::{AppliedPartition, TableKind};
+    use crate::dualboot::{detect_from_efi_listing, OsKind};
+    use crate::plan::{Filesystem, PartitionSpec};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn scratch() -> PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("p9m4-boot-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn part(
+        mountpoint: Option<&str>,
+        fs: Filesystem,
+        encrypted: bool,
+        uuid: Option<&str>,
+    ) -> AppliedPartition {
+        AppliedPartition {
+            spec: PartitionSpec {
+                mountpoint: mountpoint.map(|m| m.to_string()),
+                fs,
+                size_mib: None,
+                encrypted,
+                label: None,
+            },
+            device: "/dev/vda3".to_string(),
+            raw_device: "/dev/vda3".to_string(),
+            uuid: uuid.map(|u| u.to_string()),
+            luks_uuid: None,
+            part_uuid: None,
+            first_lba: 2048,
+            last_lba: 4096,
+        }
+    }
+
+    fn layout_for(parts: Vec<AppliedPartition>, target: PathBuf, kind: TableKind) -> AppliedLayout {
+        AppliedLayout {
+            disk: "vda".to_string(),
+            table_kind: kind,
+            sector_size: 512,
+            total_sectors: 16_777_216,
+            target_root: target,
+            dry_run: false,
+            partitions: parts,
+        }
+    }
+
+    fn uefi_layout(target: PathBuf) -> AppliedLayout {
+        layout_for(
+            vec![
+                part(
+                    Some("/boot/efi"),
+                    Filesystem::Fat32,
+                    false,
+                    Some("ABCD-1234"),
+                ),
+                part(Some("/"), Filesystem::Ext4, false, Some("ROOT-UUID")),
+            ],
+            target,
+            TableKind::Gpt,
+        )
+    }
+
+    fn bios_layout(target: PathBuf) -> AppliedLayout {
+        layout_for(
+            vec![part(Some("/"), Filesystem::Ext4, false, Some("ROOT-UUID"))],
+            target,
+            TableKind::Mbr,
+        )
+    }
+
+    fn luks_layout(target: PathBuf) -> AppliedLayout {
+        layout_for(
+            vec![
+                part(
+                    Some("/boot/efi"),
+                    Filesystem::Fat32,
+                    false,
+                    Some("ABCD-1234"),
+                ),
+                part(Some("/boot"), Filesystem::Ext4, false, Some("BOOT-UUID")),
+                part(Some("/"), Filesystem::Btrfs, true, Some("FS-UUID")),
+            ],
+            target,
+            TableKind::Gpt,
+        )
+    }
+
+    fn kernel_files(kernel: &str, initrd: Option<&str>) -> KernelFiles {
+        KernelFiles {
+            kernel: kernel.to_string(),
+            initrd: initrd.map(|s| s.to_string()),
+        }
+    }
+
+    #[test]
+    fn cfg_plain_root_uses_boot_prefix_and_root_uuid() {
+        let layout = uefi_layout(PathBuf::from("/mnt/x"));
+        let g = generate_grub_cfg(
+            "root=UUID=ROOT-UUID ro",
+            &kernel_files("vmlinuz-6.18.65-dracos", Some("initrd.img-6.18.65-dracos")),
+            &layout,
+            &[],
+            5,
+        )
+        .unwrap();
+        assert!(g.text.contains("set timeout=5\nset default=0\n"));
+        assert!(g.text.contains("menuentry 'dracOS' {"));
+        assert!(g
+            .text
+            .contains("search --no-floppy --fs-uuid --set=root ROOT-UUID"));
+        assert!(g
+            .text
+            .contains("linux /boot/vmlinuz-6.18.65-dracos root=UUID=ROOT-UUID ro"));
+        assert!(g.text.contains("initrd /boot/initrd.img-6.18.65-dracos"));
+        assert!(g.skipped.is_empty());
+    }
+
+    #[test]
+    fn cfg_separate_boot_uses_bare_kernel_path_and_boot_uuid() {
+        let layout = luks_layout(PathBuf::from("/mnt/x"));
+        let g = generate_grub_cfg(
+            "root=/dev/mapper/dracos-root dracos.root=UUID=LUKS-UUID ro",
+            &kernel_files("vmlinuz-6.18.65-dracos", Some("initrd.img-6.18.65-dracos")),
+            &layout,
+            &[],
+            5,
+        )
+        .unwrap();
+        assert!(g
+            .text
+            .contains("search --no-floppy --fs-uuid --set=root BOOT-UUID"));
+        assert!(g
+            .text
+            .contains("linux /vmlinuz-6.18.65-dracos root=/dev/mapper/dracos-root"));
+        assert!(g.text.contains("initrd /initrd.img-6.18.65-dracos"));
+    }
+
+    #[test]
+    fn cfg_windows_and_vendor_entries_chainload() {
+        let layout = uefi_layout(PathBuf::from("/mnt/x"));
+        let win = detect_from_efi_listing(
+            "vda1",
+            &[
+                "EFI/Microsoft/Boot/bootmgfw.efi".to_string(),
+                "EFI/BOOT/BOOTX64.EFI".to_string(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(win.kind, OsKind::Windows);
+        let other =
+            detect_from_efi_listing("vda1", &["EFI/ubuntu/grubx64.efi".to_string()]).unwrap();
+        let g = generate_grub_cfg(
+            "root=UUID=ROOT-UUID ro",
+            &kernel_files("vmlinuz-6.18.65-dracos", None),
+            &layout,
+            &[win, other],
+            5,
+        )
+        .unwrap();
+        assert!(g.text.contains("menuentry 'Windows (on vda1)' {"));
+        assert!(g
+            .text
+            .contains("search --no-floppy --file --set=root /EFI/Microsoft/Boot/bootmgfw.efi"));
+        assert!(g
+            .text
+            .contains("chainloader /EFI/Microsoft/Boot/bootmgfw.efi"));
+        assert!(g.text.contains("menuentry 'Linux (ubuntu) (on vda1)' {"));
+        assert!(g.text.contains("chainloader /EFI/ubuntu/grubx64.efi"));
+        assert!(g.skipped.is_empty());
+        // dracOS stays the default: it is the first menuentry.
+        assert!(
+            g.text.find("menuentry 'dracOS'").unwrap() < g.text.find("menuentry 'Windows").unwrap()
+        );
+    }
+
+    #[test]
+    fn cfg_os_without_efi_evidence_is_skipped_not_guessed() {
+        let layout = uefi_layout(PathBuf::from("/mnt/x"));
+        let os = crate::dualboot::detect_from_root(
+            "vda2",
+            "NAME=\"Ubuntu\"\nID=ubuntu\nVERSION_ID=\"22.04\"\n",
+            &[],
+        )
+        .unwrap();
+        let g = generate_grub_cfg(
+            "root=UUID=ROOT-UUID ro",
+            &kernel_files("vmlinuz-6.18.65-dracos", None),
+            &layout,
+            &[os],
+            5,
+        )
+        .unwrap();
+        assert!(!g.text.contains("Ubuntu"));
+        assert_eq!(g.skipped.len(), 1);
+        assert!(g.skipped[0].contains("no bootable EFI file"));
+    }
+
+    #[test]
+    fn cfg_rejects_cmdline_with_newline_or_comment() {
+        let layout = uefi_layout(PathBuf::from("/mnt/x"));
+        let k = kernel_files("vmlinuz-6.18.65-dracos", None);
+        assert!(generate_grub_cfg("root=UUID=X ro\nset default=9", &k, &layout, &[], 5).is_err());
+        assert!(generate_grub_cfg("root=UUID=X ro # comment", &k, &layout, &[], 5).is_err());
+        assert!(generate_grub_cfg("", &k, &layout, &[], 5).is_err());
+    }
+
+    #[test]
+    fn cfg_rejects_unsafe_kernel_path() {
+        let layout = uefi_layout(PathBuf::from("/mnt/x"));
+        let k = kernel_files("vmlinuz-6.18.65; rm -rf /", None);
+        assert!(generate_grub_cfg("root=UUID=X ro", &k, &layout, &[], 5).is_err());
+    }
+
+    #[test]
+    fn cfg_rejects_missing_boot_uuid() {
+        let layout = layout_for(
+            vec![part(Some("/"), Filesystem::Ext4, false, None)],
+            PathBuf::from("/mnt/x"),
+            TableKind::Gpt,
+        );
+        let k = kernel_files("vmlinuz-6.18.65-dracos", None);
+        assert!(generate_grub_cfg("root=UUID=X ro", &k, &layout, &[], 5).is_err());
+    }
+
+    #[test]
+    fn find_kernel_picks_newest_and_matching_initrd() {
+        let dir = scratch();
+        let boot = dir.join("target/boot");
+        std::fs::create_dir_all(&boot).unwrap();
+        std::fs::write(boot.join("vmlinuz-6.18.64-dracos"), b"old").unwrap();
+        std::fs::write(boot.join("vmlinuz-6.18.65-dracos"), b"new").unwrap();
+        std::fs::write(boot.join("initrd.img-6.18.65-dracos"), b"initrd").unwrap();
+        std::fs::write(boot.join("initrd.img-6.18.64-dracos"), b"old-initrd").unwrap();
+        let found = find_kernel(&dir.join("target")).unwrap();
+        assert_eq!(found.kernel, "vmlinuz-6.18.65-dracos");
+        assert_eq!(found.initrd.as_deref(), Some("initrd.img-6.18.65-dracos"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_kernel_without_kernel_is_an_error() {
+        let dir = scratch();
+        std::fs::create_dir_all(dir.join("target/boot")).unwrap();
+        assert!(find_kernel(&dir.join("target")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_kernel_without_initrd_reports_kernel_only() {
+        let dir = scratch();
+        let boot = dir.join("target/boot");
+        std::fs::create_dir_all(&boot).unwrap();
+        std::fs::write(boot.join("vmlinuz-6.18.65-dracos"), b"k").unwrap();
+        let found = find_kernel(&dir.join("target")).unwrap();
+        assert_eq!(found.kernel, "vmlinuz-6.18.65-dracos");
+        assert_eq!(found.initrd, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_uefi_with_fake_mkimage_writes_efi_and_cfg() {
+        let dir = scratch();
+        let target = dir.join("target");
+        let esp = target.join("boot/efi");
+        std::fs::create_dir_all(esp.join("EFI")).unwrap();
+        std::fs::create_dir_all(target.join("boot")).unwrap();
+        std::fs::write(target.join("boot/vmlinuz-6.18.65-dracos"), b"kernel").unwrap();
+        std::fs::write(target.join("boot/initrd.img-6.18.65-dracos"), b"initrd").unwrap();
+        std::fs::create_dir_all(target.join("etc/dracos")).unwrap();
+        std::fs::write(
+            target.join("etc/dracos/cmdline"),
+            "root=UUID=ROOT-UUID ro\n",
+        )
+        .unwrap();
+        // Fake grub-mkimage: writes a PE file (MZ header) to -o.
+        let tools = dir.join("tools");
+        std::fs::create_dir_all(tools.join("bin")).unwrap();
+        let mkimage = tools.join("bin/grub-mkimage");
+        std::fs::write(
+            &mkimage,
+            "#!/bin/sh\nout=\"\"; prev=\"\"\nfor a in \"$@\"; do if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi; prev=\"$a\"; done\nprintf 'MZfake-efi' > \"$out\"\necho \"$@\" > \"$out.args\"\nexit 0\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&mkimage, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut plan = InstallPlan::guided("vda", 8 * 1024 * 1024 * 1024, true);
+        plan.user_password = "correct-horse".to_string();
+        let layout = uefi_layout(target.clone());
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let cfg = BootloaderConfig {
+            grub_pc_dir: dir.join("pc"),
+            grub_efi_dir: tools,
+            timeout_secs: 5,
+            dry_run: false,
+        };
+        let installed = install_bootloader(&plan, &layout, &[], &cfg, &log).unwrap();
+        assert_eq!(installed.mode, BootMode::Uefi);
+        assert_eq!(installed.kernel, "vmlinuz-6.18.65-dracos");
+        assert_eq!(installed.cfg_path, esp.join("EFI/dracos/grub.cfg"));
+        let efi = std::fs::read(esp.join("EFI/dracos/grubx64.efi")).unwrap();
+        assert_eq!(&efi[..2], b"MZ");
+        assert!(esp.join("EFI/BOOT/BOOTX64.EFI").is_file());
+        let cfg_text = std::fs::read_to_string(esp.join("EFI/dracos/grub.cfg")).unwrap();
+        assert!(cfg_text.contains("menuentry 'dracOS'"));
+        assert!(cfg_text.contains("linux /boot/vmlinuz-6.18.65-dracos root=UUID=ROOT-UUID ro"));
+        // The mkimage args carried the prefix and the modules.
+        let args = std::fs::read_to_string(esp.join("EFI/dracos/grubx64.efi.args")).unwrap();
+        assert!(args.contains("-p /EFI/dracos"), "{args}");
+        assert!(args.contains("x86_64-efi"), "{args}");
+        assert!(args.contains("search_fs_uuid"), "{args}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_refuses_plan_layout_firmware_mismatch() {
+        let dir = scratch();
+        let target = dir.join("target");
+        std::fs::create_dir_all(target.join("boot")).unwrap();
+        std::fs::write(target.join("boot/vmlinuz-6.18.65-dracos"), b"k").unwrap();
+        std::fs::create_dir_all(target.join("etc/dracos")).unwrap();
+        std::fs::write(target.join("etc/dracos/cmdline"), "root=UUID=X ro\n").unwrap();
+        let mut plan = InstallPlan::guided("vda", 8 * 1024 * 1024 * 1024, true);
+        plan.user_password = "correct-horse".to_string();
+        // UEFI plan, MBR layout: must refuse.
+        let layout = bios_layout(target.clone());
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let err = install_bootloader(&plan, &layout, &[], &BootloaderConfig::defaults(), &log)
+            .unwrap_err();
+        assert!(err.contains("UEFI but the layout is MBR"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_refuses_encrypted_root_without_initrd() {
+        let dir = scratch();
+        let target = dir.join("target");
+        std::fs::create_dir_all(target.join("boot")).unwrap();
+        std::fs::write(target.join("boot/vmlinuz-6.18.65-dracos"), b"k").unwrap();
+        std::fs::create_dir_all(target.join("etc/dracos")).unwrap();
+        std::fs::write(
+            target.join("etc/dracos/cmdline"),
+            "root=/dev/mapper/dracos-root dracos.root=UUID=LUKS ro\n",
+        )
+        .unwrap();
+        let mut plan = InstallPlan::guided("vda", 8 * 1024 * 1024 * 1024, true);
+        plan.user_password = "correct-horse".to_string();
+        let layout = luks_layout(target.clone());
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let err = install_bootloader(&plan, &layout, &[], &BootloaderConfig::defaults(), &log)
+            .unwrap_err();
+        assert!(err.contains("encrypted root needs an initrd"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_dry_run_writes_nothing() {
+        let dir = scratch();
+        let target = dir.join("target");
+        std::fs::create_dir_all(target.join("boot")).unwrap();
+        std::fs::write(target.join("boot/vmlinuz-6.18.65-dracos"), b"k").unwrap();
+        std::fs::create_dir_all(target.join("etc/dracos")).unwrap();
+        std::fs::write(target.join("etc/dracos/cmdline"), "root=UUID=X ro\n").unwrap();
+        let mut plan = InstallPlan::guided("vda", 8 * 1024 * 1024 * 1024, false);
+        plan.user_password = "correct-horse".to_string();
+        let layout = bios_layout(target.clone());
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let cfg = BootloaderConfig {
+            dry_run: true,
+            ..BootloaderConfig::defaults()
+        };
+        let installed = install_bootloader(&plan, &layout, &[], &cfg, &log).unwrap();
+        assert_eq!(installed.mode, BootMode::Bios);
+        assert!(!target.join("boot/grub/grub.cfg").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
