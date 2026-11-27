@@ -1817,6 +1817,117 @@ pub fn install_with_plan(root: &InstallRoot, plan: &Plan) -> Result<InstallRepor
     apply_plan(root, plan)
 }
 
+/// Solve + verify + apply for a set of repo package names (the
+/// shared core of `dracpkg group install` and the `dracpkg tui`
+/// front-end — the front-end wraps the library, it never
+/// re-implements solving). An empty report means everything
+/// requested was already installed. Version pinning is not
+/// supported here; `dracpkg install --version` keeps its own
+/// path through [`solve`] for that.
+pub fn install_packages(
+    root: &InstallRoot,
+    source: &dyn PackageSource,
+    arch: Arch,
+    installed: Vec<InstalledPackage>,
+    names: &[String],
+    allow_downgrade: bool,
+) -> Result<InstallReport, String> {
+    let roots: Vec<Constraint> = names
+        .iter()
+        .map(|n| Constraint {
+            name: n.clone(),
+            op: None,
+        })
+        .collect();
+    let plan = solve(source, arch, installed.clone(), &roots, allow_downgrade)
+        .and_then(|p| verify_plan_against_installed(&installed, &p).map(|_| p))?;
+    apply_plan(root, &plan)
+}
+
+/// Remove every installed member of `group`, refusing the whole
+/// removal (removing nothing) when an installed package OUTSIDE
+/// the group depends on a member. Returns the removed records in
+/// removal order (dependents first). Shared by `dracpkg group
+/// remove` and the `dracpkg tui` front-end, so the rule lives in
+/// one place.
+pub fn remove_group(
+    root: &InstallRoot,
+    group: &crate::groups::Group,
+    installed: &[InstalledPackage],
+) -> Result<Vec<InstalledPackage>, String> {
+    let mut remaining: Vec<String> = group
+        .packages
+        .iter()
+        .filter(|m| installed.iter().any(|p| &p.name == *m))
+        .cloned()
+        .collect();
+    if remaining.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Pre-check, before removing anything: no installed package
+    // OUTSIDE the removal set may depend on a member. A blocked
+    // group remove removes nothing.
+    for m in &remaining {
+        let inst = installed.iter().find(|p| &p.name == m).unwrap();
+        for other in installed {
+            if remaining.contains(&other.name) {
+                continue;
+            }
+            for dep in &other.depends {
+                if dep.name == *m || inst.provides.iter().any(|p| p == &dep.name) {
+                    return Err(format!(
+                        "cannot remove {m:?}: still required by {:?}",
+                        other.name
+                    ));
+                }
+            }
+        }
+    }
+    // Remove dependents first: each pass removes a member no
+    // still-remaining member depends on. `remove_package`
+    // re-checks the live installed set, so this ordering is
+    // defence in depth, not the only guard.
+    let mut removed: Vec<InstalledPackage> = Vec::new();
+    while !remaining.is_empty() {
+        let mut progress = false;
+        let mut i = 0;
+        while i < remaining.len() {
+            let m = remaining[i].clone();
+            let inst = installed.iter().find(|p| p.name == m).unwrap();
+            let blocked = remaining.iter().any(|other| {
+                other != &m
+                    && installed
+                        .iter()
+                        .find(|p| &p.name == other)
+                        .is_some_and(|o| {
+                            o.depends
+                                .iter()
+                                .any(|d| d.name == m || inst.provides.iter().any(|p| p == &d.name))
+                        })
+            });
+            if blocked {
+                i += 1;
+                continue;
+            }
+            match remove_package(root, &m) {
+                Ok(r) => {
+                    removed.push(r);
+                    remaining.remove(i);
+                    progress = true;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        if !progress {
+            return Err(format!(
+                "dependency cycle among group members: {}",
+                remaining.join(", ")
+            ));
+        }
+    }
+    Ok(removed)
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -2615,5 +2726,93 @@ mod tests {
         assert!(rep.hook_failures.is_empty());
         let _ = fs::remove_dir_all(&root.root);
         let _ = fs::remove_file(&file);
+    }
+
+    // -- install_packages / remove_group (Phase 8 M5 shared core) --------
+
+    fn test_root(tag: &str) -> InstallRoot {
+        let root = std::env::temp_dir().join(format!("dracpkg-m5-{tag}"));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        InstallRoot {
+            root: root.clone(),
+            state_dir: root.join("var/lib/dracpkg"),
+        }
+    }
+
+    #[test]
+    fn install_packages_already_installed_is_empty_report() {
+        // Everything requested is already installed: solve yields
+        // an empty plan and apply does nothing — no fetch, no zstd.
+        let src = MemSource::new(vec![fake_pkg("libbar", "1.0.0", &[], &[])]);
+        let installed = vec![installed_fixture("libbar", "1.0.0", &[], &[])];
+        let root = test_root("already");
+        let rep = install_packages(
+            &root,
+            &src,
+            Arch::X86_64,
+            installed,
+            &["libbar".to_string()],
+            false,
+        )
+        .unwrap();
+        assert!(rep.installed.is_empty() && rep.upgraded.is_empty());
+        assert_eq!(rep.files_placed, 0);
+        let _ = fs::remove_dir_all(&root.root);
+    }
+
+    #[test]
+    fn install_packages_missing_dep_fails_closed() {
+        let src = MemSource::new(vec![fake_pkg("lonely", "1.0.0", &["ghost"], &[])]);
+        let root = test_root("missing");
+        let err = install_packages(
+            &root,
+            &src,
+            Arch::X86_64,
+            vec![],
+            &["lonely".to_string()],
+            false,
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("no package named \"ghost\""),
+            "unexpected error: {err}"
+        );
+        let _ = fs::remove_dir_all(&root.root);
+    }
+
+    #[test]
+    fn remove_group_orders_and_blocks() {
+        use crate::groups::Group;
+        // appbar depends on libbar; appbaz (outside the group)
+        // also depends on libbar.
+        let root = test_root("group");
+        for (name, deps) in [
+            ("libbar", &[][..]),
+            ("appbar", &["libbar"][..]),
+            ("appbaz", &["libbar"][..]),
+        ] {
+            save_installed(&root, &installed_fixture(name, "1.0.0", deps, &[])).unwrap();
+        }
+        let group = Group {
+            name: "drac-tui".to_string(),
+            packages: vec!["appbar".to_string(), "libbar".to_string()],
+        };
+        // Blocked: appbaz outside the group needs libbar — nothing removed.
+        let err = remove_group(&root, &group, &list_installed(&root).unwrap()).unwrap_err();
+        assert!(err.contains("appbaz"), "unexpected error: {err}");
+        assert_eq!(list_installed(&root).unwrap().len(), 3);
+        // With appbaz gone, removal succeeds, dependents first.
+        remove_package(&root, "appbaz").unwrap();
+        let removed = remove_group(&root, &group, &list_installed(&root).unwrap()).unwrap();
+        assert_eq!(
+            removed.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["appbar", "libbar"]
+        );
+        assert!(list_installed(&root).unwrap().is_empty());
+        // Removing an already-absent group is an empty success.
+        let removed = remove_group(&root, &group, &list_installed(&root).unwrap()).unwrap();
+        assert!(removed.is_empty());
+        let _ = fs::remove_dir_all(&root.root);
     }
 }

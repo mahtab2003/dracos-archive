@@ -22,6 +22,7 @@
 //!   dracpkg verify-groups <groups.toml> --pubkey <pub.pem>
 //!   dracpkg sysupgrade [--dry-run] [--allow-downgrade] [--root R] [client options]
 //!   dracpkg sysupgrade --rollback | --confirm-boot | --boot-check | --status [--root R] [--state-dir D]
+//!   dracpkg tui [--root R] [client options]
 //!
 //! `build` reads `<src-dir>/manifest.toml` (without payload fields —
 //! they are computed) plus the payload tree, and writes a signed
@@ -111,6 +112,7 @@ fn usage() -> ! {
     eprintln!("  dracpkg verify-groups <groups.toml> --pubkey <pub.pem>");
     eprintln!("  dracpkg sysupgrade [--dry-run] [--allow-downgrade] [--root R] [client options]");
     eprintln!("  dracpkg sysupgrade --rollback | --confirm-boot | --boot-check | --status [--root R] [--state-dir D]");
+    eprintln!("  dracpkg tui [--root R] [client options]");
     std::process::exit(2);
 }
 
@@ -163,6 +165,7 @@ fn main() -> ExitCode {
         "group" => cmd_group(&argv[2..]),
         "verify-groups" => cmd_verify_groups(&argv[2..]),
         "sysupgrade" => cmd_sysupgrade(&argv[2..]),
+        "tui" => cmd_tui(&argv[2..]),
         _ => usage(),
     }
 }
@@ -1411,34 +1414,20 @@ fn cmd_group_install(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let roots: Vec<dracpkg::version::Constraint> = group
-        .packages
-        .iter()
-        .map(|m| dracpkg::version::Constraint {
-            name: m.clone(),
-            op: None,
-        })
-        .collect();
-    match install::solve(
+    match install::install_packages(
+        &install_root,
         &source,
         client.config.arch,
-        installed.clone(),
-        &roots,
+        installed,
+        &group.packages,
         allow_downgrade,
-    )
-    .and_then(|p| install::verify_plan_against_installed(&installed, &p).map(|_| p))
-    {
-        Ok(plan) => {
-            if plan.is_empty() {
+    ) {
+        Ok(rep) => {
+            if rep.installed.is_empty() && rep.upgraded.is_empty() {
                 println!("group {name} is already installed");
-                return ExitCode::SUCCESS;
-            }
-            match install::apply_plan(&install_root, &plan) {
-                Ok(rep) => report_install(&rep),
-                Err(e) => {
-                    eprintln!("dracpkg group install: {e}");
-                    ExitCode::from(1)
-                }
+                ExitCode::SUCCESS
+            } else {
+                report_install(&rep)
             }
         }
         Err(e) => {
@@ -1460,90 +1449,28 @@ fn cmd_group_remove(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let mut remaining: Vec<String> = group
-        .packages
-        .iter()
-        .filter(|m| installed.iter().any(|p| &p.name == *m))
-        .cloned()
-        .collect();
-    if remaining.is_empty() {
-        println!("group {name} is not installed");
-        return ExitCode::SUCCESS;
-    }
-    // Pre-check, before removing anything: no installed package
-    // OUTSIDE the removal set may depend on a member. A blocked
-    // group remove removes nothing.
-    for m in &remaining {
-        let inst = installed.iter().find(|p| &p.name == m).unwrap();
-        for other in &installed {
-            if remaining.contains(&other.name) {
-                continue;
-            }
-            for dep in &other.depends {
-                if dep.name == *m || inst.provides.iter().any(|p| p == &dep.name) {
-                    eprintln!(
-                        "dracpkg group remove: cannot remove {m:?}: still required by {:?}",
-                        other.name
-                    );
-                    return ExitCode::from(1);
-                }
-            }
-        }
-    }
-    // Remove dependents first: each pass removes a member no
-    // still-remaining member depends on. `remove_package` re-checks
-    // the live installed set, so this ordering is defence in depth,
-    // not the only guard.
-    let mut removed: Vec<String> = Vec::new();
-    while !remaining.is_empty() {
-        let mut progress = false;
-        let mut i = 0;
-        while i < remaining.len() {
-            let m = remaining[i].clone();
-            let inst = installed.iter().find(|p| p.name == m).unwrap();
-            let blocked = remaining.iter().any(|other| {
-                other != &m
-                    && installed
-                        .iter()
-                        .find(|p| &p.name == other)
-                        .is_some_and(|o| {
-                            o.depends
-                                .iter()
-                                .any(|d| d.name == m || inst.provides.iter().any(|p| p == &d.name))
-                        })
-            });
-            if blocked {
-                i += 1;
-                continue;
-            }
-            match install::remove_package(&install_root, &m) {
-                Ok(r) => {
+    match install::remove_group(&install_root, &group, &installed) {
+        Ok(removed) => {
+            if removed.is_empty() {
+                println!("group {name} is not installed");
+            } else {
+                for r in &removed {
                     println!(
                         "removed {} {} ({} file(s))",
                         r.name,
                         r.version,
                         r.files.len()
                     );
-                    removed.push(m);
-                    remaining.remove(i);
-                    progress = true;
                 }
-                Err(e) => {
-                    eprintln!("dracpkg group remove: {e}");
-                    return ExitCode::from(1);
-                }
+                println!("group {name} removed ({} package(s))", removed.len());
             }
+            ExitCode::SUCCESS
         }
-        if !progress {
-            eprintln!(
-                "dracpkg group remove: dependency cycle among group members: {}",
-                remaining.join(", ")
-            );
-            return ExitCode::from(1);
+        Err(e) => {
+            eprintln!("dracpkg group remove: {e}");
+            ExitCode::from(1)
         }
     }
-    println!("group {name} removed ({} package(s))", removed.len());
-    ExitCode::SUCCESS
 }
 
 fn cmd_group_list(args: &[String]) -> ExitCode {
@@ -1619,6 +1546,41 @@ fn cmd_verify_groups(args: &[String]) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// TUI front-end (Phase 8, M5)
+// ---------------------------------------------------------------------------
+
+fn cmd_tui(args: &[String]) -> ExitCode {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("dracpkg tui 0.1.0 — dracOS package manager front-end");
+        println!("usage: dracpkg tui [--root R] [client options]");
+        println!("  Installed / Available / Groups views. i installs, r removes, u updates the index, q quits.");
+        return ExitCode::SUCCESS;
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("dracpkg tui 0.1.0");
+        return ExitCode::SUCCESS;
+    }
+    let (root_arg, rest) = parse_root_opts(args);
+    let root_path = root_arg.unwrap_or_else(|| {
+        std::env::var("DRACPKG_ROOT")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"))
+    });
+    let state_default = root_path.join("var/lib/dracpkg");
+    let (config, positional) = parse_client_opts(&rest, Some(state_default));
+    if !positional.is_empty() {
+        usage();
+    }
+    let root = InstallRoot {
+        root: root_path,
+        state_dir: config.state_dir.clone(),
+    };
+    ExitCode::from(dracpkg::tui::run(dracpkg::tui::TuiArgs { root, config }) as u8)
 }
 
 // ---------------------------------------------------------------------------

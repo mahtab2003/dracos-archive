@@ -107,6 +107,9 @@ dependencies = [
 [[package]]
 name = "dracpkg"
 version = "0.1.0"
+dependencies = [
+ "dractui",
+]
 
 [[package]]
 name = "dracpol"

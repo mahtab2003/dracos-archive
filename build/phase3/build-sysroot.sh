@@ -273,6 +273,19 @@ EOF
   grep -q "usage: draclog view" "$SMOKE6/view-help.out" || { echo "draclog view --help output lacks usage"; cat "$SMOKE6/view-help.out"; rm -rf "$SMOKE6"; exit 1; }
   echo "dracmon-tui --help + non-tty refusal + draclog view --help under sysroot loader: OK"
   rm -rf "$SMOKE6"
+  echo "=== dracpkg tui smoke (sysroot loader) ==="
+  # Phase 8 M5: the sysroot dracpkg answers `tui --help` under the
+  # sysroot loader and refuses a non-tty stdin. Outputs live under
+  # a mktemp dir, never fixed /tmp paths (Phase 7 lesson).
+  SMOKE7=$(mktemp -d /tmp/p8m5-smoke.XXXXXX)
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracpkg" tui --help > "$SMOKE7/help.out" 2>&1 \
+    || { echo "dracpkg tui --help smoke FAILED"; cat "$SMOKE7/help.out"; rm -rf "$SMOKE7"; exit 1; }
+  grep -q "usage: dracpkg tui" "$SMOKE7/help.out" || { echo "dracpkg tui --help output lacks usage"; cat "$SMOKE7/help.out"; rm -rf "$SMOKE7"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracpkg" tui < /dev/null > "$SMOKE7/notty.out" 2>&1 \
+    && { echo "FAIL: sysroot dracpkg tui accepted a non-tty"; rm -rf "$SMOKE7"; exit 1; }
+  grep -q "not ttys" "$SMOKE7/notty.out" || { echo "dracpkg tui non-tty refusal lacks the message"; cat "$SMOKE7/notty.out"; rm -rf "$SMOKE7"; exit 1; }
+  echo "dracpkg tui --help + non-tty refusal under sysroot loader: OK"
+  rm -rf "$SMOKE7"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 

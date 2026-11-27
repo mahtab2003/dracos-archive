@@ -27,4 +27,5 @@ pub mod package;
 pub mod repo;
 pub mod sysupgrade;
 pub mod tar;
+pub mod tui;
 pub mod version;

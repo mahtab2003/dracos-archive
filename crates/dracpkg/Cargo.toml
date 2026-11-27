@@ -6,6 +6,7 @@ license.workspace = true
 description = "dracOS package manager: .drac format (tar+zstd, signed manifest), repo client, installer (Phase 6, M1)"
 
 [dependencies]
+dractui = { path = "../dractui" }
 
 [[bin]]
 name = "dracpkg"
