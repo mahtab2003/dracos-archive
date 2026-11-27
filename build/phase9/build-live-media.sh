@@ -1,0 +1,503 @@
+#!/bin/bash
+# dracOS Phase 9 M5 — live media build (ISO, hybrid BIOS+UEFI).
+#
+# Produces ~/dracos/images/x86_64/dracos-live-0.1.0-x86_64.iso:
+#   - live initramfs (initramfs-live-6.18.65-dracos.cpio.gz): the p7m6
+#     rootfs staging + fresh Core binaries from the sysroot build,
+#     dracinstall, cryptsetup + blkid (the M3 debt: the initramfs
+#     must contain them for the LUKS unlock prompt), and the live
+#     target (live.target: installer shell on tty1 + rescue shell on
+#     tty2 + serial-console login). Until M6 replaces the tty1 shell
+#     with `dracinstall tui`, the live target boots to a root shell
+#     on tty1 — the installer CLI is there; the TUI is M6's job.
+#   - signed on-media repo (/repo on the ISO): real Core (16) +
+#     TUI (4) packages from the sysroot binaries, drac-core +
+#     drac-tui groups, index + groups signed + verified. The
+#     installer installs from this repo offline; the installed
+#     system points at the live Vercel repo afterwards (M3).
+#   - GRUB trees (/usr/share/dracos/grub/{pc,efi} on the ISO):
+#     the built GRUB 2.14 trees ride on the ISO, NOT in the
+#     initramfs — 102 MB of trees in the initramfs would sit in
+#     guest RAM (live guests run at <=512 MB). The installer is
+#     pointed at the mounted ISO path with --grub-pc-dir /
+#     --grub-efi-dir (the M4 defaults still name the live-rootfs
+#     path for a future installed-system layout).
+#   - ISO bootloader: our GRUB 2.14 only. BIOS: grub-mkimage
+#     i386-pc-eltorito image (El Torito); UEFI: grub-mkimage
+#     x86_64-efi BOOTX64.EFI on a FAT ESP image (El Torito alt
+#     boot). Both share one grub.cfg that finds the ISO by its
+#     volume label (DRACOS_LIVE) and boots
+#     dracos.target=live.target. Hybrid GPT via xorriso
+#     -isohybrid-gpt-basdat (QEMU boots El Torito either way).
+#
+# Runs on the VPS in screen dracos-p9m5-build, log m5-build.log.
+# Steps: fmt -> workspace check -> release build -> sysroot
+# build+verify -> cryptsetup rebuild -> stage live rootfs ->
+# pack initramfs -> signed repo -> ISO tree -> xorriso.
+#
+# EXIT REPORTING: this script MUST exit non-zero when any step
+# fails. Every step's real exit is captured and OR-ed into FAIL —
+# never the always-0 bare echo shape.
+set -u
+export PATH="$HOME/.cargo/bin:$PATH"
+cd ~/dracos/build/phase9
+FAIL=0
+echo "M5-BUILD-START $(date -u +%FT%TZ)"
+SRC=~/dracos/rootfs-p7m6/x86_64
+DST=~/dracos/rootfs-live/x86_64
+OUT=~/dracos/images/x86_64
+BIN=~/dracos/target-sysroot/release
+SYSROOT=~/dracos/sysroot/x86_64
+KEY=~/dracos/.keys/dracos-repo-signing.key
+PUB=~/dracos/repo/dracos-repo-signing.pub
+GRUB_PC=~/dracos/build/phase9/grub/pc
+GRUB_EFI=~/dracos/build/phase9/grub/efi
+KERNEL_IMG=~/dracos/images/x86_64/bzImage-6.18.65-dracos
+WORK=$PWD/live-media-build
+ISO_ROOT=$WORK/iso-root
+LOG=$PWD/m5-build.log
+: > "$LOG"
+
+# --- preconditions ---------------------------------------------
+[ -d "$SRC" ] || { echo "M5-BASE-MISSING: $SRC"; exit 1; }
+[ -f "$KERNEL_IMG" ] || { echo "M5-KERNEL-MISSING: $KERNEL_IMG"; exit 1; }
+[ -f "$KEY" ] || { echo "M5-KEY-MISSING: $KEY"; exit 1; }
+[ -f "$PUB" ] || { echo "M5-PUBKEY-MISSING: $PUB"; exit 1; }
+"$GRUB_PC/sbin/grub-install" --version 2>/dev/null | grep -q "2.14" || { echo "M5-GRUB-PC-MISSING: $GRUB_PC (want grub-install 2.14)"; exit 1; }
+"$GRUB_EFI/bin/grub-mkimage" --version 2>/dev/null | grep -q "2.14" || { echo "M5-GRUB-EFI-MISSING: $GRUB_EFI (want grub-mkimage 2.14)"; exit 1; }
+[ -x "$GRUB_PC/bin/grub-mkimage" ] || { echo "M5-GRUB-PC-MKIMAGE-MISSING"; exit 1; }
+which xorriso mformat mcopy cpio gzip python3 readelf >/dev/null 2>&1 || { echo "M5-TOOLS-MISSING: need xorriso mformat mcopy cpio gzip python3 readelf"; exit 1; }
+echo "M5-PRECONDITIONS-OK" | tee -a "$LOG"
+
+# --- fmt + workspace check + release build (new dracgetty) -----
+cd ~/dracos
+cargo fmt --all --check
+FMT_RC=$?
+echo "FMT-EXIT=$FMT_RC" | tee -a "$LOG"
+[ "$FMT_RC" -ne 0 ] && FAIL=1
+cargo check --workspace 2>&1 | tail -2
+WS_RC=${PIPESTATUS[0]}
+echo "WORKSPACE-CHECK-EXIT=$WS_RC" | tee -a "$LOG"
+[ "$WS_RC" -ne 0 ] && FAIL=1
+cargo build -p dracinstall -p dracinit --release 2>&1 | tail -2
+BUILD_RC=$?
+echo "M5-BUILD-EXIT=$BUILD_RC" | tee -a "$LOG"
+[ "$BUILD_RC" -ne 0 ] && FAIL=1
+cargo test -p dracinit --release --bin dracgetty 2>&1 | grep -E "test result"
+GETTY_RC=${PIPESTATUS[0]}
+echo "M5-DRACGETTY-TEST-EXIT=$GETTY_RC" | tee -a "$LOG"
+[ "$GETTY_RC" -ne 0 ] && FAIL=1
+cd ~/dracos/build/phase9
+
+# --- sysroot build + verify (gets the new dracgetty) -----------
+./../phase3/build-sysroot.sh build > /tmp/p9m5-sysroot-build.out 2>&1
+SYSBUILD_RC=$?
+tail -3 /tmp/p9m5-sysroot-build.out
+echo "M5-SYSROOT-BUILD-EXIT=$SYSBUILD_RC" | tee -a "$LOG"
+[ "$SYSBUILD_RC" -ne 0 ] && FAIL=1
+./../phase3/build-sysroot.sh verify > /tmp/p9m5-sysroot-verify.out 2>&1
+SYSVER_RC=$?
+tail -3 /tmp/p9m5-sysroot-verify.out
+echo "M5-SYSROOT-VERIFY-EXIT=$SYSVER_RC" | tee -a "$LOG"
+[ "$SYSVER_RC" -ne 0 ] && FAIL=1
+LOADER="$SYSROOT/lib64/ld-linux-x86-64.so.2"
+LIBPATH="$SYSROOT/lib64:$SYSROOT/usr/lib64:$SYSROOT/usr/lib"
+# The new dracgetty must be the one in the sysroot: --exec with no
+# program parses args first (no tty touched) and exits 2.
+"$LOADER" --library-path "$LIBPATH" "$BIN/dracgetty" tty1 --exec > /tmp/p9m5-getty-exec.out 2>&1
+GETTY_EXEC_RC=$?
+grep -q "needs a PROGRAM" /tmp/p9m5-getty-exec.out
+GETTY_EXEC_GREP_RC=$?
+echo "M5-GETTY-EXEC-EXIT=$GETTY_EXEC_RC/$GETTY_EXEC_GREP_RC (expect 2/0)"
+[ "$GETTY_EXEC_RC" -ne 2 ] || [ "$GETTY_EXEC_GREP_RC" -ne 0 ] && FAIL=1
+
+# --- cryptsetup binary (M3 debt; the Phase 4 staging is gone) ---
+# Deps (libgcrypt, libdevmapper, popt, json-c, argon2) are already
+# in the sysroot from Phase 4 M4b, so only the cryptsetup step
+# itself rebuilds. It installs to build/phase4/staging/crypt.
+./../phase4/build-cryptsetup.sh cryptsetup > /tmp/p9m5-cryptsetup-build.out 2>&1
+CRYPT_RC=$?
+tail -3 /tmp/p9m5-cryptsetup-build.out
+echo "M5-CRYPTSETUP-BUILD-EXIT=$CRYPT_RC" | tee -a "$LOG"
+[ "$CRYPT_RC" -ne 0 ] && FAIL=1
+CRYPT_BIN=~/dracos/build/phase4/staging/crypt/usr/sbin/cryptsetup
+[ -x "$CRYPT_BIN" ] || { echo "M5-CRYPTSETUP-BINARY-MISSING: $CRYPT_BIN"; FAIL=1; }
+"$LOADER" --library-path "$LIBPATH" "$CRYPT_BIN" --version > /tmp/p9m5-cryptsetup-ver.out 2>&1
+CRYPT_VER_RC=$?
+grep -q "2.8.9" /tmp/p9m5-cryptsetup-ver.out
+CRYPT_VER_GREP_RC=$?
+echo "M5-CRYPTSETUP-VER-EXIT=$CRYPT_VER_RC/$CRYPT_VER_GREP_RC (expect 0/0)"
+[ "$CRYPT_VER_RC" -ne 0 ] || [ "$CRYPT_VER_GREP_RC" -ne 0 ] && FAIL=1
+
+# --- stage the live rootfs (same base + refresh as the p8 builder)
+sudo -n rm -rf "$DST"
+mkdir -p "$(dirname "$DST")"
+sudo -n cp -a "$SRC" "$DST" || { echo "staging copy failed"; exit 1; }
+[ -x "$DST/bin/busybox" ] || { echo "staging copy incomplete (no busybox)"; exit 1; }
+echo "staging copied from p7m6 rootfs: $(sudo -n find "$DST" | wc -l) entries" | tee -a "$LOG"
+BUSYBOX_SIZE=$(stat -c %s "$DST/bin/busybox")
+
+# Refresh the Core workspace binaries from the fresh sysroot build
+# (the p8 builder's loop: only over a regular file that already
+# exists in the staging, never creates an entry, never follows a
+# destination symlink; md5 logged per file).
+REFRESHED=""
+for src in "$BIN"/*; do
+  [ -f "$src" ] || continue
+  [ -x "$src" ] || continue
+  name="$(basename "$src")"
+  for d in usr/bin sbin bin usr/sbin; do
+    dst="$DST/$d/$name"
+    if [ -f "$dst" ] && [ ! -L "$dst" ]; then
+      old_md5=$(sudo -n md5sum "$dst" | cut -d' ' -f1)
+      sudo -n cp "$src" "$dst" || { echo "refresh copy failed: $name -> $d"; exit 1; }
+      sudo -n chmod 755 "$dst"
+      new_md5=$(sudo -n md5sum "$dst" | cut -d' ' -f1)
+      sys_md5=$(md5sum "$src" | cut -d' ' -f1)
+      [ "$new_md5" = "$sys_md5" ] || { echo "FATAL: refreshed $d/$name does not match sysroot ($new_md5 != $sys_md5)"; exit 1; }
+      if [ "$old_md5" = "$new_md5" ]; then
+        echo "  refresh $d/$name: unchanged ($old_md5)" >> "$LOG"
+      else
+        echo "  refresh $d/$name: $old_md5 -> $new_md5" >> "$LOG"
+        REFRESHED="$REFRESHED $name"
+      fi
+      break
+    fi
+  done
+done
+echo "refreshed Core binaries from sysroot:$REFRESHED" | tee -a "$LOG"
+# The refreshed dracgetty must be the new one (--exec support).
+sudo -n grep -q "live media only" "$DST/sbin/dracgetty" 2>/dev/null || \
+  { echo "M5-GETTY-REFRESH-FAIL: staged dracgetty has no --exec marker (binary is stale)"; FAIL=1; }
+
+# dracinstall is new in Phase 9: the p7m6 staging has no copy, so
+# the refresh loop above cannot create it — install it explicitly.
+[ -x "$BIN/dracinstall" ] || { echo "M5-DRACINSTALL-MISSING: $BIN/dracinstall"; FAIL=1; }
+sudo -n cp "$BIN/dracinstall" "$DST/usr/bin/dracinstall" || { echo "dracinstall copy failed"; exit 1; }
+sudo -n chmod 755 "$DST/usr/bin/dracinstall"
+[ "$(sudo -n md5sum "$DST/usr/bin/dracinstall" | cut -d' ' -f1)" = "$(md5sum "$BIN/dracinstall" | cut -d' ' -f1)" ] \
+  || { echo "FATAL: staged dracinstall does not match sysroot"; exit 1; }
+echo "installed /usr/bin/dracinstall from sysroot" | tee -a "$LOG"
+
+# cryptsetup binary (rebuilt above) + blkid (already in the staging
+# from Phase 4; assert it, do not assume it).
+sudo -n cp "$CRYPT_BIN" "$DST/usr/sbin/cryptsetup" || { echo "cryptsetup copy failed"; exit 1; }
+sudo -n chmod 755 "$DST/usr/sbin/cryptsetup"
+[ -x "$DST/sbin/blkid" ] || { echo "M5-BLKID-MISSING: staging has no /sbin/blkid"; FAIL=1; }
+[ -x "$DST/usr/bin/zstd" ] || { echo "M5-ZSTD-MISSING: staging has no /usr/bin/zstd (dracpkg shells out to it)"; FAIL=1; }
+echo "installed /usr/sbin/cryptsetup 2.8.9; blkid + zstd present" | tee -a "$LOG"
+
+# Repo signing pubkey at dracpkg's default path (inherited from the
+# p6m6 base via p7m6 — assert it, do not assume it).
+[ -f "$DST/usr/share/dracpkg/dracos-repo-signing.pub" ] || { echo "pubkey missing from base image"; exit 1; }
+cmp "$PUB" "$DST/usr/share/dracpkg/dracos-repo-signing.pub" || { echo "pubkey in base image differs from repo pubkey"; exit 1; }
+echo "pubkey present: /usr/share/dracpkg/dracos-repo-signing.pub" | tee -a "$LOG"
+
+# Runtime libs for dracinstall + cryptsetup + every refreshed
+# binary (the p8 builder's NEEDED loop, run over the sysroot
+# binary directly). libgcc_s falls back to the host multiarch dir.
+copy_lib() { # $1 = soname; searches sysroot dirs, then host multiarch
+  local soname="$1" src=""
+  for d in "$SYSROOT/lib64" "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib"; do
+    [ -e "$d/$soname" ] && { src="$d/$soname"; break; }
+  done
+  [ -n "$src" ] || { [ -e "/usr/lib/x86_64-linux-gnu/$soname" ] && src="/usr/lib/x86_64-linux-gnu/$soname"; }
+  [ -n "$src" ] || { echo "MISSING runtime lib: $soname"; exit 1; }
+  cp -L "$src" "$DST/lib64/"
+  echo "  lib $soname <- $src" >> "$LOG"
+}
+copy_needed_of() { # $1 = file; copies each missing NEEDED lib; prints 1 if any copied
+  local f="$1" added=0
+  for lib in $(readelf -d "$f" 2>/dev/null | awk '/NEEDED/ {gsub(/[][]/, "", $5); print $5}'); do
+    [ "$lib" = "ld-linux-x86-64.so.2" ] && continue
+    if [ ! -e "$DST/lib64/$lib" ]; then
+      copy_lib "$lib"
+      added=1
+    fi
+  done
+  echo "$added"
+}
+for b in dracinstall cryptsetup $REFRESHED; do
+  f="$BIN/$b"
+  [ -f "$f" ] || f="$CRYPT_BIN"
+  copy_needed_of "$f" >/dev/null
+done
+while true; do
+  added_any=0
+  for libfile in "$DST/lib64/"*.so*; do
+    [ -f "$libfile" ] || continue
+    if [ "$(copy_needed_of "$libfile")" = "1" ]; then
+      added_any=1
+    fi
+  done
+  [ "$added_any" = "0" ] && break
+done
+echo "runtime libs in /lib64: $(ls "$DST/lib64" | tr '\n' ' ')" | tee -a "$LOG"
+[ "$(stat -c %s "$DST/bin/busybox")" = "$BUSYBOX_SIZE" ] || { echo "BUSYBOX CORRUPTED (size changed)"; exit 1; }
+echo "busybox intact: $BUSYBOX_SIZE bytes" | tee -a "$LOG"
+
+# --- live target: installer shell on tty1, rescue shell on tty2 --
+# dracgetty --exec runs the shell as root with no login prompt
+# (live media only — multi-user.target still uses login gettys).
+# The M6 installer TUI replaces the tty1 shell with
+# `dracinstall tui` in the same unit file.
+cat > /tmp/p9m5-live.target <<'EOF'
+[Unit]
+Description=dracOS live target (installer)
+Wants=core.target installer-tty1.service rescue-tty2.service getty-console.service
+After=core.target
+EOF
+cat > /tmp/p9m5-installer-tty1.service <<'EOF'
+[Unit]
+Description=Live installer shell on tty1 (dracinstall tui lands in M6)
+After=core.target
+
+[Service]
+Type=simple
+ExecStart=/sbin/dracgetty tty1 --exec /bin/dracsh
+Restart=always
+RestartSec=1
+StandardOutput=console
+
+[Install]
+WantedBy=live.target
+EOF
+cat > /tmp/p9m5-rescue-tty2.service <<'EOF'
+[Unit]
+Description=Live rescue shell on tty2
+After=core.target
+
+[Service]
+Type=simple
+ExecStart=/sbin/dracgetty tty2 --exec /bin/dracsh
+Restart=always
+RestartSec=1
+StandardOutput=console
+
+[Install]
+WantedBy=live.target
+EOF
+sudo -n cp /tmp/p9m5-live.target "$DST/etc/dracinit/services/live.target"
+sudo -n cp /tmp/p9m5-installer-tty1.service "$DST/etc/dracinit/services/installer-tty1.service"
+sudo -n cp /tmp/p9m5-rescue-tty2.service "$DST/etc/dracinit/services/rescue-tty2.service"
+rm -f /tmp/p9m5-live.target /tmp/p9m5-installer-tty1.service /tmp/p9m5-rescue-tty2.service
+# Guard: --exec must appear ONLY in the two live units — a login
+# getty must never gain it (it bypasses login entirely).
+EXEC_UNITS=$(sudo -n grep -rl -- "--exec" "$DST/etc/dracinit/services/" | sort | tr '\n' ' ')
+echo "units using --exec: $EXEC_UNITS" | tee -a "$LOG"
+[ "$EXEC_UNITS" = "$DST/etc/dracinit/services/installer-tty1.service $DST/etc/dracinit/services/rescue-tty2.service " ] \
+  || { echo "M5-EXEC-GUARD-FAIL: --exec outside the live units: $EXEC_UNITS"; FAIL=1; }
+# Live marker: lets the installer (and the operator) tell live media
+# from an installed system.
+printf 'dracOS live media 0.1.0 (Phase 9 M5)\n' | sudo -n tee "$DST/etc/dracos-live" >/dev/null
+# The live initramfs is the rootfs: no root= handling needed, but
+# dracinit must NOT try an early-boot root switch on the live
+# cmdline (it only acts when root=/dracos.root=/cryptdevice= is
+# present — the ISO grub.cfg passes none of those; asserted in the
+# M5 verify's QEMU boot).
+
+# --- functional smoke (chroot): dracinstall + dracpkg + repo ----
+sudo -n mount --bind /proc "$DST/proc" || { echo "bind /proc failed"; exit 1; }
+sudo -n mount --bind /dev "$DST/dev" || { sudo -n umount "$DST/proc"; echo "bind /dev failed"; exit 1; }
+SMOKE_RC=0
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/bin/dracinstall --help >"$LOG.install-help" 2>&1 || SMOKE_RC=1
+grep -q "dracinstall install" "$LOG.install-help" || SMOKE_RC=1
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/bin/dracgetty --help >"$LOG.getty-help" 2>&1 || SMOKE_RC=1
+grep -q "\-\-exec" "$LOG.getty-help" || SMOKE_RC=1
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/sbin/cryptsetup --version >"$LOG.crypt-ver" 2>&1 || SMOKE_RC=1
+grep -q "2.8.9" "$LOG.crypt-ver" || SMOKE_RC=1
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /sbin/blkid --version >"$LOG.blkid-ver" 2>&1 || SMOKE_RC=1
+sudo -n umount "$DST/proc" "$DST/dev" || { echo "WARNING: could not unmount chroot /proc + /dev" | tee -a "$LOG"; SMOKE_RC=1; }
+[ "$SMOKE_RC" = "0" ] || { echo "chroot live smoke failed:"; cat "$LOG.install-help" "$LOG.getty-help" "$LOG.crypt-ver" "$LOG.blkid-ver"; exit 1; }
+echo "chroot smoke: dracinstall --help + dracgetty --exec in help + cryptsetup 2.8.9 + blkid all run" | tee -a "$LOG"
+
+# --- pack the live initramfs ------------------------------------
+mkdir -p "$OUT"
+echo "rootfs-live entries: $(sudo -n find "$DST" | wc -l), size: $(sudo -n du -sh "$DST" | cut -f1)" | tee -a "$LOG"
+( sudo -n sh -c "cd \"$DST\" && find . -print0 | cpio --null -o --format=newc" 2>"$LOG.cpio" | gzip -9 > "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" )
+rc=$?
+echo "cpio+gzip exit=$rc" | tee -a "$LOG"
+[ $rc -eq 0 ] || { tail -20 "$LOG.cpio"; exit 1; }
+# The packed archive is the truth: assert the live pieces made it
+# in. Count with grep -c, NOT grep -q: -q exits on the first match,
+# cpio then dies on SIGPIPE (141), and `set -o pipefail` reports
+# the pipeline as failed even though the entry is present (the
+# p6m6 lesson).
+for entry in etc/dracinit/services/live.target \
+    etc/dracinit/services/installer-tty1.service \
+    etc/dracinit/services/rescue-tty2.service \
+    etc/dracos-live usr/bin/dracinstall usr/sbin/cryptsetup \
+    sbin/blkid usr/share/dracpkg/dracos-repo-signing.pub; do
+  n=$(zcat "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cpio -t 2>/dev/null | grep -F -x -c "$entry")
+  [ "${n:-0}" -ge 1 ] \
+    || { echo "FATAL: $entry missing from packed live initramfs" | tee -a "$LOG"; exit 1; }
+done
+echo "packed live initramfs contains the live target + dracinstall + cryptsetup + blkid + pubkey" | tee -a "$LOG"
+echo "initramfs-live: $(du -h "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cut -f1) ($(stat -c %s "$OUT/initramfs-live-6.18.65-dracos.cpio.gz") bytes)" | tee -a "$LOG"
+
+# --- signed on-media repo: real Core (16) + TUI (4) packages ----
+# The host glibc is 2.35 and cannot exec a sysroot-linked binary
+# directly (Phase 3 quirk), so dracpkg runs via the sysroot loader
+# and zstd via a shim in PATH — the same pattern as the Phase 8
+# rootfs builder and the M4 verify.
+REPO_WORK=$WORK/repo-build
+REPO=$ISO_ROOT/repo
+mkdir -p "$REPO_WORK/bin" "$REPO/stable/x86_64/pool" "$ISO_ROOT"
+cat > "$REPO_WORK/bin/zstd" <<EOS
+#!/bin/sh
+exec "$LOADER" --library-path "$LIBPATH" "$SYSROOT/usr/bin/zstd" "\$@"
+EOS
+chmod +x "$REPO_WORK/bin/zstd"
+DRACPKG_RUN="env PATH=$REPO_WORK/bin:$SYSROOT/usr/bin:$PATH $LOADER --library-path $LIBPATH $BIN/dracpkg"
+mkpkg() { # mkpkg <name> <version> <binary> <dest-in-package>
+  local name="$1" ver="$2" bin="$3" dest="$4"
+  local dir="$REPO_WORK/src-$name-$ver"
+  rm -rf "$dir"; mkdir -p "$dir/$(dirname "$dest")" "$dir/usr/share/doc/$name"
+  {
+    echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
+    echo "description = \"Phase 9 M5 live media (real workspace-crate binary)\""
+    echo "license = \"GPL-3.0-or-later\""
+  } > "$dir/manifest.toml"
+  cp "$bin" "$dir/$dest"
+  chmod 755 "$dir/$dest"
+  printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
+  $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
+    -o "$REPO_WORK/${name}_${ver}_x86_64.drac" \
+    > "$REPO_WORK/build-$name-$ver.log" 2>&1 || { echo "dracpkg build failed for $name $ver:"; cat "$REPO_WORK/build-$name-$ver.log"; FAIL=1; return 1; }
+  echo "built $name $ver: $(stat -c %s "$REPO_WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
+  rm -rf "$dir"
+}
+rm -f "$WORK/repo-build.log"
+CORE_PKGS=""
+for spec in "dracinit:sbin/dracinit" "dracgetty:sbin/dracgetty" "draclogin:sbin/draclogin" "dracdev:sbin/dracdev" "dracsh:bin/dracsh" "drac-coreutils:usr/bin/drac-coreutils" "dracpkg:usr/bin/dracpkg" "dracnet:usr/bin/dracnet" "dracdisk:usr/bin/dracdisk" "draclog:usr/bin/draclog" "dracbuild:usr/bin/dracbuild" "drackey:usr/bin/drackey" "dracpol:usr/bin/dracpol" "dracbox:usr/bin/dracbox" "dracdo:usr/bin/dracdo" "dracdod:usr/sbin/dracdod"; do
+  name="${spec%%:*}"; dest="${spec#*:}"
+  [ -x "$BIN/$name" ] || { echo "sysroot binary missing: $BIN/$name"; FAIL=1; continue; }
+  mkpkg "$name" 0.1.0 "$BIN/$name" "$dest" || continue
+  cp "$REPO_WORK/${name}_0.1.0_x86_64.drac" "$REPO/stable/x86_64/pool/"
+  CORE_PKGS="$CORE_PKGS $name"
+done
+TUI_PKGS=""
+for spec in "dracfm-tui:usr/bin/dracfm-tui" "dracedit:usr/bin/dracedit" "dracmon-tui:usr/bin/dracmon-tui" "dracsettings-tui:usr/bin/dracsettings-tui"; do
+  name="${spec%%:*}"; dest="${spec#*:}"
+  [ -x "$BIN/$name" ] || { echo "sysroot binary missing: $BIN/$name"; FAIL=1; continue; }
+  mkpkg "$name" 0.1.0 "$BIN/$name" "$dest" || continue
+  cp "$REPO_WORK/${name}_0.1.0_x86_64.drac" "$REPO/stable/x86_64/pool/"
+  TUI_PKGS="$TUI_PKGS $name"
+done
+# groups.toml is repo data: the REAL drac-core + drac-tui groups,
+# members byte-sorted (repo-index requires strictly increasing
+# members).
+CORE_SORTED=$(printf '%s\n' $CORE_PKGS | sort | sed 's/^/"/;s/$/"/' | paste -sd, -)
+TUI_SORTED=$(printf '%s\n' $TUI_PKGS | sort | sed 's/^/"/;s/$/"/' | paste -sd, -)
+cat > "$REPO/stable/x86_64/groups.toml" <<EOF
+# dracOS package groups — Phase 9 M5 live media (real groups).
+[drac-core]
+packages = [$CORE_SORTED]
+[drac-tui]
+packages = [$TUI_SORTED]
+EOF
+echo "CORE:$CORE_PKGS" | tee -a "$LOG"
+echo "TUI:$TUI_PKGS" | tee -a "$LOG"
+$DRACPKG_RUN repo-index "$REPO/stable/x86_64" --key "$KEY" \
+  --channel stable --generated 2026-11-27 \
+  > "$REPO_WORK/repo-index.log" 2>&1 || { echo "repo-index failed:"; cat "$REPO_WORK/repo-index.log"; FAIL=1; }
+grep -q "groups.*signed" "$REPO_WORK/repo-index.log" || { echo "repo-index did not sign groups.toml:"; cat "$REPO_WORK/repo-index.log"; FAIL=1; }
+$DRACPKG_RUN verify-index "$REPO/stable/x86_64/index.json" --pubkey "$PUB" \
+  > "$REPO_WORK/verify-index.log" 2>&1 || { echo "verify-index failed:"; cat "$REPO_WORK/verify-index.log"; FAIL=1; }
+$DRACPKG_RUN verify-groups "$REPO/stable/x86_64/groups.toml" --pubkey "$PUB" \
+  > "$REPO_WORK/verify-groups.log" 2>&1 || { echo "verify-groups failed:"; cat "$REPO_WORK/verify-groups.log"; FAIL=1; }
+REPO_COUNT=$(python3 -c "import json;print(len(json.load(open('$REPO/stable/x86_64/index.json'))['packages']))")
+echo "M5-REPO-PACKAGES=$REPO_COUNT (index signed + verified, groups signed + verified)" | tee -a "$LOG"
+[ "$REPO_COUNT" -eq 20 ] || { echo "M5-REPO-COUNT-FAIL: expected 20 packages, got $REPO_COUNT"; FAIL=1; }
+
+# --- ISO tree: kernel + live initramfs + GRUB trees + repo -----
+mkdir -p "$ISO_ROOT/boot/grub/i386-pc" "$ISO_ROOT/EFI" "$ISO_ROOT/usr/share/dracos/grub"
+cp "$KERNEL_IMG" "$ISO_ROOT/boot/vmlinuz-6.18.65-dracos"
+cp "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" "$ISO_ROOT/boot/initrd.img-6.18.65-dracos"
+cp -a "$GRUB_PC" "$ISO_ROOT/usr/share/dracos/grub/pc"
+cp -a "$GRUB_EFI" "$ISO_ROOT/usr/share/dracos/grub/efi"
+printf 'dracOS live media 0.1.0\nBuilt %s (Phase 9 M5).\nKernel 6.18.65-dracos. Boot to the installer on tty1;\nrescue shell on tty2. Packages: signed on-media repo /repo.\n' "$(date -u +%FT%TZ)" > "$ISO_ROOT/dracos-live.txt"
+# One grub.cfg serves both firmwares: it finds the ISO by its
+# volume label (DRACOS_LIVE) and boots the live target. The serial
+# console is on the cmdline so the QEMU driver can watch the boot
+# (the installed cmdline is untouched — this is the live media's
+# own config).
+cat > "$ISO_ROOT/boot/grub/grub.cfg" <<'EOF'
+set timeout=5
+set default=0
+search --no-floppy --label DRACOS_LIVE --set=isocd
+menuentry 'dracOS Live (installer)' {
+    linux ($isocd)/boot/vmlinuz-6.18.65-dracos dracos.target=live.target console=ttyS0 ro
+    initrd ($isocd)/boot/initrd.img-6.18.65-dracos
+}
+EOF
+# BIOS El Torito image: our GRUB 2.14 i386-pc build, prefix on the
+# CD's /boot/grub (where grub.cfg + normal.mod live).
+"$GRUB_PC/bin/grub-mkimage" -O i386-pc-eltorito -p '(cd)/boot/grub' \
+  -o "$ISO_ROOT/boot/grub/i386-pc/eltorito.img" \
+  biosdisk iso9660 part_gpt part_msdos search search_label normal linux configfile echo \
+  > /tmp/p9m5-eltorito.out 2>&1
+ELTORITO_RC=$?
+echo "M5-ELTORITO-EXIT=$ELTORITO_RC" | tee -a "$LOG"
+[ "$ELTORITO_RC" -ne 0 ] && { cat /tmp/p9m5-eltorito.out; FAIL=1; }
+# UEFI image: our GRUB 2.14 x86_64-efi build — the M4 module list
+# plus iso9660 + search_label so the config can find the ISO by
+# label. Prefix is the ESP's /EFI/dracos (where its grub.cfg lives).
+"$GRUB_EFI/bin/grub-mkimage" -O x86_64-efi -p /EFI/dracos \
+  -o "$WORK/BOOTX64.EFI" \
+  part_gpt part_msdos fat ext2 btrfs xfs normal linux search search_fs_uuid configfile chain echo iso9660 search_label \
+  > /tmp/p9m5-bootx64.out 2>&1
+BOOTX64_RC=$?
+echo "M5-BOOTX64-EXIT=$BOOTX64_RC" | tee -a "$LOG"
+[ "$BOOTX64_RC" -ne 0 ] && { cat /tmp/p9m5-bootx64.out; FAIL=1; }
+head -c 2 "$WORK/BOOTX64.EFI" | grep -q MZ || { echo "M5-BOOTX64-MZ-FAIL: BOOTX64.EFI has no MZ header"; FAIL=1; }
+# ESP image (32 MB FAT32): EFI/BOOT/BOOTX64.EFI (fallback path the
+# firmware finds) + EFI/dracos/grub.cfg (the prefix's config).
+dd if=/dev/zero of="$WORK/esp.img" bs=1M count=32 2>/dev/null
+mformat -i "$WORK/esp.img" -F :: > /tmp/p9m5-mformat.out 2>&1
+MFORMAT_RC=$?
+echo "M5-MFORMAT-EXIT=$MFORMAT_RC" | tee -a "$LOG"
+[ "$MFORMAT_RC" -ne 0 ] && { cat /tmp/p9m5-mformat.out; FAIL=1; }
+mmd -i "$WORK/esp.img" ::/EFI
+mmd -i "$WORK/esp.img" ::/EFI/BOOT
+mmd -i "$WORK/esp.img" ::/EFI/dracos
+mcopy -i "$WORK/esp.img" "$WORK/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$WORK/esp.img" "$WORK/BOOTX64.EFI" ::/EFI/dracos/grubx64.efi
+mcopy -i "$WORK/esp.img" "$ISO_ROOT/boot/grub/grub.cfg" ::/EFI/dracos/grub.cfg
+cp "$WORK/esp.img" "$ISO_ROOT/EFI/esp.img"
+echo "ESP image: $(du -h "$ISO_ROOT/EFI/esp.img" | cut -f1), BOOTX64.EFI $(stat -c %s "$WORK/BOOTX64.EFI") bytes" | tee -a "$LOG"
+
+# --- xorriso: hybrid BIOS (El Torito) + UEFI (El Torito) + GPT --
+ISO_OUT="$OUT/dracos-live-0.1.0-x86_64.iso"
+xorriso -as mkisofs -V DRACOS_LIVE -J -R \
+  -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table \
+  -eltorito-alt-boot -e EFI/esp.img -no-emul-boot \
+  -isohybrid-gpt-basdat \
+  -o "$ISO_OUT" "$ISO_ROOT" > /tmp/p9m5-xorriso.out 2>&1
+XORRISO_RC=$?
+tail -3 /tmp/p9m5-xorriso.out
+echo "M5-XORRISO-EXIT=$XORRISO_RC" | tee -a "$LOG"
+[ "$XORRISO_RC" -ne 0 ] && FAIL=1
+ISO_BYTES=$(stat -c %s "$ISO_OUT" 2>/dev/null || echo 0)
+echo "M5-ISO-BYTES=$ISO_BYTES ($(du -h "$ISO_OUT" | cut -f1))" | tee -a "$LOG"
+[ "$ISO_BYTES" -gt 0 ] || { echo "M5-ISO-EMPTY"; FAIL=1; }
+[ "$ISO_BYTES" -le 1610612736 ] || { echo "M5-ISO-SIZE-FAIL: over the 1.5 GB budget"; FAIL=1; }
+# ISO structure checks: both El Torito entries present, the boot
+# files + all 20 repo packages readable in the image, GPT hybrid.
+xorriso -indev "$ISO_OUT" -report_el_torito as_mkisofs > /tmp/p9m5-eltorito-report.out 2>&1
+grep -q "eltorito.img" /tmp/p9m5-eltorito-report.out || { echo "M5-ELTORITO-REPORT-FAIL: BIOS boot image not in El Torito catalog"; cat /tmp/p9m5-eltorito-report.out; FAIL=1; }
+grep -q "esp.img" /tmp/p9m5-eltorito-report.out || { echo "M5-ELTORITO-REPORT-FAIL: UEFI boot image not in El Torito catalog"; cat /tmp/p9m5-eltorito-report.out; FAIL=1; }
+echo "M5-ELTORITO-REPORT-OK (BIOS + UEFI boot images in the catalog)" | tee -a "$LOG"
+ISO_DRAC_COUNT=$(xorriso -indev "$ISO_OUT" -find /repo -name '*.drac' 2>/dev/null | grep -c '\.drac$')
+echo "M5-ISO-DRAC-COUNT=$ISO_DRAC_COUNT (expect 20)" | tee -a "$LOG"
+[ "$ISO_DRAC_COUNT" -eq 20 ] || { echo "M5-ISO-DRAC-FAIL"; FAIL=1; }
+sgdisk -p "$ISO_OUT" > /tmp/p9m5-sgdisk.out 2>&1
+grep -q "GPT" /tmp/p9m5-sgdisk.out || { echo "M5-GPT-HYBRID-FAIL: no GPT on the ISO"; cat /tmp/p9m5-sgdisk.out; FAIL=1; }
+echo "M5-GPT-HYBRID-OK" | tee -a "$LOG"
+
+echo "M5-BUILD-EXIT=$FAIL" | tee -a "$LOG"
+exit $FAIL

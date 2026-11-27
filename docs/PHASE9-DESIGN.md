@@ -248,6 +248,38 @@ the disk.
   on-media repo; live boot in QEMU to the installer on
   tty1 + rescue shell on tty2; offline install proven
   (no network in the guest).
+  - IMPLEMENTED 2026-11-28 (build pending): `dracgetty
+    --exec PROGRAM [ARGS...]` runs a program as root on a
+    tty with no login prompt (live media only — the header
+    comment forbids it in multi-user.target units; the
+    builder asserts `--exec` appears in no unit but the two
+    live ones). New `live.target` (Wants core.target +
+    installer-tty1 + rescue-tty2 + getty-console): tty1
+    runs `dracgetty tty1 --exec /bin/dracsh` until M6
+    replaces it with `dracinstall tui`; tty2 is the rescue
+    shell; the serial console keeps its login getty for
+    the QEMU driver. Builder `build/phase9/build-live-media.sh`:
+    fmt → workspace check → release build → sysroot build+
+    verify → cryptsetup 2.8.9 rebuild (the Phase 4 staging
+    is gone; deps already in the sysroot, only the
+    cryptsetup step re-runs) → stage the live rootfs from
+    p7m6 + refresh Core binaries + install dracinstall,
+    cryptsetup, blkid (asserted), zstd (asserted) +
+    NEEDED-lib closure → live units + `/etc/dracos-live`
+    marker → chroot smoke → pack
+    `initramfs-live-6.18.65-dracos.cpio.gz` → signed
+    on-media repo (real Core 16 + TUI 4, drac-core +
+    drac-tui groups) → ISO tree (kernel, live initramfs,
+    GRUB 2.14 trees, repo, shared grub.cfg finding the
+    ISO by label DRACOS_LIVE) → xorriso hybrid (BIOS
+    El Torito i386-pc-eltorito image + UEFI El Torito
+    ESP image with BOOTX64.EFI, GPT hybrid). DECISION:
+    the 102 MB GRUB trees ride on the ISO at
+    `/usr/share/dracos/grub/{pc,efi}`, NOT in the
+    initramfs (they would sit in ≤512 MB guest RAM);
+    the installer is pointed at the mounted ISO path
+    with --grub-pc-dir/--grub-efi-dir. Budgets: ISO ≤
+    1.5 GB (asserted in the build).
 - **M6 — TUI installer front-end.** `dracinstall tui`
   on `dractui`: welcome → disk → layout (erase/alongside/
   manual) → encryption → user/timezone → edition →
