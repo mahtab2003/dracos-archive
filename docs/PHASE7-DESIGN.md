@@ -503,6 +503,17 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   it also proves the dropped appends never corrupt it.
   Whether non-root audit needs a privileged writer is an M7
   gate question, not an M6 blocker.
+  **QEMU RUN 1 FAILED 2026-11-27 (dependency cycle):** the
+  first core.target fix added dracdod.service to BOTH
+  `Wants=` and `After=`, but dracdod.service already has
+  `After=core.target` — the two After edges form a cycle
+  (dracinit: "cannot compute boot order", rescue shell).
+  FIX: core.target `Wants` dracdod.service but `After=`
+  keeps only dracdev+zram; ordering comes from the
+  service's own `After=core.target`. RULE: a target must
+  never list in `After=` a service that itself has
+  `After=<that target>` — the After edge belongs on the
+  service side only.
   **Rootfs build RUN 1 FAILED 2026-11-27 (chroot smoke):**
   `dracbox -- /bin/true` in the staging chroot dies EPERM.
   PROVEN a kernel rule, not a dracbox bug: a static C probe
