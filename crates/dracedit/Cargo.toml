@@ -1,0 +1,17 @@
+[package]
+name = "dracedit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS text editor TUI: cursor, search, undo, atomic save over the dractui framework — stdlib only, no external crates"
+
+[lib]
+name = "dracedit"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dracedit"
+path = "src/bin/dracedit.rs"
+
+[dependencies]
+dractui = { path = "../dractui" }
