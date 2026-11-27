@@ -17,6 +17,13 @@ name = "dracaccount"
 version = "0.1.0"
 
 [[package]]
+name = "dracbox"
+version = "0.1.0"
+dependencies = [
+ "draclog",
+]
+
+[[package]]
 name = "dracbuild"
 version = "0.1.0"
 
