@@ -375,31 +375,47 @@ def scenario_main(guest, chk):
     # --- dracinit control channel, server side (real PID 1) -----------
     # Host verification used a fake server; this is the first time
     # the channel is exercised against the real supervisor.
+    # NOTE (gate run 3): the driver expected the WIRE reply format
+    # ("OK ..."), but `dracinit ctl` prints `reply.text` — parse_reply
+    # strips the "OK " prefix before printing (control.rs). The guest
+    # replies are "dracdod.service running pid 67" / "stopped" /
+    # "started (pid 78)" — exactly what the host M7CTL e2e §E asserts
+    # ("dracdod.service running pid 1234", "started (pid 4321)"). No
+    # code bug; expect the printed text. The stop regex is anchored
+    # to its own output line: PID 1 also logs "dracdod.service
+    # stopped (killed by signal 15)", which a bare `stopped` would
+    # match vacuously.
     ok, mark = run_rc_expect(guest, chk,
                              "dracinit ctl status dracdod.service", 0,
                              "ctl status dracdod.service RC=0")
     if ok:
         chk.record("ctl status reports dracdod running with a pid",
-                   expect_fresh(guest, r"OK dracdod\.service running pid [0-9]+",
+                   expect_fresh(guest, r"dracdod\.service running pid [0-9]+",
                                 mark, timeout=30))
     ok, mark = run_rc_expect(guest, chk,
                              "dracinit ctl stop dracdod.service", 0,
                              "ctl stop dracdod.service RC=0")
     if ok:
-        chk.record("ctl stop replies OK stopped",
-                   expect_fresh(guest, r"OK stopped", mark, timeout=30))
+        chk.record("ctl stop replies stopped",
+                   expect_fresh(guest, r"\r\nstopped\r\n", mark, timeout=30))
     time.sleep(1)
-    run_rc_fail(guest, chk, "ps | grep -q /sbin/dracdod",
+    # NOTE (gate run 3): `ps | grep -q /sbin/dracdod` matches grep's
+    # OWN cmdline, so the "gone" check always saw RC=0 — the stop
+    # genuinely worked (PID 1 logged the SIGTERM kill, no restart
+    # followed, and `ctl start` later replied "started (pid 78)",
+    # not "already running"). The `[d]` bracket keeps grep from
+    # matching itself: its argv holds "[d]racdod", never "dracdod".
+    run_rc_fail(guest, chk, "ps | grep -q '/sbin/[d]racdod'",
                 "dracdod gone after ctl stop (no restart-policy re-apply)")
     ok, mark = run_rc_expect(guest, chk,
                              "dracinit ctl start dracdod.service", 0,
                              "ctl start dracdod.service RC=0")
     if ok:
-        chk.record("ctl start replies OK started (pid N)",
-                   expect_fresh(guest, r"OK started \(pid [0-9]+\)",
+        chk.record("ctl start replies started (pid N)",
+                   expect_fresh(guest, r"started \(pid [0-9]+\)",
                                 mark, timeout=30))
     time.sleep(1)
-    run_rc(guest, chk, "ps | grep -q /sbin/dracdod",
+    run_rc(guest, chk, "ps | grep -q '/sbin/[d]racdod'",
            "dracdod back after ctl start")
 
     # --- Core state: the TUI binaries are NOT in the image ------------
