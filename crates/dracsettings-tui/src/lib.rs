@@ -39,6 +39,27 @@ extern "C" {
     fn sethostname(name: *const std::os::raw::c_char, len: usize) -> std::os::raw::c_int;
 }
 
+/// Username of the user running this process, resolved against
+/// the REAL `/etc/passwd` — never against the account database
+/// being edited (`root`), which under test is a fixture tree
+/// whose uids have nothing to do with the operator. (A fixture
+/// user allocated the runner's uid used to be mistaken for the
+/// operator, so removing it was wrongly refused. Same scan as
+/// `dracsh::user_for_uid`; stdlib-only, read-only.)
+fn current_username() -> Option<String> {
+    let me = unsafe { getuid() };
+    let text = fs::read_to_string("/etc/passwd").ok()?;
+    for line in text.lines() {
+        let mut fields = line.split(':');
+        let name = fields.next()?;
+        let _ = fields.next();
+        if fields.next().and_then(|s| s.parse::<u32>().ok()) == Some(me) {
+            return Some(name.to_string());
+        }
+    }
+    None
+}
+
 /// The audit actor for settings changes (draclog's own resolution:
 /// the user owning the current uid, or `uid:<n>`).
 fn audit(actor_event: &str, subject: &str, detail: &str) -> Result<(), String> {
@@ -376,15 +397,12 @@ pub fn remove_user(root: &Path, name: &str) -> Result<PathBuf, String> {
     if name == "root" {
         return Err("cannot remove 'root'".to_string());
     }
-    let me = unsafe { getuid() };
-    {
-        let db = dracaccount::AccountDb::open(root)
-            .map_err(|e| format!("cannot open account database: {e}"))?;
-        if let Some(p) = db.passwd.iter().find(|p| p.uid == me) {
-            if p.name == name {
-                return Err(format!("cannot remove the current user '{name}'"));
-            }
-        }
+    // The operator is whoever runs this process on the host —
+    // resolved against the real /etc/passwd, not the database
+    // being edited (in production they are the same file, so
+    // behaviour there is unchanged).
+    if current_username().as_deref() == Some(name) {
+        return Err(format!("cannot remove the current user '{name}'"));
     }
     let mut db = dracaccount::AccountDb::open(root)
         .map_err(|e| format!("cannot open account database: {e}"))?;
@@ -850,12 +868,31 @@ mod tests {
         // Primary group of a user cannot be removed.
         assert!(remove_group(&root, "alice").is_err());
         // Removing root and the current user is refused. The
-        // current user here is the test runner (uid 0 on this dev
-        // VM, root elsewhere); root is refused either way.
+        // current user is whoever runs this process (resolved
+        // against the real /etc/passwd, not the fixture): root
+        // on this dev VM, ubuntu on the VPS — either way never
+        // the fixture user alice, so removing alice must succeed
+        // on any runner. (Before this fix the guard read the
+        // runner's uid out of the FIXTURE passwd, and on the VPS
+        // alice was allocated uid 1001 — the runner's own uid —
+        // so her removal was wrongly refused.)
         assert!(remove_user(&root, "root").is_err());
+        // The guard itself, exercised for real when the operator
+        // is not root: add the operator as a fixture user and
+        // confirm removal is refused as "the current user".
+        // (As root the operator IS root, already covered above.)
+        let mut expected_users = 2;
+        if let Some(me) = current_username() {
+            if me != "root" {
+                add_user(&root, &me).unwrap();
+                let err = remove_user(&root, &me).unwrap_err();
+                assert!(err.contains("cannot remove the current user"), "{err}");
+                expected_users += 1;
+            }
+        }
         let home = remove_user(&root, "alice").unwrap();
         assert_eq!(home, PathBuf::from("/home/alice"));
-        assert_eq!(list_users(&root).unwrap().len(), 2);
+        assert_eq!(list_users(&root).unwrap().len(), expected_users);
     }
 
     #[test]
