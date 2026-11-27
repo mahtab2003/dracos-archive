@@ -1,0 +1,14 @@
+[package]
+name = "dractui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS TUI framework: raw-mode terminal, ANSI renderer, input parser, widgets — stdlib only, no external crates"
+
+[lib]
+name = "dractui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dractui-demo"
+path = "src/bin/dractui-demo.rs"
