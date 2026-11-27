@@ -256,8 +256,13 @@ PYEOF
   # `check` would fail "no such user", not "deny". The guest
   # driver checks alice after creating her.)
   sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
-    /usr/bin/dracpol check reboot drac >"$LOG.pol1" 2>&1 || SMOKE_RC=1
-  grep -q "auth" "$LOG.pol1" || SMOKE_RC=1
+    /usr/bin/dracpol check reboot drac >"$LOG.pol1" 2>&1
+  # NOTE: `check` exits 2 for auth-required (0 allow, 1 deny, 2
+  # auth) — a bare `|| SMOKE_RC=1` here is WRONG (it failed run 2:
+  # the "auth-required" print was correct but the exit 2 tripped
+  # the check). Assert the exact code.
+  [ $? -eq 2 ] || SMOKE_RC=1
+  grep -q "auth-required" "$LOG.pol1" || SMOKE_RC=1
   sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
     /usr/bin/dracpol check nosuchaction drac >"$LOG.pol2" 2>&1
   [ $? -eq 1 ] || SMOKE_RC=1
