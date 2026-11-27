@@ -465,6 +465,44 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   gate script must not copy it. Verify RUN 3 started in
   screen `dracos-p7m6-verify3` (log
   `build/phase7/m6-verify3.log`).
+  **Verify RUN 3 result 2026-11-27:** M6-VERIFY3-EXIT=1 —
+  ONLY the M6 e2e failed, 50/52; everything else green.
+  TRIAGE — ONE test-script bug, no code bug: the two
+  `--ro-root` write-refusal checks expected rc 1, but the
+  guest shell is dash, which exits 2 on a redirection
+  failure whatever the errno (proven on the VPS: `echo x >
+  /proc/1/mem` under /bin/sh gives rc 2). The sandbox is
+  correct — the log shows "Read-only file system" and the
+  positive check passed, so the refusals are genuine, not
+  vacuous. FIX (commit a68bee6): both expectations 1 → 2,
+  with a comment. Verify RUN 4 started in screen
+  `dracos-p7m6-verify4` (log `build/phase7/m6-verify4.log`).
+  **Verify RUN 4 DONE 2026-11-27 — M6-VERIFY4-EXIT=0, ALL
+  GREEN:** fmt EXIT=0, workspace EXIT=0, M6 build EXIT=0,
+  M6 e2e 52/52, M5 regression 73/73, M4 66/66, M3 45/45, M2
+  EXIT=0, sysroot build+verify EXIT=0 (dracbox smoke OK).
+  No code bug in any of the four verify runs — all failures
+  were test-script/harness bugs.
+  **QEMU integration (this run):** `dracinit`'s `boot_order`
+  follows only `Requires`/`Wants` — `[Install] WantedBy` is
+  informational (unit.rs) — so `dracdod.service`
+  (`WantedBy=core.target`) would NEVER start at boot:
+  nothing Wants it. FIX: `etc/dracinit/services/core.target`
+  now Wants dracdod.service (After too). New Core rootfs
+  `build/phase7/build-rootfs-p7m6.sh` (p6m6 base + current
+  sysroot Phase 7 binaries + all units + /etc/dracpam.conf +
+  /etc/dracdo.conf + /etc/dracpol.conf + wheel gid 60000 +
+  real `drac` password `dracos`, SHA-512 crypt) +
+  `build/phase7/test-p7-boot.py` (main / powercut /
+  bad-passwd scenarios). LIMITATION (design, M5 — not a
+  bug): the audit log is 0600 root-only and auditing is
+  best-effort, so non-root processes' events (dracpol/drackey
+  as drac) are silently not recorded in the guest; only
+  root-process events (logins, dracdo grants, dracbox runs)
+  land in the chain. The driver verifies the chain last, so
+  it also proves the dropped appends never corrupt it.
+  Whether non-root audit needs a privileged writer is an M7
+  gate question, not an M6 blocker.
 - **M7 — Gate.** `build/phase7/run-p7-gate.sh`; security review;
   `docs/PHASE7-REPORT.md`; commit. Phase 7 DONE only when the gate
   passes (rule 4).
@@ -510,7 +548,9 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   applied; `/dev/pts` not mounted in the guest; EPIPE note closed
   in Phase 6 (SIGPIPE reset in dracpkg; same pattern available to
   Phase 7 CLIs if needed).
-- Kernel: `CONFIG_SECCOMP` / `CONFIG_USER_NS` unverified — M6 checks.
+- Kernel: `CONFIG_SECCOMP` / `CONFIG_USER_NS` — VERIFIED by M6
+  (SECCOMP=y + SECCOMP_FILTER=y were set; USER_NS was NOT set, so
+  the kernel was rebuilt with it — p7m6 bzImage, smoke-booted).
 - Phase 5 debt: dropbear unix-socket forwarding bypass (no CVE/fix)
   not exploitable as shipped — carried; Phase 7 does not change the
   SSH surface.

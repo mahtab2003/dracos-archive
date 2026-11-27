@@ -1,4 +1,4 @@
 [Unit]
 Description=dracOS core target
-Wants=dracdev.service zram.service
-After=dracdev.service zram.service
+Wants=dracdev.service zram.service dracdod.service
+After=dracdev.service zram.service dracdod.service
