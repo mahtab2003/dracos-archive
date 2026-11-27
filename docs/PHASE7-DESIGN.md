@@ -387,6 +387,39 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   bugs): no `/dev/pts` (no pty in v1), env inherited, `clone3` /
   `openat2` / `io_uring_*` / `setuid` family denied, `--ro-root`
   also makes `/tmp` read-only (one filesystem).
+  **Verify RUN 1 FAILED 2026-11-27 (screen
+  `dracos-p7m6-verify`, log `build/phase7/m6-verify.log`): fmt
+  EXIT=0, M6 build EXIT=0, M6 e2e 17/34, workspace 1 failed, M5
+  regression 73/73, M4/M3 EXIT=0, M2 23/23, sysroot build EXIT=0,
+  sysroot verify EXIT=1 (dracbox smoke). TRIAGE — ONE real bug,
+  a BPF encoding error, plus one test bug: (1) every RET in the
+  filter used `BPF_RET | BPF_A` (0x16), which returns the
+  accumulator as the action — at a RET the accumulator holds the
+  syscall number just loaded, so the action is (nr &
+  0x7fff0000) == 0 == SECCOMP_RET_KILL_THREAD and every syscall
+  dies SIGSYS (every sandboxed run rc 159). PROVEN with C probes
+  on the VPS: a 1-instruction RET|A filter kills getpid, the
+  identical program with RET|K works, libseccomp's filter uses
+  RET|K, and systemd's own SystemCallFilter works on the same
+  kernel — so the host kernel is fine and the bug is ours.
+  (The strict-mode SIGKILL seen during the probe is documented
+  kernel behaviour: strict mode allows `_exit` but not
+  `exit_group`, which glibc's `_exit` uses.) FIX: all RETs are
+  now `BPF_RET | BPF_K` (0x06, return the immediate); new test
+  `all_ret_instructions_return_the_immediate` pins the encoding.
+  (2) the live unit test never set no_new_privs before
+  installing the filter, so on the VPS (uid 1001) the install
+  failed EPERM — and the test then passed vacuously, because it
+  only asserted "child died SIGSYS" without proving getpid had
+  survived. FIX: the test now sets no_new_privs first and the
+  child writes a byte to a pipe after getpid; the parent must
+  receive it before asserting the mount kill. Local after the
+  fix: fmt clean, dracbox lib 10/10 (+ 2 ignored), full
+  workspace = the 7 known local-only failures only
+  (`sysupgrade_hook_runs_fake_binary` flaked once under parallel
+  load, passes 3/3 in isolation — pre-existing, unrelated).
+  Verify RUN 2 started in screen `dracos-p7m6-verify2` (log
+  `build/phase7/m6-verify2.log`).
 - **M7 — Gate.** `build/phase7/run-p7-gate.sh`; security review;
   `docs/PHASE7-REPORT.md`; commit. Phase 7 DONE only when the gate
   passes (rule 4).

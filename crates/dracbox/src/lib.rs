@@ -470,15 +470,30 @@ mod tests {
     /// Live: install the filter in a forked child and prove an
     /// allowed syscall works while a denied one kills the child
     /// with SIGSYS. The child is a separate process, so the filter
-    /// never touches the test runner.
+    /// never touches the test runner. The child writes one byte to
+    /// a pipe after getpid() and the parent must receive it BEFORE
+    /// asserting the mount kill — without that proof the test
+    /// passes vacuously if getpid itself dies (the first M6 cut
+    /// returned the syscall number as the action, killing every
+    /// syscall, and the child still died SIGSYS, just at getpid).
     #[test]
     fn seccomp_filter_live_in_forked_child() {
+        let (pipe_r, pipe_w) = do_pipe().expect("pipe");
         let pid = do_fork().expect("fork");
         if pid == 0 {
-            // Child: install, then an allowed syscall (getpid).
+            do_close(pipe_r);
+            // Unprivileged filter install needs no_new_privs (or
+            // CAP_SYS_ADMIN): without it the kernel refuses the
+            // install with EPERM. The VPS runs these tests as uid
+            // 1001, so the test sets it, exactly like the
+            // sandboxed init does.
+            set_no_new_privs().expect("no_new_privs");
             let filter = seccomp::build_filter();
             install_seccomp_filter(&filter).expect("install filter");
             let _ = do_getpid();
+            // Allowed syscall survived the filter: prove it.
+            write_one(pipe_w, b'G').expect("pipe write");
+            do_close(pipe_w);
             // Denied syscall: mount(165) is not in the allowlist.
             // This must kill us with SIGSYS; reaching the exit
             // below means the filter failed.
@@ -486,6 +501,14 @@ mod tests {
             let _ = r;
             do_exit(42);
         }
+        do_close(pipe_w);
+        let proof = read_one(pipe_r).expect("pipe read");
+        do_close(pipe_r);
+        assert_eq!(
+            proof,
+            Some(b'G'),
+            "allowed getpid() must survive the filter (no pipe byte: the filter killed it)"
+        );
         let status = wait_for(pid).expect("waitpid");
         assert!(
             signaled(status),

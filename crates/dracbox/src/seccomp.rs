@@ -46,7 +46,18 @@ const BPF_ABS: u16 = 0x20;
 const BPF_JEQ: u16 = 0x10;
 const BPF_K: u16 = 0x00;
 const BPF_AND: u16 = 0x50;
-const BPF_A: u16 = 0x10;
+// NOTE: there is deliberately NO `BPF_A` constant here. A seccomp
+// verdict is a constant action (ALLOW / KILL_PROCESS), so every RET
+// must be `BPF_RET | BPF_K` (0x06: return the immediate `k`).
+// `BPF_RET | BPF_A` (0x16) returns the accumulator instead — and at
+// a RET the accumulator holds the syscall number just loaded, so
+// the action becomes (nr & 0x7fff0000) == 0, i.e.
+// SECCOMP_RET_KILL_THREAD, and every syscall dies with SIGSYS.
+// That exact bug shipped in the first M6 cut (verify run 1: e2e
+// 17/34, every sandboxed run rc 159; proven with a C probe that a
+// 1-instruction RET|A filter kills getpid, while the identical
+// program with RET|K works, and libseccomp's filter uses RET|K);
+// `all_ret_instructions_return_the_immediate` pins the encoding.
 
 /// x86_64 syscall numbers allowed inside the sandbox.
 pub const ALLOWLIST: &[u32] = &[
@@ -380,14 +391,14 @@ pub fn build_filter() -> Vec<SockFilter> {
     prog.push(stmt(BPF_LD | BPF_W | BPF_ABS, 4));
     // If arch == x86_64, skip the KILL; else fall through to it.
     prog.push(jump(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
-    prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_KILL_PROCESS));
+    prog.push(stmt(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
     // Load syscall number (offset 0).
     prog.push(stmt(BPF_LD | BPF_W | BPF_ABS, 0));
     // Plain allowlist: JEQ nr, skip 0 on match (fall to ALLOW),
     // skip 1 on mismatch (next check).
     for &nr in ALLOWLIST {
         prog.push(jump(BPF_JMP | BPF_JEQ | BPF_K, nr, 0, 1));
-        prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_ALLOW));
+        prog.push(stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
     }
     // clone(56): JEQ 56, skip 0 on match (fall into the arg check),
     // skip 5 on mismatch (past the whole block: LD, AND, JEQ, KILL,
@@ -399,10 +410,10 @@ pub fn build_filter() -> Vec<SockFilter> {
     prog.push(stmt(BPF_ALU | BPF_AND | BPF_K, CLONE_NEWNS_MASK));
     // If masked flags == 0, skip the KILL (land on ALLOW); else KILL.
     prog.push(jump(BPF_JMP | BPF_JEQ | BPF_K, 0, 1, 0));
-    prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_KILL_PROCESS));
-    prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_ALLOW));
+    prog.push(stmt(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
+    prog.push(stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
     // Default deny.
-    prog.push(stmt(BPF_RET | BPF_A, SECCOMP_RET_KILL_PROCESS));
+    prog.push(stmt(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
     prog
 }
 
@@ -422,7 +433,7 @@ mod tests {
         assert_eq!(prog[1].jt, 1);
         assert_eq!(prog[1].jf, 0);
         // KILL for a wrong arch.
-        assert_eq!(prog[2].code, BPF_RET | BPF_A);
+        assert_eq!(prog[2].code, BPF_RET | BPF_K);
         assert_eq!(prog[2].k, SECCOMP_RET_KILL_PROCESS);
         // LD syscall number.
         assert_eq!(prog[3].code, BPF_LD | BPF_W | BPF_ABS);
@@ -433,8 +444,37 @@ mod tests {
     fn filter_ends_with_default_deny() {
         let prog = build_filter();
         let last = prog.last().unwrap();
-        assert_eq!(last.code, BPF_RET | BPF_A);
+        assert_eq!(last.code, BPF_RET | BPF_K);
         assert_eq!(last.k, SECCOMP_RET_KILL_PROCESS);
+    }
+
+    #[test]
+    fn all_ret_instructions_return_the_immediate() {
+        // Regression test for the first M6 cut: every RET used
+        // `BPF_RET | BPF_A`, which returns the accumulator (the
+        // syscall number just loaded) as the action — (nr &
+        // 0x7fff0000) == 0, i.e. SECCOMP_RET_KILL_THREAD — so every
+        // sandboxed program died with SIGSYS (verify run 1: e2e
+        // 17/34). Verdicts are constants, so every RET must be
+        // `BPF_RET | BPF_K` (0x06: return the immediate `k`).
+        let prog = build_filter();
+        let mut rets = 0;
+        for f in &prog {
+            if f.code & 0x07 == BPF_RET {
+                rets += 1;
+                assert_eq!(
+                    f.code,
+                    BPF_RET | BPF_K,
+                    "RET must return the immediate action, not the accumulator"
+                );
+                assert!(
+                    f.k == SECCOMP_RET_ALLOW || f.k == SECCOMP_RET_KILL_PROCESS,
+                    "RET returns a seccomp action, got {:#x}",
+                    f.k
+                );
+            }
+        }
+        assert!(rets > 0, "filter has no RET instruction");
     }
 
     #[test]
