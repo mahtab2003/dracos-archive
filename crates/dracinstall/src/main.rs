@@ -287,6 +287,16 @@ fn cmd_install(args: &[String]) {
 }
 
 fn cmd_bootloader(args: &[String]) {
+    // `bootloader --help` prints the usage and exits 0 (M4 gate).
+    // Without this it fell through to the --layout error below
+    // (exit 2) — the same class of bug the M3 run fixed for the
+    // top-level --help. The other subcommands still rely on the
+    // top-level --help (M3 decision); bootloader is the one the
+    // gate exercises directly.
+    if has_flag(args, "--help") || has_flag(args, "-h") {
+        print_usage();
+        std::process::exit(0);
+    }
     let layout_path = match flag_value(args, "--layout") {
         Some(p) => PathBuf::from(p),
         None => {
