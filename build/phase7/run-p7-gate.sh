@@ -56,7 +56,10 @@ step fuzz-drackey cargo test -p drackey --release --test fuzz_vault -- --nocaptu
 step fuzz-dracpam cargo test -p dracpam --release --test fuzz_config -- --nocapture
 step fuzz-dracpol cargo test -p dracpol --release --test fuzz_config -- --nocapture
 step debug-build cargo build -p dracbox -p draclog -p drac-coreutils -p dracinit -p dracdo -p drackey -p dracpol
-step m1-e2e build/phase7/m1-account-e2e.sh ./target/debug/drac-coreutils
+# M1 runs under sudo -n: the account applets refuse non-root
+# ("must be run as root"); every verify script invokes m1-e2e
+# that way. Do NOT drop the sudo (gate run 3 lesson).
+step m1-e2e sudo -n bash build/phase7/m1-account-e2e.sh ./target/debug/drac-coreutils
 step m2-e2e build/phase7/m2-pam-e2e.sh ./target/debug/drac-coreutils ./target/debug/draclogin
 step m3-e2e build/phase7/m3-dracdo-e2e.sh ./target/debug/dracdo ./target/debug/dracdod
 step m4-e2e build/phase7/m4-drackey-e2e.sh ./target/debug/drackey
