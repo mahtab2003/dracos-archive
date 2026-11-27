@@ -65,13 +65,21 @@ check_rc "unknown option is a usage error" 2 "$BOX" --nope -- /bin/true
 check_rc "true exits 0" 0 "$BOX" -- /bin/true
 check_rc "false exits 1" 1 "$BOX" -- /bin/false
 check_rc "exit code 3 propagates" 3 "$BOX" -- /bin/sh -c 'exit 3'
-check_rc "killed by SIGTERM propagates as 143" 143 "$BOX" -- /bin/sh -c 'kill -TERM $$'
+# A SIGTERM to the sandboxed init itself (PID 1) is ignored: the
+# kernel never delivers a fatal signal to PID 1 unless it installed
+# a handler, so `kill -TERM $$` there exits 0. Kill a non-init
+# child instead — the outer shell then reports 128+15.
+check_rc "killed by SIGTERM propagates as 143" 143 "$BOX" -- /bin/sh -c 'sh -c "kill -TERM \$\$"'
 check_rc "missing program exits 127" 127 "$BOX" -- /nonexistent-dracbox-probe
 
 # --- §B: identity — uid 0, PID 1, hostname, /proc ---------------
 check "$BOX sees inner uid 0" "$BOX" -- /bin/sh -c 'test "$(id -u)" = 0'
 check "$BOX sees itself as PID 1" "$BOX" -- /bin/sh -c 'test "$$" = 1'
-check "/proc/self is PID 1" "$BOX" -- /bin/sh -c 'test "$(readlink /proc/self)" = 1'
+# /proc/self must be PID 1: run readlink as the sandboxed init
+# itself. A $(...) substitution forks, so readlink would see PID 2
+# (proven: `test "$(readlink /proc/self)" = 1` fails, it reads 2).
+"$BOX" -- /usr/bin/readlink /proc/self >/tmp/m6-e2e.out 2>/tmp/m6-e2e.err
+check_out "/proc/self is PID 1" /tmp/m6-e2e.out "1"
 check "no PID 2 exists in the sandbox" "$BOX" -- /bin/sh -c 'test ! -e /proc/2'
 check "hostname is dracbox" "$BOX" -- /bin/sh -c 'test "$(hostname)" = dracbox'
 check "/proc/1 exists" "$BOX" -- /bin/sh -c 'test -d /proc/1'
@@ -88,6 +96,11 @@ check "/dev/zero yields NUL bytes" "$BOX" -- /bin/sh -c 'test "$(head -c 1 /dev/
 check "/dev/urandom yields a byte" "$BOX" -- /bin/sh -c 'test "$(head -c 1 /dev/urandom | wc -c)" = 1'
 
 # --- §D: --ro-root --------------------------------------------------
+# Positive check FIRST: a bare write-failure assertion is vacuous
+# — dracbox exits 1 on setup failure too (the first M6 cut's
+# self-bind EINVAL passed these checks that way). A command must
+# genuinely run under --ro-root before the refusals mean anything.
+check "a command runs under --ro-root" "$BOX" --ro-root -- /bin/true
 check_rc "write to / fails under --ro-root" 1 "$BOX" --ro-root -- /bin/sh -c 'echo x > /dracbox-ro-probe 2>/dev/null'
 if [ -e /dracbox-ro-probe ]; then
     FAIL=$((FAIL+1)); log "FAIL: /dracbox-ro-probe exists on the host"

@@ -222,10 +222,19 @@ fn setup_mounts(cfg: &Config) -> io::Result<()> {
     // The hostname lives in the new UTS namespace.
     do_sethostname("dracbox")?;
     if cfg.ro_root {
-        // Bind-mount / onto itself, then remount read-only. This must
-        // come after /proc + /dev: remounting / read-only first would
-        // refuse the mounts underneath it.
-        do_mount(Some("/"), "/", None, MS_BIND, None)?;
+        // Remount / read-only directly. There is deliberately NO
+        // self-bind first (`mount("/", "/", MS_BIND)`): `/` is
+        // already a mount point, so the bind-remount applies to it
+        // as-is — and the self-bind FAILS EINVAL on this kernel
+        // (proven on the VPS with `unshare -Urm`: `mount --bind
+        // / /` errors, while `mount -o remount,ro,bind /` then
+        // succeeds and the fs goes read-only). The first M6 cut
+        // did the bind first, so every --ro-root setup died EINVAL
+        // and the e2e's write-failure checks passed vacuously
+        // (dracbox exits 1 before running anything — see the §D
+        // positive check that now pins the sandbox really ran).
+        // This must come after /proc + /dev: remounting / read-only
+        // first would refuse the mounts underneath it.
         do_mount(Some("/"), "/", None, MS_BIND | MS_REMOUNT | MS_RDONLY, None)?;
     }
     Ok(())
@@ -547,12 +556,25 @@ mod tests {
     /// Live: `--ro-root` makes a write to `/` fail inside the
     /// sandbox (the command exits non-zero), and `--net=none`
     /// leaves no network interface but loopback in `/proc/net/dev`.
+    /// The positive check comes FIRST: a bare write-failure
+    /// assertion is vacuous — a setup failure also exits 1 (the
+    /// first M6 cut's self-bind EINVAL passed this test that way).
     /// Ignored locally for the same reason as
     /// `run_sees_inner_root_and_pid_one` (outer seccomp filter
     /// refuses the `/proc` mount); the VPS e2e is the arbiter.
     #[test]
     #[ignore]
     fn run_ro_root_and_net_none() {
+        let cfg = Config {
+            ro_root: true,
+            command: vec!["/bin/true".to_string()],
+            ..Default::default()
+        };
+        assert_eq!(
+            run(&cfg).expect("run failed"),
+            Outcome::Exited(0),
+            "a command must actually run under --ro-root (setup failure also exits 1)"
+        );
         let cfg = Config {
             ro_root: true,
             command: vec![

@@ -353,8 +353,11 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   `clone3`/`unshare`/`setns`/`bpf`/`ptrace`/`mount`/`init_module`/
   `keyctl`/`reboot`/`io_uring_*` denied (die SIGSYS); fresh
   `/proc` (`hidepid=2`) + minimal `/dev`; hostname `dracbox`;
-  `--ro-root` bind-remounts `/` read-only after the `/proc` +
-  `/dev` mounts; `PR_SET_NO_NEW_PRIVS`; rlimits; exit status
+  `--ro-root` remounts `/` read-only after the `/proc` +
+  `/dev` mounts (direct `MS_BIND|MS_REMOUNT|MS_RDONLY`
+  remount — no self-bind first: binding `/` onto itself
+  fails EINVAL, proven on the VPS, see verify run 2 triage
+  below); `PR_SET_NO_NEW_PRIVS`; rlimits; exit status
   propagated (code, or 128+signal); every run audited
   best-effort as `dracbox.run` (program name + flags only —
   never argv, which can carry secrets). Added to the workspace +
@@ -420,6 +423,48 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   load, passes 3/3 in isolation — pre-existing, unrelated).
   Verify RUN 2 started in screen `dracos-p7m6-verify2` (log
   `build/phase7/m6-verify2.log`).
+  **Verify RUN 2 result 2026-11-27 (screen
+  `dracos-p7m6-verify2`, log `build/phase7/m6-verify2.log`):**
+  fmt EXIT=0, workspace 64 suites ok / 0 failed, M6 build
+  EXIT=0, M6 e2e 49/51, M5 regression 73/73, M4/M3 EXIT=0, M2
+  23/23, sysroot build EXIT=0, sysroot verify EXIT=1 (dracbox
+  pid-ns smoke). TRIAGE — ONE real bug + two test-script bugs
+  + one harness gap: (1) REAL BUG — `--ro-root` setup died
+  EINVAL: `setup_mounts` bind-mounted `/` onto itself before
+  the remount, and that self-bind fails EINVAL on this kernel
+  (proven with `unshare -Urm`: `mount --bind / /` errors,
+  while `mount -o remount,ro,bind /` then succeeds and the fs
+  goes read-only — `/` is already a mount point, so the
+  remount applies directly and the bind step is unnecessary).
+  Reproduced with both the sysroot release binary and the
+  debug binary (`dracbox --ro-root -- /bin/true` → rc 1,
+  EINVAL); the sysroot smoke's "true" check passed only
+  because it runs without `--ro-root`. FIX: the self-bind is
+  dropped, only the `MS_BIND|MS_REMOUNT|MS_RDONLY` remount
+  remains. (2) TEST-SCRIPT bugs, both already fixed in the
+  working tree by the run-2 triage and carried into verify 3:
+  `kill -TERM $$` targets the sandboxed init (PID 1 ignores
+  fatal signals without a handler, rc 0) — the check now
+  kills a non-init child; `/proc/self` via `$(...)` forks,
+  so readlink saw PID 2 — the check now runs readlink as
+  the init itself. (3) HARNESS GAP — the `--ro-root`
+  write-failure checks passed VACUOUSLY in both runs:
+  dracbox exits 1 on setup failure, which is also the
+  expected rc of a refused write. FIX: a positive check
+  (`--ro-root -- /bin/true` must exit 0) now runs first in
+  §D, and the unit test asserts the same. (4) HARNESS GAP —
+  `m6-verify.sh` could never report failure: its last
+  command is an `echo`, so the script always exited 0
+  (both runs logged `M6-VERIFY-EXIT=0` despite failing
+  steps), and the build step's `$?` was `tail`'s exit, not
+  cargo's. FIX: every step's real exit is captured
+  (`PIPESTATUS[0]` for the piped cargo steps) and OR-ed
+  into a `FAIL` flag; the script ends `exit $FAIL`. The
+  same always-0 shape exists in the older M1–M5 verify
+  scripts — left alone (completed milestones), but the M7
+  gate script must not copy it. Verify RUN 3 started in
+  screen `dracos-p7m6-verify3` (log
+  `build/phase7/m6-verify3.log`).
 - **M7 — Gate.** `build/phase7/run-p7-gate.sh`; security review;
   `docs/PHASE7-REPORT.md`; commit. Phase 7 DONE only when the gate
   passes (rule 4).
