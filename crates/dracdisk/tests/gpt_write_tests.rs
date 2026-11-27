@@ -30,8 +30,16 @@ fn tool_present(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn scratch_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("dracdisk-gpt-write-{}", std::process::id()));
+fn scratch_dir(name: &str) -> PathBuf {
+    // One directory per test: cargo runs the tests in this file in
+    // parallel threads of one process, so the process id alone is
+    // NOT unique — both tests used to share `ours.img` in one
+    // directory and read each other's image (M2 verify run 2:
+    // the MBR test saw the GPT test's 64 MiB file and failed
+    // "image sizes differ"; the GPT test's remove_dir_all could
+    // also delete the MBR test's files mid-run).
+    let dir =
+        std::env::temp_dir().join(format!("dracdisk-gpt-write-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -152,7 +160,7 @@ fn gpt_writer_matches_sgdisk_byte_for_byte() {
         eprintln!("SKIP: sgdisk is not installed (VPS is the arbiter)");
         return;
     }
-    let dir = scratch_dir();
+    let dir = scratch_dir("gpt");
     let ours = dir.join("ours.img");
     let theirs = dir.join("sgdisk.img");
     our_gpt_image(&ours);
@@ -259,7 +267,7 @@ fn mbr_writer_matches_sfdisk() {
         eprintln!("SKIP: sfdisk is not installed (VPS is the arbiter)");
         return;
     }
-    let dir = scratch_dir();
+    let dir = scratch_dir("mbr");
     let ours = dir.join("ours.img");
     let theirs = dir.join("sfdisk.img");
     our_mbr_image(&ours);

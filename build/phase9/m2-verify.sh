@@ -70,12 +70,29 @@ rm -f /tmp/p9m2-probe.out
 # --- loop-image e2e (needs sudo: losetup, /dev writes, mounts) ---
 mkdir -p /tmp/p9m2-check
 
+umount_tree() {
+  # Unmount $1 and every mount stacked under it, deepest first.
+  # `umount -R` left /boot behind in M2 run 2 (loop1p2 stayed
+  # mounted on /tmp/p9m2-target-b/boot, loop1 stayed attached to
+  # the deleted image, rm -rf failed) — do it explicitly and
+  # prove nothing under the target remains mounted.
+  local tgt="$1" mp
+  for mp in $(mount | awk -v t="$tgt" '$3 == t || index($3, t "/") == 1 { print $3 }' | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2-); do
+    sudo umount "$mp" || return 1
+  done
+  mount | grep -qE " $tgt( |/)" && return 1
+  return 0
+}
+
 cleanup_case() {
   # $1=loop dev (or empty), $2=target root, $3=luks mapper name (or empty)
-  [ -n "$2" ] && sudo umount -R "$2" 2>/dev/null
+  local rc=0
+  if [ -n "$2" ]; then
+    umount_tree "$2" || { echo "M2-CLEANUP-FAIL: mount still under $2"; rc=1; }
+  fi
   [ -n "$3" ] && sudo cryptsetup close "$3" 2>/dev/null
   [ -n "$1" ] && sudo losetup -d "$1" 2>/dev/null
-  return 0
+  return $rc
 }
 
 check_marker_and_log() {
@@ -85,7 +102,7 @@ check_marker_and_log() {
   echo "p9m2-marker-ok" | sudo tee "$tgt/INSTALL-MARKER" >/dev/null
   [ -f "$tgt/var/log/dracinstall.log" ] || { echo "M2-LOG-CHECK: no log in target root"; return 1; }
   grep -q "partition-table" "$tgt/var/log/dracinstall.log" || { echo "M2-LOG-CHECK: no partition-table record"; return 1; }
-  sudo umount -R "$tgt" || return 1
+  umount_tree "$tgt" || return 1
   sudo mount "$rootdev" /tmp/p9m2-check || return 1
   grep -q "p9m2-marker-ok" /tmp/p9m2-check/INSTALL-MARKER || { echo "M2-MARKER-CHECK: marker did not survive remount"; sudo umount /tmp/p9m2-check; return 1; }
   sudo umount /tmp/p9m2-check || return 1
@@ -146,8 +163,8 @@ check_marker_and_log "$TGT" "${LOOP}p3"
 MARK_RC=$?
 echo "M2-MARKER-A-EXIT=$MARK_RC"
 [ "$MARK_RC" -ne 0 ] && FAIL=1
-cleanup_case "$LOOP" "$TGT" ""
-rm -f "$IMG" "$PLAN" "$LOG" /tmp/p9m2-a-*.out
+cleanup_case "$LOOP" "$TGT" "" || FAIL=1
+rm -f "$IMG" "$PLAN" /tmp/p9m2-a-*.out; sudo rm -f "$LOG" # LOG is root-owned (sudo'd apply-layout wrote it)
 sudo rm -rf "$TGT"
 
 # --- Case B: UEFI, LUKS ext4 root (GPT: EFI + boot + swap + root) ---
@@ -188,8 +205,8 @@ check_marker_and_log "$TGT" /dev/mapper/dracos-root
 MARKB_RC=$?
 echo "M2-MARKER-B-EXIT=$MARKB_RC"
 [ "$MARKB_RC" -ne 0 ] && FAIL=1
-cleanup_case "$LOOP" "$TGT" "dracos-root"
-rm -f "$IMG" "$PLAN" "$LOG" "$PASS" /tmp/p9m2-b-*.out
+cleanup_case "$LOOP" "$TGT" "dracos-root" || FAIL=1
+rm -f "$IMG" "$PLAN" "$PASS" /tmp/p9m2-b-*.out; sudo rm -f "$LOG" # LOG is root-owned (sudo'd apply-layout wrote it)
 sudo rm -rf "$TGT"
 
 # --- Case C: BIOS, btrfs root (MBR: swap + root) ---
@@ -228,8 +245,8 @@ check_marker_and_log "$TGT" "${LOOP}p2"
 MARKC_RC=$?
 echo "M2-MARKER-C-EXIT=$MARKC_RC"
 [ "$MARKC_RC" -ne 0 ] && FAIL=1
-cleanup_case "$LOOP" "$TGT" ""
-rm -f "$IMG" "$PLAN" "$LOG" /tmp/p9m2-c-*.out
+cleanup_case "$LOOP" "$TGT" "" || FAIL=1
+rm -f "$IMG" "$PLAN" /tmp/p9m2-c-*.out; sudo rm -f "$LOG" # LOG is root-owned (sudo'd apply-layout wrote it)
 sudo rm -rf "$TGT"
 sudo rm -rf /tmp/p9m2-check
 
