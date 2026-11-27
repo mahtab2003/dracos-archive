@@ -199,7 +199,19 @@ check_rc "delete missing entry fails" 1 run_key "$IN" delete api-token
 cp "$VAULT" "$VAULT.bak"
 tamper_get_fails() { # tamper_get_fails <desc> <offset>
     local desc="$1" off="$2"
-    printf '\xFF' | dd of="$VAULT" bs=1 seek="$off" conv=notrunc 2>/dev/null
+    # Flip bit 0 of the target byte — a fixed-value write (the old
+    # `printf '\xFF'`) is a NO-OP 1 time in 256 when the byte already
+    # holds that value, and the check then passes vacuously. That is
+    # exactly what gate run 4 hit on the nonce byte (offset 30):
+    # rc=0 with the value printed, while the library unit test proves
+    # an XOR-1 tamper at the same offset fails authentication.
+    python3 - "$VAULT" "$off" <<'PYEOF'
+import sys
+path, off = sys.argv[1], int(sys.argv[2])
+data = bytearray(open(path, "rb").read())
+data[off] ^= 1
+open(path, "wb").write(data)
+PYEOF
     feed "$IN" "$PW"
     check_rc "$desc" 1 run_key "$IN" get wifi-home
     cp "$VAULT.bak" "$VAULT"
