@@ -1,0 +1,136 @@
+//! Phase 9 M1 — mutation fuzz for dracinstall's own parsers
+//! (security review).
+//!
+//! The parsers are ours (os-release, install-log lines, fstab
+//! rendering inputs), so they are fuzzed: a deterministic PRNG
+//! mutates valid seed inputs (byte flips, truncations,
+//! extensions) and every parse must return `Ok` or `Err` —
+//! never panic, never hang, never index out of bounds.
+//!
+//! Deterministic seed (xorshift64, fixed start) so a failure
+//! is reproducible. No external crates — the workspace is
+//! std-only.
+//!
+//! Run: `cargo test -p dracinstall --release --test fuzz_parsers`
+
+use dracinstall::dualboot::parse_os_release;
+use dracinstall::fstab::{entry_for, generate_fstab, swap_entry};
+use dracinstall::log::parse_line;
+use dracinstall::plan::{validate_locale, validate_timezone, Filesystem};
+
+/// Deterministic PRNG (xorshift64*), no external deps.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn byte(&mut self) -> u8 {
+        self.next() as u8
+    }
+}
+
+/// One mutation pass: 1..=8 random edits (byte set / truncate
+/// / extend).
+fn mutate(rng: &mut Rng, seed: &[u8]) -> Vec<u8> {
+    let mut data = seed.to_vec();
+    let edits = 1 + rng.below(8);
+    for _ in 0..edits {
+        match rng.below(3) {
+            0 if !data.is_empty() => {
+                let i = rng.below(data.len());
+                data[i] = rng.byte();
+            }
+            1 if !data.is_empty() => {
+                let i = rng.below(data.len() + 1);
+                data.truncate(i);
+            }
+            _ => {
+                let i = rng.below(data.len() + 1);
+                data.insert(i, rng.byte());
+            }
+        }
+    }
+    data
+}
+
+#[test]
+fn fuzz_os_release_never_panics() {
+    let seeds: &[&[u8]] = &[
+        b"NAME=\"dracOS\"\nID=dracos\nVERSION_ID=\"0.1.0\"\n",
+        b"NAME=Ubuntu\nID=ubuntu\nVERSION_ID=22.04\n",
+        b"# comment\nID=\n",
+        b"",
+        b"NAME=\"a \\\"quoted\\\" name\"\nID=x\n",
+    ];
+    let mut rng = Rng(0x9d3a_c051_77e2_1f09);
+    for _ in 0..2000 {
+        let seed = seeds[rng.below(seeds.len())];
+        let data = mutate(&mut rng, seed);
+        let text = String::from_utf8_lossy(&data);
+        let release = parse_os_release(&text);
+        // Any result is fine; it must not panic, and lookups
+        // must not panic either.
+        let _ = release.id();
+        let _ = release.name();
+        let _ = release.version_id();
+    }
+}
+
+#[test]
+fn fuzz_log_lines_never_panics() {
+    let seeds: &[&[u8]] = &[
+        b"2026-11-27T18:00:00Z partition OK vda: GPT, 4 partitions\n",
+        b"2026-11-27T18:00:00Z done OK\n",
+        b"garbage line\n",
+        b"",
+    ];
+    let mut rng = Rng(0x51f2_9a44_0bc7_3d6e);
+    for _ in 0..2000 {
+        let seed = seeds[rng.below(seeds.len())];
+        let data = mutate(&mut rng, seed);
+        let text = String::from_utf8_lossy(&data);
+        let _ = parse_line(text.trim_end());
+    }
+}
+
+#[test]
+fn fuzz_fstab_inputs_never_panics() {
+    let seeds: &[&[u8]] = &[
+        b"/dev/vda3",
+        b"UUID=1234-ABCD",
+        b"/",
+        b"/boot/efi",
+        b"Asia/Karachi",
+        b"en_GB.UTF-8",
+    ];
+    let mut rng = Rng(0x2b8e_41d0_6f93_5a17);
+    for _ in 0..2000 {
+        let seed = seeds[rng.below(seeds.len())];
+        let data = mutate(&mut rng, seed);
+        let text = String::from_utf8_lossy(&data);
+        let s = text.trim();
+        // Feed mutated strings into every string-taking fstab
+        // / plan entry point; all must return, never panic.
+        let _ = entry_for(s, Some(s), "/", Filesystem::Ext4);
+        let _ = entry_for(s, None, s, Filesystem::Btrfs);
+        let _ = swap_entry(s, Some(s));
+        let _ = validate_timezone(s);
+        let _ = validate_locale(s);
+        // And a two-entry render (validation runs inside).
+        let entries = vec![
+            entry_for("vda3", Some("1111"), "/", Filesystem::Ext4).unwrap(),
+            entry_for(s, None, "/boot", Filesystem::Ext4)
+                .unwrap_or_else(|_| entry_for("vda2", None, "/boot", Filesystem::Ext4).unwrap()),
+        ];
+        let _ = generate_fstab(&entries);
+    }
+}

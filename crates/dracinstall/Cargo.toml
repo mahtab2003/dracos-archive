@@ -1,0 +1,18 @@
+[package]
+name = "dracinstall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS installer engine (Phase 9 M1): install-plan model + validation, disk probe, fstab generation, read-only dual-boot detection, install log"
+
+[dependencies]
+dracaccount = { path = "../dracaccount" }
+dracdisk = { path = "../dracdisk" }
+
+[[bin]]
+name = "dracinstall"
+path = "src/main.rs"
+
+[lib]
+name = "dracinstall"
+path = "src/lib.rs"

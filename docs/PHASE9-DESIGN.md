@@ -1,0 +1,206 @@
+# Phase 9 — Installer & Live Media (TUI) — Design
+
+Date: 2026-11-27 · Plan refs: §10 Phase 9, §5 Areas O + A + B, §1 budgets, §8 look & feel, §11.
+Phase 8 DONE (TUI edition complete, gate run 4 EXIT=0, commit ebc2d3d).
+
+This phase makes dracOS installable: a live ISO boots to a TUI
+installer, installs Core (+TUI edition) to a real disk in QEMU
+end-to-end, and the installed system boots from that disk to a
+login prompt. It is the first usable milestone (plan §10): an
+installable Core+TUI. All filesystems the plan names for install
+(ext4, btrfs, xfs, FAT32 EFI, swap) plus LUKS2 encryption, and
+dual-boot detection against other operating systems already on
+the disk.
+
+## State carried in
+
+- Phase 8 DONE: `drac-tui` group installs/removes cleanly on a
+  Core system (gate run 4: workspace 715/0, e2e 288/288, QEMU
+  118/118); `dracpkg` groups + signed repos work; `dracdisk`
+  parses GPT/MBR (CRC32-verified), lists block devices from
+  sysfs, and drives mkfs/mount/fsck/resize, LUKS2
+  (cryptsetup 2.8.9 built from source in Phase 4 M4b),
+  snapshots/rollback, quotas, zram.
+- `dracpkg install --root R` / `group install --root R` already
+  install packages into an arbitrary target root (Phase 6) —
+  the installer installs into a mounted target root the same
+  way the rootfs builders stage a sysroot.
+- `dracinit` is PID 1 with service supervision + a root-only
+  control channel (Phase 8 M7); it has NO LUKS unlock support
+  yet — an encrypted root cannot boot until the initramfs can
+  prompt for and open it (M3 work item).
+- Live media does not exist yet: every QEMU boot so far used
+  `-kernel bzImage -initrd initramfs` directly. The live ISO
+  (M5) is the first bootable-media artefact in the project.
+- No bootloader has ever been installed: the kernel is loaded
+  by QEMU, never by GRUB. M4 is the first GRUB work.
+- VPS: 25 GB free (46%) at phase start; host tools present:
+  `grub-install`, `xorriso`, `sgdisk`, `parted`, `sfdisk`,
+  `cryptsetup`. Those host tools are build/test aids only —
+  nothing installed by them ships inside dracOS images except
+  where a milestone explicitly says so (see decision 3).
+- Workspace rule (all phases): stdlib-only Rust, no external
+  crates. The installer engine is a new crate, `dracinstall`,
+  following the `dracdisk` pattern (library + thin CLI; TUI
+  rides in the CLI as a subcommand, per Phase 8 decision 3).
+
+## Design decisions (recorded, owner can veto)
+
+1. **Installer engine is a library (`dracinstall`, M1).** Pure
+   logic first, disk writes second: the install plan model,
+   validation, fstab generation, dual-boot detection and the
+   install log are all testable on the host with no disk
+   attached. The destructive steps (partition, format, mount,
+   install, bootloader) are separate `apply_*` functions that
+   take a validated plan and a target root, so the TUI (M6)
+   and the CLI (`dracinstall install --plan plan.json`) share
+   exactly one implementation. A `--dry-run` mode prints every
+   step without touching a disk.
+2. **Partition tables are written by our own code (M2).**
+   `dracdisk` parses GPT/MBR today; Phase 9 adds builders +
+   writers (protective MBR, primary + backup GPT headers,
+   entry-array CRC32, MBR CHS/LBA fields) in the same crate.
+   Host `sgdisk`/`parted` are used ONLY in tests/fixtures to
+   build comparison images — the installer on the live media
+   never shells out to them. Writer output is verified
+   byte-for-byte against `sgdisk`-created tables in tests.
+3. **GRUB2 is built from source (M4).** The plan (§5A) names
+   GRUB2 as the bootloader and the project discipline is
+   from-source; the GRUB binaries installed into
+   `/boot/grub` on the target disk must be ours, not
+   Debian-built host binaries. Host `grub-install` is used
+   only as a cross-check during M4 development (same
+   `grub.cfg`, same disk, compare boot behaviour). If the
+   from-source build proves impractical on the VPS (missing
+   build deps that cannot be vendored), the fallback is
+   recorded as debt and the owner is told — it is NOT
+   silently swapped in.
+4. **Guided install erases the whole target disk (M2/M6).**
+   The guided flow offers: (a) erase disk + install, (b)
+   install alongside a detected OS into existing free space
+   or an empty partition, (c) manual partitioning. NO
+   partition shrinking/resizing in Phase 9: shrinking NTFS
+   or another OS's filesystem is out of scope and recorded
+   as debt for Phase 15. "Alongside" refuses when there is
+   no suitable free space and says so plainly.
+5. **Encryption is LUKS2 on the root partition only (M2/M3).**
+   EFI system partition stays unencrypted FAT32 (the
+   firmware must read it); `/boot` lives on the encrypted
+   root (GRUB unlocks it — GRUB cryptodisk support) OR as a
+   separate unencrypted ext4 `/boot` — the M4 decision, with
+   the default being separate unencrypted `/boot` (simpler,
+   auditable; GRUB cryptodisk is the stretch goal). The
+   passphrase is asked twice, checked for a minimum length,
+   never written to the install log, and never stored
+   anywhere on the installed system.
+6. **Dual-boot detection is read-only (M1).** The detector
+   scans each partition without mounting it read-write:
+   FAT32/EFI partitions are listed for
+   `EFI/Microsoft/Boot/bootmgfw.efi` (Windows) and
+   `EFI/*/grubx64.efi` / `BOOT/BOOTX64.EFI`; Linux roots are
+   recognised by `/etc/os-release` (ID, NAME, VERSION_ID)
+   read via a read-only mount, plus `/boot/grub/grub.cfg`
+   or `/boot/vmlinuz-*` as corroboration; another dracOS
+   install is `ID=dracos`. Detection never writes, never
+   runs foreign code, and reports "unknown" rather than
+   guessing when the evidence is ambiguous.
+7. **Offline install (M3/M5).** All packages for the chosen
+   edition ride on the live media in a signed repo directory
+   (`/repo` on the ISO); the installer never needs a network.
+   `dracpkg` verifies the repo signature exactly as it does
+   for the Vercel repo (same code path, same key handling).
+   The installed system points at the live Vercel repo
+   afterwards (config written by M3), not at the media.
+8. **Boot unlock prompt lives in the initramfs (M3).**
+   `dracinit` gains an early-boot LUKS unlock step: when the
+   kernel cmdline names a LUKS root (`dracos.root=UUID=…`
+   or `cryptdevice=`), it prompts on the console for the
+   passphrase, opens the device via the cryptsetup binary
+   already in the initramfs, and only then mounts root and
+   continues. A wrong passphrase retries (3 attempts, then
+   drops to the rescue shell). The passphrase is read with
+   terminal echo off and is never logged.
+9. **The live media boots to the installer (M5/M6).** The
+   live initramfs starts `dracinit` with a live target that
+   launches `dracinstall tui` on tty1; Ctrl-Alt-F2 (or the
+   installer's "rescue shell" action) gives a root shell on
+   tty2 — that is the rescue mode the plan names. The live
+   system runs entirely from RAM (initramfs rootfs); the
+   installer's repo is read from the mounted ISO.
+10. **Install log is append-only and survives (M1/M3).**
+    Every installer step logs `timestamp step result` to
+    `/var/log/dracinstall.log` on the target root (and to
+    the live console/serial). Passphrases, keys and key
+    material are never logged. On failure the log is the
+    first thing a bug report asks for; the TUI offers to
+    copy it to a mounted USB stick (stretch, M6).
+11. **OEM mode is deferred (debt, Phase 14).** The plan §5O
+    lists OEM mode; Phase 9 ships the guided/manual install
+    only. OEM (first-boot user creation, pre-installed image
+    for vendors) rides on the same engine in Phase 14 with
+    the GUI installer. Recorded here so it is not silently
+    dropped.
+12. **Budgets (plan §1).** Installed Core ≤ 700 MB disk,
+    Core+TUI ≤ 1.1 GB; live ISO ≤ 1.5 GB; installer idle
+    memory ≤ 110 MB in the guest (same TUI budget as Phase
+    8); install of Core+TUI to a QEMU disk must complete
+    in ≤ 10 minutes wall-clock on the VPS. Budgets are
+    measured in the M7 gate, not asserted.
+
+## Milestones
+
+- **M1 — Installer engine core.** New crate `dracinstall`
+  (lib + thin CLI): install-plan model + validation, disk
+  probe (via `dracdisk` sysfs + table detection), fstab
+  generation, dual-boot detection (read-only, fixture
+  images), install log; unit + fuzz tests (os-release
+  parser, fstab generator); host tests, no disk writes.
+- **M2 — Partition + format.** GPT/MBR writers in
+  `dracdisk` (byte-verified vs `sgdisk`); `dracinstall
+  apply_layout`: create partitions, mkfs (ext4/btrfs/xfs/
+  FAT32/swap), LUKS2 format+open via existing `dracdisk`
+  ops, mount the target tree; host tests on loop images
+  + QEMU smoke (partition a scratch disk in-guest).
+- **M3 — System install into target root.** `dracpkg
+  group install --root` from the signed on-media repo
+  (Core, then `drac-tui` when chosen); base config:
+  hostname, timezone, locale, keyboard, root password +
+  first user (via `dracaccount`/`dracpam` services),
+  `/etc/fstab`, kernel cmdline + initramfs LUKS unlock
+  (decision 8); sysroot smoke.
+- **M4 — Bootloader.** GRUB2 built from source; install
+  BIOS (MBR + core.img) and UEFI (EFI system partition +
+  `grubx64.efi`); `grub.cfg` generation incl. dual-boot
+  entries from M1 detection; QEMU boot from the installed
+  disk (BIOS first, UEFI when OVMF is available).
+- **M5 — Live media.** ISO build (`xorriso`, hybrid
+  BIOS+UEFI): kernel + initramfs + installer + signed
+  on-media repo; live boot in QEMU to the installer on
+  tty1 + rescue shell on tty2; offline install proven
+  (no network in the guest).
+- **M6 — TUI installer front-end.** `dracinstall tui`
+  on `dractui`: welcome → disk → layout (erase/alongside/
+  manual) → encryption → user/timezone → edition →
+  summary → progress → done/reboot; host pty e2e +
+  in-guest run over the serial console.
+- **M7 — Gate.** Full QEMU end-to-end matrix: install
+  Core+TUI to a blank disk (ext4, btrfs, LUKS), reboot
+  from disk to login; dual-boot scenario (pre-seeded
+  fake Windows + other-Linux disk); power cut mid-install
+  (partial install detected, re-install succeeds);
+  corrupt repo index refused; full-disk refusal; budgets
+  measured; security review + docs/PHASE9-REPORT.md +
+  commit.
+
+## Debt carried into Phase 9
+
+- `dracpkg tui` Result-overlay leak (Phase 8 M5 re-verify
+  needed); `truncate_left` head-cut; control channel
+  boot-closure-only; `dracaccount` clippy failure
+  (pre-existing); glibc 2.44 5 CVEs / zstd CVE-2026-124851
+  / xfs_admin CVE-2026-108472; test-image default
+  passwords; hand-rolled crypto review before release.
+- NEW (this phase): no partition shrink for "alongside"
+  (decision 4); OEM mode deferred to Phase 14
+  (decision 11); GRUB cryptodisk unlock is a stretch goal
+  behind the separate-`/boot` default (decision 5).

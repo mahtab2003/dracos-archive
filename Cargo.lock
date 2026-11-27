@@ -75,6 +75,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dracinstall"
+version = "0.1.0"
+dependencies = [
+ "dracaccount",
+ "dracdisk",
+]
+
+[[package]]
 name = "drackey"
 version = "0.1.0"
 dependencies = [
