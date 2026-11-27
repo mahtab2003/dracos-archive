@@ -458,19 +458,27 @@ BOOTX64_RC=$?
 echo "M5-BOOTX64-EXIT=$BOOTX64_RC" | tee -a "$LOG"
 [ "$BOOTX64_RC" -ne 0 ] && { cat /tmp/p9m5-bootx64.out; FAIL=1; }
 head -c 2 "$WORK/BOOTX64.EFI" | grep -q MZ || { echo "M5-BOOTX64-MZ-FAIL: BOOTX64.EFI has no MZ header"; FAIL=1; }
-# ESP image (32 MB FAT32): EFI/BOOT/BOOTX64.EFI (fallback path the
+# ESP image (64 MB FAT32): EFI/BOOT/BOOTX64.EFI (fallback path the
 # firmware finds) + EFI/dracos/grub.cfg (the prefix's config).
-dd if=/dev/zero of="$WORK/esp.img" bs=1M count=32 2>/dev/null
+# 64 MB, NOT 32: FAT32 needs >= 65525 clusters and mformat -F
+# refused the 32 MB image with "Too few clusters for 32 bit fat"
+# (run 2) — the failure then left a zero-filled esp.img in the ISO
+# while xorriso still exited 0, so a bad ESP must fail the build
+# here, fast, instead of continuing.
+dd if=/dev/zero of="$WORK/esp.img" bs=1M count=64 2>/dev/null
 mformat -i "$WORK/esp.img" -F :: > /tmp/p9m5-mformat.out 2>&1
 MFORMAT_RC=$?
 echo "M5-MFORMAT-EXIT=$MFORMAT_RC" | tee -a "$LOG"
-[ "$MFORMAT_RC" -ne 0 ] && { cat /tmp/p9m5-mformat.out; FAIL=1; }
-mmd -i "$WORK/esp.img" ::/EFI
-mmd -i "$WORK/esp.img" ::/EFI/BOOT
-mmd -i "$WORK/esp.img" ::/EFI/dracos
-mcopy -i "$WORK/esp.img" "$WORK/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
-mcopy -i "$WORK/esp.img" "$WORK/BOOTX64.EFI" ::/EFI/dracos/grubx64.efi
-mcopy -i "$WORK/esp.img" "$ISO_ROOT/boot/grub/grub.cfg" ::/EFI/dracos/grub.cfg
+[ "$MFORMAT_RC" -ne 0 ] && { cat /tmp/p9m5-mformat.out; echo "M5-ESP-FAIL: cannot format the ESP image"; exit 1; }
+ESP_RC=0
+mmd -i "$WORK/esp.img" ::/EFI || ESP_RC=1
+mmd -i "$WORK/esp.img" ::/EFI/BOOT || ESP_RC=1
+mmd -i "$WORK/esp.img" ::/EFI/dracos || ESP_RC=1
+mcopy -i "$WORK/esp.img" "$WORK/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI || ESP_RC=1
+mcopy -i "$WORK/esp.img" "$WORK/BOOTX64.EFI" ::/EFI/dracos/grubx64.efi || ESP_RC=1
+mcopy -i "$WORK/esp.img" "$ISO_ROOT/boot/grub/grub.cfg" ::/EFI/dracos/grub.cfg || ESP_RC=1
+echo "M5-ESP-FILL-EXIT=$ESP_RC" | tee -a "$LOG"
+[ "$ESP_RC" -ne 0 ] && { echo "M5-ESP-FAIL: could not populate the ESP image"; exit 1; }
 cp "$WORK/esp.img" "$ISO_ROOT/EFI/esp.img"
 echo "ESP image: $(du -h "$ISO_ROOT/EFI/esp.img" | cut -f1), BOOTX64.EFI $(stat -c %s "$WORK/BOOTX64.EFI") bytes" | tee -a "$LOG"
 
@@ -495,7 +503,12 @@ xorriso -indev "$ISO_OUT" -report_el_torito as_mkisofs > /tmp/p9m5-eltorito-repo
 grep -q "eltorito.img" /tmp/p9m5-eltorito-report.out || { echo "M5-ELTORITO-REPORT-FAIL: BIOS boot image not in El Torito catalog"; cat /tmp/p9m5-eltorito-report.out; FAIL=1; }
 grep -q "esp.img" /tmp/p9m5-eltorito-report.out || { echo "M5-ELTORITO-REPORT-FAIL: UEFI boot image not in El Torito catalog"; cat /tmp/p9m5-eltorito-report.out; FAIL=1; }
 echo "M5-ELTORITO-REPORT-OK (BIOS + UEFI boot images in the catalog)" | tee -a "$LOG"
-ISO_DRAC_COUNT=$(xorriso -indev "$ISO_OUT" -find /repo -name '*.drac' 2>/dev/null | grep -c '\.drac$')
+# xorriso -find prints each match as a quoted path ('/repo/...drac'),
+# so grep -c '\.drac$' can never match (the line ends with a quote)
+# — run 2 counted 0 although all 20 packages were in the ISO.
+# Count the output lines instead (verified live against the run-2
+# ISO: 20).
+ISO_DRAC_COUNT=$(xorriso -indev "$ISO_OUT" -find /repo -name '*.drac' 2>/dev/null | wc -l)
 echo "M5-ISO-DRAC-COUNT=$ISO_DRAC_COUNT (expect 20)" | tee -a "$LOG"
 [ "$ISO_DRAC_COUNT" -eq 20 ] || { echo "M5-ISO-DRAC-FAIL"; FAIL=1; }
 sgdisk -p "$ISO_OUT" > /tmp/p9m5-sgdisk.out 2>&1
