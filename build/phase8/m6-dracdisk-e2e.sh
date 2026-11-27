@@ -7,6 +7,10 @@
 # §A basics (views, help, resize, quit marker)
 # §B mount prompt + non-root refusal — non-root only
 # §C format gates (wrong name refused, right name → non-root refusal) — non-root only
+# NOTE: devices sort by name (loop0, vda, zram0), so the Devices rows
+# are loop0 / vda / vda1 / vda2 / zram0 — TWO Downs from the top land
+# on vda1. One Down lands on vda (a whole device: `m` only flashes
+# "select a partition"), which is exactly how verify run 1 failed.
 # §D unmount confirm + non-root refusal — non-root only
 # §E refusals + --help (non-tty, unknown TERM, too small)
 # Per-check output lives under a mktemp ROOT (never fixed /tmp
@@ -131,6 +135,7 @@ echo "--- §B mount prompt + refusal ---" >>"$OUT"
 script b <<'EOS'
 WAIT dracdisk tui
 SEND \x1b[B
+SEND \x1b[B
 WAIT mounted on / (ext4)
 SEND m
 WAIT Mountpoint for /dev/vda1
@@ -147,6 +152,7 @@ check_grep "§B mount refusal names the CLI command" "$ROOT/b.out" "dracdisk mou
 echo "--- §C format gates ---" >>"$OUT"
 script c <<'EOS'
 WAIT dracdisk tui
+SEND \x1b[B
 SEND \x1b[B
 SEND f
 WAIT Filesystem type for /dev/vda1
