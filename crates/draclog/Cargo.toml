@@ -12,3 +12,6 @@ path = "src/main.rs"
 [lib]
 name = "draclog"
 path = "src/lib.rs"
+
+[dependencies]
+dractui = { path = "../dractui" }

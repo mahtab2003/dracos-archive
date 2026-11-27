@@ -78,7 +78,7 @@ step_build() {
     cargo build --release --workspace 2>&1 | tee "$LOG.build"
   test "${PIPESTATUS[0]}" -eq 0 || { echo "CARGO BUILD FAILED"; exit 1; }
   echo "=== cargo build exit 0 ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracfm-tui dracedit; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracfm-tui dracedit dracmon-tui; do
     [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
     echo "$b: $(stat -c %s "$OUT/$b") bytes"
   done
@@ -90,11 +90,11 @@ step_verify() {
   [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== linkage (readelf -d NEEDED) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracfm-tui dracedit; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracfm-tui dracedit dracmon-tui; do
     echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracfm-tui dracedit; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracfm-tui dracedit dracmon-tui; do
     max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "$b: max $max"
     case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
@@ -256,6 +256,23 @@ EOF
   grep -q "not ttys" "$SMOKE5/notty.out" || { echo "dracedit non-tty refusal lacks the message"; cat "$SMOKE5/notty.out"; rm -rf "$SMOKE5"; exit 1; }
   echo "dracedit --help + non-tty refusal under sysroot loader: OK"
   rm -rf "$SMOKE5"
+  echo "=== dracmon-tui + draclog view smoke (sysroot loader) ==="
+  # Phase 8 M4: the sysroot dracmon-tui prints --help under the
+  # sysroot loader and refuses a non-tty stdin; the sysroot
+  # draclog answers `view --help`. Outputs live under a mktemp
+  # dir, never fixed /tmp paths (Phase 7 lesson).
+  SMOKE6=$(mktemp -d /tmp/p8m4-smoke.XXXXXX)
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracmon-tui" --help > "$SMOKE6/help.out" 2>&1 \
+    || { echo "dracmon-tui --help smoke FAILED"; cat "$SMOKE6/help.out"; rm -rf "$SMOKE6"; exit 1; }
+  grep -q "usage: dracmon-tui" "$SMOKE6/help.out" || { echo "dracmon-tui --help output lacks usage"; cat "$SMOKE6/help.out"; rm -rf "$SMOKE6"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracmon-tui" < /dev/null > "$SMOKE6/notty.out" 2>&1 \
+    && { echo "FAIL: sysroot dracmon-tui accepted a non-tty"; rm -rf "$SMOKE6"; exit 1; }
+  grep -q "not ttys" "$SMOKE6/notty.out" || { echo "dracmon-tui non-tty refusal lacks the message"; cat "$SMOKE6/notty.out"; rm -rf "$SMOKE6"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" "$OUT/draclog" view --help > "$SMOKE6/view-help.out" 2>&1 \
+    || { echo "draclog view --help smoke FAILED"; cat "$SMOKE6/view-help.out"; rm -rf "$SMOKE6"; exit 1; }
+  grep -q "usage: draclog view" "$SMOKE6/view-help.out" || { echo "draclog view --help output lacks usage"; cat "$SMOKE6/view-help.out"; rm -rf "$SMOKE6"; exit 1; }
+  echo "dracmon-tui --help + non-tty refusal + draclog view --help under sysroot loader: OK"
+  rm -rf "$SMOKE6"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 

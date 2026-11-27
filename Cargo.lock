@@ -82,6 +82,16 @@ dependencies = [
 [[package]]
 name = "draclog"
 version = "0.1.0"
+dependencies = [
+ "dractui",
+]
+
+[[package]]
+name = "dracmon-tui"
+version = "0.1.0"
+dependencies = [
+ "dractui",
+]
 
 [[package]]
 name = "dracnet"

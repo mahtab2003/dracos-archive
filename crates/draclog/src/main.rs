@@ -21,6 +21,8 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod view;
+
 const DEFAULT_FILE: &str = "/run/draclog/dracinit.log";
 
 fn print_help() {
@@ -35,6 +37,7 @@ fn print_help() {
     println!(
         "    draclog audit append --actor <a> --event <e> --subject <s> --result <r> [--detail <d>]"
     );
+    println!("    draclog view [--file <journal>] [--audit-file <path>]");
     println!();
     println!("OPTIONS:");
     println!("    --file <path>    Log file to read (default: {DEFAULT_FILE})");
@@ -50,6 +53,10 @@ fn print_help() {
     println!("    The audit log defaults to /var/log/dracaudit.log (DRAC_AUDIT_LOG overrides).");
     println!("    verify replays the hash chain and exits 1 on any break; append records one");
     println!("    event (actor/event/subject/result/detail). Never pass a secret as detail.");
+    println!();
+    println!("VIEW:");
+    println!("    view opens the journal + audit log in one scrollable TUI with the audit");
+    println!("    hash-chain status in the header. Needs a terminal; see `draclog view --help`.");
 }
 
 struct Opts {
@@ -119,6 +126,15 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("audit") {
         return run_audit(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("view") {
+        // view is a TUI: it owns its exit code (0 on a clean quit,
+        // 1 on a refusal or I/O error) and prints its own help.
+        let code = view::run_view(&args[1..]);
+        if code == 0 {
+            return Ok(());
+        }
+        return Err("view exited with an error (see above)".to_string());
     }
     let opts = parse_args(&args)?;
     let (records, skipped) = read_records(&opts.file)

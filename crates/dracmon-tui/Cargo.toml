@@ -1,0 +1,17 @@
+[package]
+name = "dracmon-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS system monitor TUI: /proc CPU/mem/process table with sort, filter and kill over the dractui framework — stdlib only, no external crates"
+
+[lib]
+name = "dracmon_tui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dracmon-tui"
+path = "src/bin/dracmon-tui.rs"
+
+[dependencies]
+dractui = { path = "../dractui" }
