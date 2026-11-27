@@ -304,7 +304,10 @@ sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
   /usr/bin/dracinstall --help >"$LOG.install-help" 2>&1 || SMOKE_RC=1
 grep -q "dracinstall install" "$LOG.install-help" || SMOKE_RC=1
 sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
-  /usr/bin/dracgetty --help >"$LOG.getty-help" 2>&1 || SMOKE_RC=1
+  /sbin/dracgetty --help >"$LOG.getty-help" 2>&1 || SMOKE_RC=1
+# NOTE: dracgetty lives in /sbin (like dracinit/draclogin/dracdev),
+# NOT /usr/bin — the run-1 build failed its smoke here with
+# "can't execute '/usr/bin/dracgetty': No such file or directory".
 grep -q "\-\-exec" "$LOG.getty-help" || SMOKE_RC=1
 sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
   /usr/sbin/cryptsetup --version >"$LOG.crypt-ver" 2>&1 || SMOKE_RC=1
