@@ -187,6 +187,12 @@ TERM=xterm-256color "$ED" "$FIXA/a.txt" < /dev/null >"$ROOT/f.out" 2>"$ROOT/f.er
 FRC=$?
 check "§F non-tty exit 1" test "$FRC" -eq 1
 check_grep "§F not-a-tty message" "$ROOT/f.err" "not ttys"
+# Regression (Phase 8 M3 verify): a directory argument must not
+# shadow the non-tty refusal — the sysroot smoke runs
+# `dracedit /tmp` with stdin /dev/null and expects "not ttys".
+TERM=xterm-256color "$ED" /tmp < /dev/null >"$ROOT/f0.out" 2>"$ROOT/f0.err"
+check "§F directory + non-tty exit 1" test "$?" -eq 1
+check_grep "§F directory + non-tty message" "$ROOT/f0.err" "not ttys"
 "$ED" --help >"$ROOT/f2.out" 2>"$ROOT/f2.err"
 check "§F --help exit 0" test "$?" -eq 0
 check_grep "§F --help usage" "$ROOT/f2.out" "usage: dracedit"
@@ -196,9 +202,15 @@ check_grep "§F --version prints version" "$ROOT/f2b.out" "dracedit 0.1.0"
 "$ED" >"$ROOT/f2c.out" 2>"$ROOT/f2c.err"
 check "§F no-arg exit 1" test "$?" -eq 1
 check_grep "§F no-arg usage" "$ROOT/f2c.err" "usage: dracedit"
-TERM=xterm-256color "$ED" "$FIXBIN/bin.dat" < /dev/null >"$ROOT/f3.out" 2>"$ROOT/f3.err"
+# The binary refusal is exercised under a pty: since the terminal
+# is entered before the file is loaded, a non-tty run would report
+# "not ttys" instead of "not a text file".
+script f-bin <<'EOS'
+WAIT not a text file
+EOS
+TERM=xterm-256color python3 "$DRIVER" 80 24 "$ROOT/f-bin.script" -- "$ED" "$FIXBIN/bin.dat" >"$ROOT/f3.out" 2>"$ROOT/f3.err"
 check "§F binary file exit 1" test "$?" -eq 1
-check_grep "§F binary refusal message" "$ROOT/f3.err" "not a text file"
+check_grep "§F binary refusal message" "$ROOT/f3.out" "not a text file"
 script f-term <<'EOS'
 WAIT does not know terminal type
 EOS

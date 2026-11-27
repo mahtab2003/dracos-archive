@@ -235,17 +235,23 @@ fn run() -> i32 {
             return 1;
         }
     };
-    let ed = match Editor::load(&path) {
-        Ok(e) => e,
-        Err(e) => {
-            eprintln!("dracedit: cannot open {}: {e}", path.display());
-            return 1;
-        }
-    };
+    // The terminal comes first: a non-tty invocation must report
+    // "not ttys" whatever the file argument is (a directory argument
+    // must not shadow the refusal with "Is a directory"). This is
+    // the dracfm-tui order. `Terminal` restores termios on drop, so
+    // a load failure after a successful enter still leaves the
+    // terminal clean.
     let mut term = match Terminal::enter() {
         Ok(t) => t,
         Err(e) => {
             eprintln!("dracedit: {e}");
+            return 1;
+        }
+    };
+    let ed = match Editor::load(&path) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("dracedit: cannot open {}: {e}", path.display());
             return 1;
         }
     };
