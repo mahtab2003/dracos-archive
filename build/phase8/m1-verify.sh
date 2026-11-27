@@ -34,6 +34,18 @@ bash build/phase8/m1-dractui-e2e.sh ./target/debug/dractui-demo
 E2E_RC=$?
 echo "M1-E2E-EXIT=$E2E_RC"
 [ "$E2E_RC" -ne 0 ] && FAIL=1
+# DEBUG BUILD: the regression e2e scripts invoke plain binaries under
+# target/debug/ (dracbox, draclog, dracinit, dracgetty, draclogin).
+# cargo test --workspace does NOT materialise all of them — after the
+# Phase 8 cleanup deleted target/debug, verify run 1 proved dracbox /
+# draclog / draclogin were missing (46/52 m6 + most m5 audit checks
+# failing "No such file or directory") while the other crates' binaries
+# were rebuilt by the test step. Build every debug binary explicitly
+# here; never rely on the test step to populate target/debug/.
+cargo build --workspace 2>&1 | tail -2
+DEBUGBUILD_RC=${PIPESTATUS[0]}
+echo "DEBUG-BUILD-EXIT=$DEBUGBUILD_RC"
+[ "$DEBUGBUILD_RC" -ne 0 ] && FAIL=1
 bash build/phase7/m6-dracbox-e2e.sh ./target/debug/dracbox ./target/debug/draclog
 M6_RC=$?
 echo "M6-E2E-REGRESSION-EXIT=$M6_RC"
