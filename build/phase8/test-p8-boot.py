@@ -397,7 +397,7 @@ def scenario_main(guest, chk):
                       "dracpkg group list RC=0")
     if ok:
         chk.record("group list shows real drac-tui (4 members)",
-                   "drac-tui: dracfm-tui, dracedit, dracmon-tui, dracsettings-tui"
+                   "drac-tui: dracedit, dracfm-tui, dracmon-tui, dracsettings-tui"
                    in guest.buf[mark:].decode(errors="replace"))
     ok, mark = run_rc(guest, chk,
                       f"dracpkg group install drac-tui --repo {REPO_TUI}",

@@ -20,8 +20,10 @@
 #     `.drac` packages for the four TUI binaries (built with
 #     `dracpkg build` from the sysroot binaries, the mkpkg_bin
 #     pattern from Phase 6 M6) + a signed groups.toml with the REAL
-#     group: `drac-tui = [dracfm-tui, dracedit, dracmon-tui,
-#     dracsettings-tui]`. The old test-only group ([draclog,
+#     group: `drac-tui = [dracedit, dracfm-tui, dracmon-tui,
+#     dracsettings-tui]` — byte-sorted, as repo-index requires
+#     (finish_group: strictly increasing members; "dracedit" <
+#     "dracfm-tui" because 'e' < 'f'). The old test-only group ([draclog,
 #     hello-drac]) is replaced by the real one in this repo; the
 #     p6m6 repos under /opt are inherited unchanged from the base.
 #     The subcommand TUIs (dracpkg/dracnet/dracdisk tui, draclog
@@ -185,7 +187,7 @@ EOS
   cat > "$WORK/repo-tui/stable/x86_64/groups.toml" <<'EOF'
 # dracOS package groups — Phase 8 gate fixture (real drac-tui group).
 [drac-tui]
-packages = ["dracfm-tui", "dracedit", "dracmon-tui", "dracsettings-tui"]
+packages = ["dracedit", "dracfm-tui", "dracmon-tui", "dracsettings-tui"]
 EOF
   $DRACPKG_RUN repo-index "$WORK/repo-tui/stable/x86_64" --key "$KEY" \
     --channel stable --generated 2026-11-27 \
@@ -230,7 +232,7 @@ EOF
   sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
     /usr/bin/dracpkg group list --state-dir /tmp/p8-smoke-state \
     >"$LOG.group" 2>&1 || SMOKE_RC=1
-  grep -q "drac-tui: dracfm-tui, dracedit, dracmon-tui, dracsettings-tui" "$LOG.group" || SMOKE_RC=1
+  grep -q "drac-tui: dracedit, dracfm-tui, dracmon-tui, dracsettings-tui" "$LOG.group" || SMOKE_RC=1
   sudo -n rm -rf "$DST/tmp/p8-smoke-state"
   sudo -n umount "$DST/proc" "$DST/dev" || { echo "WARNING: could not unmount chroot /proc + /dev" | tee -a "$LOG"; SMOKE_RC=1; }
   [ "$SMOKE_RC" = "0" ] || { echo "chroot TUI repo smoke failed:"; cat "$LOG.info" "$LOG.update" "$LOG.search" "$LOG.group"; exit 1; }
