@@ -533,6 +533,14 @@ prompts, an audit log, and the `dracbox` sandbox wrapper.
   was expanded by the outer shell (0 from `cd`) before
   screen started (same always-0 class as the M6 verify bug);
   the wrapper now single-quotes the inner bash -c.
+  **QEMU RUN 3 DONE 2026-11-27 (P7-BOOT3-EXIT=0): main 79/79,
+  powercut 9/9, powercut-boot2 14/14, bad-passwd 3/3
+  (105/105).** Sysroot rebuild run 5 EXIT=0 → rootfs build
+  run 5 EXIT=0 (initramfs 32,933,234 B, 693 entries) → boot
+  run 3. All run-2 fixes verified genuinely in the guest
+  (dracpol RC + decision word, all 7 drackey checks on the
+  8-char password, dracsh `!` parser, ro-root RC=1 under
+  dracsh, dracdod running at boot). **M6 DONE.**
 - **M7 — Gate.** `build/phase7/run-p7-gate.sh`; security review;
   `docs/PHASE7-REPORT.md`; commit. Phase 7 DONE only when the gate
   passes (rule 4).
