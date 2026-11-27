@@ -1,0 +1,17 @@
+[package]
+name = "dracfm-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS file manager TUI: two-pane directory browser over the dractui framework — stdlib only, no external crates"
+
+[lib]
+name = "dracfm_tui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dracfm-tui"
+path = "src/bin/dracfm-tui.rs"
+
+[dependencies]
+dractui = { path = "../dractui" }

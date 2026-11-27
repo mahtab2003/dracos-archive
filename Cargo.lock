@@ -49,6 +49,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dracfm-tui"
+version = "0.1.0"
+dependencies = [
+ "dractui",
+]
+
+[[package]]
 name = "dracinit"
 version = "0.1.0"
 dependencies = [
