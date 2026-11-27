@@ -27,9 +27,12 @@
 #     hello-drac]) is replaced by the real one in this repo; the
 #     p6m6 repos under /opt are inherited unchanged from the base.
 #     The subcommand TUIs (dracpkg/dracnet/dracdisk tui, draclog
-#     view) ride in their Core host packages, already in the image,
-#     so they are NOT group members (repo-index refuses a member
-#     that is not in the index).
+#     view) ride in their Core host packages, so they are NOT group
+#     members (repo-index refuses a member that is not in the index)
+#     — but those host packages are REFRESHED from the fresh sysroot
+#     build below: the p7m6 staging predates Phase 8 M4–M7, and gate
+#     run 2 proved its dracinit/dracpkg/dracnet/dracdisk/draclog are
+#     stale (no `dracinit ctl`, no `tui` subcommands at all).
 #   - the repo signing pubkey is inherited from the p6m6 base
 #     (/usr/share/dracpkg/dracos-repo-signing.pub) and asserted here.
 #
@@ -80,6 +83,45 @@ build() {
   # target file. Record busybox's size now and verify it after.
   BUSYBOX_SIZE=$(stat -c %s "$DST/bin/busybox")
 
+  # Refresh the Core workspace binaries from the fresh sysroot
+  # build (the gate's sysroot-build step runs before this one). The
+  # p7m6 staging predates Phase 8 M4–M7, so its dracinit, dracpkg,
+  # dracnet, dracdisk, draclog and the other workspace binaries are
+  # stale — gate run 2 proved it in the guest ("dracinit: unknown
+  # argument 'ctl'"; dracpkg/dracnet usage with no `tui` line). The
+  # refresh copies ONLY over a regular file that already exists in
+  # the staging: it never creates a new entry (so the four TUI
+  # binaries stay absent — the Core-state invariant below) and it
+  # never follows a destination symlink (busybox applets are
+  # symlinks; plain cp would clobber the busybox target — the same
+  # cp-dereference class as the guard above). md5 is logged per
+  # file so a stale binary can never slip through silently again.
+  REFRESHED=""
+  for src in "$BIN"/*; do
+    [ -f "$src" ] || continue
+    [ -x "$src" ] || continue
+    name="$(basename "$src")"
+    for d in usr/bin sbin bin usr/sbin; do
+      dst="$DST/$d/$name"
+      if [ -f "$dst" ] && [ ! -L "$dst" ]; then
+        old_md5=$(sudo -n md5sum "$dst" | cut -d' ' -f1)
+        sudo -n cp "$src" "$dst" || { echo "refresh copy failed: $name -> $d"; exit 1; }
+        sudo -n chmod 755 "$dst"
+        new_md5=$(sudo -n md5sum "$dst" | cut -d' ' -f1)
+        sys_md5=$(md5sum "$src" | cut -d' ' -f1)
+        [ "$new_md5" = "$sys_md5" ] || { echo "FATAL: refreshed $d/$name does not match sysroot ($new_md5 != $sys_md5)"; exit 1; }
+        if [ "$old_md5" = "$new_md5" ]; then
+          echo "  refresh $d/$name: unchanged ($old_md5)" >> "$LOG"
+        else
+          echo "  refresh $d/$name: $old_md5 -> $new_md5" >> "$LOG"
+          REFRESHED="$REFRESHED $name"
+        fi
+        break
+      fi
+    done
+  done
+  echo "refreshed Core binaries from sysroot:$REFRESHED" | tee -a "$LOG"
+
   # The four TUI binaries are NOT installed in the image (see header):
   # assert the base does not already carry them, so the driver's
   # Core-state check cannot pass vacuously on a stale copy.
@@ -120,7 +162,11 @@ build() {
     done
     echo "$added"
   }
-  for b in dracfm-tui dracedit dracmon-tui dracsettings-tui; do
+  # NEEDED libs for the four TUI binaries AND every refreshed Core
+  # binary (a refreshed binary may need a lib the staging lacks —
+  # same rule as the TUI binaries: run the loop over the sysroot
+  # binary directly, never over the installed copy).
+  for b in dracfm-tui dracedit dracmon-tui dracsettings-tui $REFRESHED; do
     copy_needed_of "$BIN/$b" >/dev/null
   done
   while true; do

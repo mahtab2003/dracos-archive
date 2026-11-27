@@ -283,12 +283,25 @@ def run_tui(guest, chk, launch, waits, keys, quit_marker, name,
     send_marked, so the mark covers the app's whole run."""
     mark = send_marked(guest, launch + "\n")
     ok = True
-    for w in waits:
-        got = wait_screen(guest, mark, w, timeout=30)
-        chk.record(f"{name}: screen shows {w!r}", got)
-        ok = ok and got
-        if not got:
-            break
+    # The TUI must actually enter the alternate screen. Without
+    # this, a failed launch that prints usage (or an error) on the
+    # main screen passes the `waits` vacuously: the reconstructed
+    # screen still holds the echoed command line, which contains
+    # the app name (gate run 2: stale dracpkg/dracnet printed usage
+    # yet "screen shows 'dracpkg tui'" / "'lo'" PASSED on the echo).
+    # Every dractui app enters the alt screen in Terminal::enter.
+    time.sleep(1.0)
+    guest._drain()
+    entered = b"\x1b[?1049h" in guest.buf[mark:]
+    chk.record(f"{name}: entered alternate screen", entered)
+    ok = ok and entered
+    if entered:
+        for w in waits:
+            got = wait_screen(guest, mark, w, timeout=30)
+            chk.record(f"{name}: screen shows {w!r}", got)
+            ok = ok and got
+            if not got:
+                break
     if ok:
         for k, pause in keys:
             guest.send(k)
@@ -302,23 +315,36 @@ def run_tui(guest, chk, launch, waits, keys, quit_marker, name,
     if ok:
         guest.send(quit_key)
         time.sleep(0.5)
-        got = expect_fresh(guest, re.escape(quit_marker) + r"\r\n",
+        # The marker is followed by CRLF for the bare markers, but
+        # dracfm-tui prints `FM-QUIT-OK <cwd>` and dracedit prints
+        # `EDIT-QUIT-OK <path>` (by design, documented in their
+        # crate headers) — gate run 2 failed both on a marker +
+        # `\r\n` regex that could never match. Accept any
+        # whitespace (or end of stream) after the marker.
+        got = expect_fresh(guest, re.escape(quit_marker) + r"(?:\s|$)",
                            mark, timeout=quit_timeout)
         chk.record(f"{name}: quit marker {quit_marker}", got)
         ok = ok and got
-    else:
-        # The app is (probably) still running and holding the
+    elif entered:
+        # The app started and is (probably) still holding the
         # console: try `q` / Ctrl-Q once so the next step can
         # proceed instead of cascading every later check.
         guest.send("q")
         time.sleep(0.5)
         guest.send("\x11")
         time.sleep(0.5)
+    # else: the app never started, so the prompt is already clean —
+    # send NO recovery keys; they would be typed as a command line.
     # Shell back? A fresh prompt that accepts input proves the
     # terminal was restored (a TUI that dies leaving raw mode set
-    # swallows the echo).
+    # swallows the echo). The marker must appear as its own output
+    # line: the bare string also occurs in the echoed command line
+    # itself, and gate run 2 passed this check vacuously on the
+    # "2qecho ...-BACK-OK: command not found" echo.
     mark2 = send_marked(guest, f"echo {name}-BACK-OK\n")
-    got = expect_fresh(guest, f"{name}-BACK-OK", mark2, timeout=30)
+    got = expect_fresh(guest,
+                       r"\r\n" + re.escape(f"{name}-BACK-OK") + r"\r\n",
+                       mark2, timeout=30)
     chk.record(f"{name}: shell accepts input after quit", got)
     return ok and got
 
@@ -452,7 +478,11 @@ def scenario_main(guest, chk):
     # dracmon-tui: also read its own RSS from the process table while
     # it runs — a genuine in-guest per-app measurement.
     mark = send_marked(guest, "dracmon-tui\n")
-    mon_ok = wait_screen(guest, mark, "dracmon-tui", timeout=30)
+    time.sleep(1.0)
+    guest._drain()
+    mon_entered = b"\x1b[?1049h" in guest.buf[mark:]
+    chk.record("dracmon-tui: entered alternate screen", mon_entered)
+    mon_ok = wait_screen(guest, mark, "dracmon-tui", timeout=30) and mon_entered
     chk.record("dracmon-tui: screen shows dracmon-tui", mon_ok)
     mon_ok = wait_screen(guest, mark, "PID", timeout=30) and mon_ok
     chk.record("dracmon-tui: screen shows process table", mon_ok)
@@ -462,8 +492,12 @@ def scenario_main(guest, chk):
         guest._drain()
         scr = screen_since(guest, mark)
         for row in scr.text().splitlines():
+            # The selected row carries the `>` cursor in column 0
+            # (gate run 2: the dracmon-tui row is selected, so the
+            # old `^\s*(\d+)` never matched and the RSS read failed
+            # although the table was on screen).
             mm = re.match(
-                r"\s*(\d+)\s+\S+\s+[\d.]+\s+[\d.]+\s+"
+                r"\s*>?\s*(\d+)\s+\S+\s+[\d.]+\s+[\d.]+\s+"
                 r"(\d+(?:\.\d+)?)([KM])\s+(\S.*)$", row)
             if mm and "dracmon-tui" in mm.group(4):
                 val = float(mm.group(2))
@@ -476,13 +510,21 @@ def scenario_main(guest, chk):
         if rss_kb is None:
             chk.record("dracmon-tui RSS parsed from its process table",
                        False)
-    guest.send("q")
-    time.sleep(0.5)
-    got = expect_fresh(guest, r"MON-QUIT-OK\r\n", mark, timeout=30)
+    if mon_ok:
+        guest.send("q")
+        time.sleep(0.5)
+    elif mon_entered:
+        # Started but the table never showed: try to quit so the
+        # next step can proceed instead of cascading.
+        guest.send("q")
+        time.sleep(0.5)
+    # else: never started — send no keys at the shell prompt.
+    got = expect_fresh(guest, r"MON-QUIT-OK(?:\s|$)", mark, timeout=30)
     chk.record("dracmon-tui: quit marker MON-QUIT-OK", got)
     mark2 = send_marked(guest, "echo dracmon-tui-BACK-OK\n")
     chk.record("dracmon-tui: shell accepts input after quit",
-               expect_fresh(guest, "dracmon-tui-BACK-OK", mark2, timeout=30))
+               expect_fresh(guest, r"\r\ndracmon-tui-BACK-OK\r\n",
+                            mark2, timeout=30))
 
     run_tui(guest, chk, "dracsettings-tui",
             ["dracsettings-tui", "Hostname:"],
