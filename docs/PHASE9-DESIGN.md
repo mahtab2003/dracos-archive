@@ -248,7 +248,14 @@ the disk.
   on-media repo; live boot in QEMU to the installer on
   tty1 + rescue shell on tty2; offline install proven
   (no network in the guest).
-  - IMPLEMENTED 2026-11-28 (build pending): `dracgetty
+  - IMPLEMENTED 2026-11-28, BUILD DONE (run 4, M5-BUILD-EXIT=0):
+    ISO `images/x86_64/dracos-live-0.1.0-x86_64.iso` 225M,
+    initramfs-live 38M, signed on-media repo 20 packages, hybrid
+    BIOS+UEFI, GPT hybrid. Build triages: chroot smoke used the
+    wrong dracgetty path (/usr/bin, is /sbin); 32 MB ESP too small
+    for FAT32 (now 64 MB, fail fast on mformat); `cp -a` into a
+    stale $ISO_ROOT nested the GRUB trees (now wiped + asserted).
+    `dracgetty
     --exec PROGRAM [ARGS...]` runs a program as root on a
     tty with no login prompt (live media only — the header
     comment forbids it in multi-user.target units; the
@@ -280,6 +287,18 @@ the disk.
     the installer is pointed at the mounted ISO path
     with --grub-pc-dir/--grub-efi-dir. Budgets: ISO ≤
     1.5 GB (asserted in the build).
+    DEBT (found while designing the M5 verify, blocks the
+    offline-install proof): the live rootfs has NO mkfs.ext4 /
+    mkfs.btrfs / mkfs.xfs — only busybox mkfs.ext2/vfat/minix +
+    mkswap + partprobe. `dracinstall apply-layout` shells out
+    to `mkfs.{fstype}`, so no in-guest install can format a
+    root filesystem today. The Phase 4 from-source tools are
+    gone from the VPS (staging cleaned); the sources survive
+    under build/phase4/sources/. Fix: rebuild e2fsprogs +
+    btrfs-progs + xfsprogs against the sysroot and stage the
+    binaries (+ e2fsck/fsck.ext4 and their libs) into the live
+    rootfs via the builder, then re-run the build and write
+    m5-verify.sh.
 - **M6 — TUI installer front-end.** `dracinstall tui`
   on `dractui`: welcome → disk → layout (erase/alongside/
   manual) → encryption → user/timezone → edition →

@@ -518,6 +518,14 @@ echo "M5-ELTORITO-REPORT-OK (BIOS + UEFI boot images in the catalog)" | tee -a "
 ISO_DRAC_COUNT=$(xorriso -indev "$ISO_OUT" -find /repo -name '*.drac' 2>/dev/null | wc -l)
 echo "M5-ISO-DRAC-COUNT=$ISO_DRAC_COUNT (expect 20)" | tee -a "$LOG"
 [ "$ISO_DRAC_COUNT" -eq 20 ] || { echo "M5-ISO-DRAC-FAIL"; FAIL=1; }
+# GRUB tree shape (the run-3 lesson): a stale $ISO_ROOT once nested
+# the trees as grub/pc/pc + grub/efi/efi (+102 MB). The wipe above
+# prevents it, but assert the shape here — the El Torito / .drac /
+# GPT checks cannot see a duplicated tree.
+NESTED_PC=$(xorriso -indev "$ISO_OUT" -find /usr/share/dracos/grub/pc/pc -type f 2>/dev/null | wc -l)
+NESTED_EFI=$(xorriso -indev "$ISO_OUT" -find /usr/share/dracos/grub/efi/efi -type f 2>/dev/null | wc -l)
+echo "M5-ISO-NESTED pc/pc=$NESTED_PC efi/efi=$NESTED_EFI (expect 0/0)" | tee -a "$LOG"
+[ "$NESTED_PC" -eq 0 ] && [ "$NESTED_EFI" -eq 0 ] || { echo "M5-ISO-NESTED-FAIL: duplicated GRUB tree in the ISO"; FAIL=1; }
 sgdisk -p "$ISO_OUT" > /tmp/p9m5-sgdisk.out 2>&1
 grep -q "GPT" /tmp/p9m5-sgdisk.out || { echo "M5-GPT-HYBRID-FAIL: no GPT on the ISO"; cat /tmp/p9m5-sgdisk.out; FAIL=1; }
 echo "M5-GPT-HYBRID-OK" | tee -a "$LOG"
