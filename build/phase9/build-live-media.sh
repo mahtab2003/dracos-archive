@@ -5,11 +5,15 @@
 #   - live initramfs (initramfs-live-6.18.65-dracos.cpio.gz): the p7m6
 #     rootfs staging + fresh Core binaries from the sysroot build,
 #     dracinstall, cryptsetup + blkid (the M3 debt: the initramfs
-#     must contain them for the LUKS unlock prompt), and the live
-#     target (live.target: installer shell on tty1 + rescue shell on
-#     tty2 + serial-console login). Until M6 replaces the tty1 shell
-#     with `dracinstall tui`, the live target boots to a root shell
-#     on tty1 — the installer CLI is there; the TUI is M6's job.
+#     must contain them for the LUKS unlock prompt), the mkfs tools
+#     (e2fsprogs 1.47.4 + btrfs-progs 7.3 + xfsprogs 7.3.0, rebuilt
+#     from the Phase 4 sources by m5-mkfs-rebuild.sh — the M5 debt:
+#     without them no in-guest install can format a root fs), and
+#     the live target (live.target: installer shell on tty1 + rescue
+#     shell on tty2 + serial-console login). Until M6 replaces the
+#     tty1 shell with `dracinstall tui`, the live target boots to a
+#     root shell on tty1 — the installer CLI is there; the TUI is
+#     M6's job.
 #   - signed on-media repo (/repo on the ISO): real Core (16) +
 #     TUI (4) packages from the sysroot binaries, drac-core +
 #     drac-tui groups, index + groups signed + verified. The
@@ -187,6 +191,39 @@ sudo -n chmod 755 "$DST/usr/sbin/cryptsetup"
 [ -x "$DST/usr/bin/zstd" ] || { echo "M5-ZSTD-MISSING: staging has no /usr/bin/zstd (dracpkg shells out to it)"; FAIL=1; }
 echo "installed /usr/sbin/cryptsetup 2.8.9; blkid + zstd present" | tee -a "$LOG"
 
+# mkfs tools (M5 debt fix — the Phase 4 rebuild, m5-mkfs-rebuild.sh):
+# the live rootfs had NO mkfs.ext4/btrfs/xfs, so `dracinstall
+# apply-layout` (which shells out to `mkfs.{fstype}`) could not format
+# a root filesystem in-guest. The tools are rebuilt from the Phase 4
+# sources into build/phase4/staging/storage (M5-MKFS-REBUILD-EXIT=0:
+# e2fsprogs 1.47.4, btrfs-progs 7.3, xfsprogs 7.3.0, sysroot-only
+# linkage, GLIBC max 2.38). Fail here if the staging is gone — never
+# ship an ISO without the tools again.
+MKFS_SRC=~/dracos/build/phase4/staging/storage
+[ -d "$MKFS_SRC" ] || { echo "M5-MKFS-STAGING-MISSING: $MKFS_SRC (run build/phase9/m5-mkfs-rebuild.sh first)"; exit 1; }
+stage_tool() { # $1 = staging-relative path (e.g. usr/sbin/mke2fs)
+  local rel="$1" src="$MKFS_SRC/$rel" dst="$DST/$rel"
+  [ -x "$src" ] || { echo "M5-MKFS-TOOL-MISSING: $src"; exit 1; }
+  sudo -n cp "$src" "$dst" || { echo "mkfs copy failed: $rel"; exit 1; }
+  sudo -n chmod 755 "$dst"
+  [ "$(sudo -n md5sum "$dst" | cut -d' ' -f1)" = "$(md5sum "$src" | cut -d' ' -f1)" ] \
+    || { echo "FATAL: staged $rel does not match staging"; exit 1; }
+}
+# mkfs.ext2/3/4 + fsck.ext2/3/4 are HARDLINKS to mke2fs/e2fsck in the
+# staging tree (not symlinks) — copy each name; mke2fs/e2fsck pick
+# their behaviour from argv[0]. resize2fs + xfs_growfs + btrfs ride
+# along: dracdisk's resize path shells out to them, they are the same
+# three packages' already-verified tools, and staging them now avoids
+# a second rebuild round for the M7 gate.
+for t in usr/sbin/mke2fs usr/sbin/mkfs.ext2 usr/sbin/mkfs.ext3 usr/sbin/mkfs.ext4 \
+         usr/sbin/e2fsck usr/sbin/fsck.ext2 usr/sbin/fsck.ext3 usr/sbin/fsck.ext4 \
+         usr/sbin/resize2fs \
+         usr/bin/mkfs.btrfs usr/bin/btrfs \
+         usr/sbin/mkfs.xfs usr/sbin/xfs_repair usr/sbin/xfs_growfs; do
+  stage_tool "$t"
+done
+echo "installed mkfs.ext4 + mkfs.btrfs + mkfs.xfs + e2fsck/fsck.ext4 + resize2fs + btrfs + xfs_repair/xfs_growfs from Phase 4 staging" | tee -a "$LOG"
+
 # Repo signing pubkey at dracpkg's default path (inherited from the
 # p6m6 base via p7m6 — assert it, do not assume it).
 [ -f "$DST/usr/share/dracpkg/dracos-repo-signing.pub" ] || { echo "pubkey missing from base image"; exit 1; }
@@ -220,6 +257,17 @@ copy_needed_of() { # $1 = file; copies each missing NEEDED lib; prints 1 if any 
 for b in dracinstall cryptsetup $REFRESHED; do
   f="$BIN/$b"
   [ -f "$f" ] || f="$CRYPT_BIN"
+  copy_needed_of "$f" >/dev/null
+done
+# NEEDED closure for the staged mkfs tools (their binaries live in the
+# Phase 4 staging, not $BIN, so the loop above cannot see them): run
+# the same closure over the staged copies — it pulls liburcu.so.8
+# (mkfs.xfs/xfs_repair/xfs_growfs) and libzstd.so.1 + libz.so.1
+# (mkfs.btrfs/btrfs) from the sysroot into $DST/lib64. libblkid +
+# libuuid are already there (blkid ships in the base).
+for f in "$DST/usr/sbin/mke2fs" "$DST/usr/sbin/e2fsck" "$DST/usr/sbin/resize2fs" \
+         "$DST/usr/bin/mkfs.btrfs" "$DST/usr/bin/btrfs" \
+         "$DST/usr/sbin/mkfs.xfs" "$DST/usr/sbin/xfs_repair" "$DST/usr/sbin/xfs_growfs"; do
   copy_needed_of "$f" >/dev/null
 done
 while true; do
@@ -314,9 +362,23 @@ sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
 grep -q "2.8.9" "$LOG.crypt-ver" || SMOKE_RC=1
 sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
   /sbin/blkid --version >"$LOG.blkid-ver" 2>&1 || SMOKE_RC=1
+# mkfs version probes (M5 debt fix): the binaries must not just exist
+# but RUN under the staged libs (liburcu.so.8 / libzstd / libblkid).
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/sbin/mkfs.ext4 -V >"$LOG.mkfs-ver" 2>&1 || SMOKE_RC=1
+grep -q "1.47.4" "$LOG.mkfs-ver" || SMOKE_RC=1
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/bin/mkfs.btrfs --version >"$LOG.mkfs-btrfs-ver" 2>&1 || SMOKE_RC=1
+grep -q "btrfs-progs v7.3" "$LOG.mkfs-btrfs-ver" || SMOKE_RC=1
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/sbin/mkfs.xfs -V >"$LOG.mkfs-xfs-ver" 2>&1 || SMOKE_RC=1
+grep -q "7.3.0" "$LOG.mkfs-xfs-ver" || SMOKE_RC=1
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/sbin/e2fsck -V >"$LOG.e2fsck-ver" 2>&1 || SMOKE_RC=1
+grep -q "1.47.4" "$LOG.e2fsck-ver" || SMOKE_RC=1
 sudo -n umount "$DST/proc" "$DST/dev" || { echo "WARNING: could not unmount chroot /proc + /dev" | tee -a "$LOG"; SMOKE_RC=1; }
-[ "$SMOKE_RC" = "0" ] || { echo "chroot live smoke failed:"; cat "$LOG.install-help" "$LOG.getty-help" "$LOG.crypt-ver" "$LOG.blkid-ver"; exit 1; }
-echo "chroot smoke: dracinstall --help + dracgetty --exec in help + cryptsetup 2.8.9 + blkid all run" | tee -a "$LOG"
+[ "$SMOKE_RC" = "0" ] || { echo "chroot live smoke failed:"; cat "$LOG.install-help" "$LOG.getty-help" "$LOG.crypt-ver" "$LOG.blkid-ver" "$LOG.mkfs-ver" "$LOG.mkfs-btrfs-ver" "$LOG.mkfs-xfs-ver" "$LOG.e2fsck-ver"; exit 1; }
+echo "chroot smoke: dracinstall --help + dracgetty --exec in help + cryptsetup 2.8.9 + blkid + mkfs.ext4 1.47.4 + mkfs.btrfs 7.3 + mkfs.xfs 7.3.0 + e2fsck 1.47.4 all run" | tee -a "$LOG"
 
 # --- pack the live initramfs ------------------------------------
 mkdir -p "$OUT"
@@ -334,12 +396,13 @@ for entry in etc/dracinit/services/live.target \
     etc/dracinit/services/installer-tty1.service \
     etc/dracinit/services/rescue-tty2.service \
     etc/dracos-live usr/bin/dracinstall usr/sbin/cryptsetup \
-    sbin/blkid usr/share/dracpkg/dracos-repo-signing.pub; do
+    sbin/blkid usr/share/dracpkg/dracos-repo-signing.pub \
+    usr/sbin/mkfs.ext4 usr/bin/mkfs.btrfs usr/sbin/mkfs.xfs usr/sbin/e2fsck; do
   n=$(zcat "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cpio -t 2>/dev/null | grep -F -x -c "$entry")
   [ "${n:-0}" -ge 1 ] \
     || { echo "FATAL: $entry missing from packed live initramfs" | tee -a "$LOG"; exit 1; }
 done
-echo "packed live initramfs contains the live target + dracinstall + cryptsetup + blkid + pubkey" | tee -a "$LOG"
+echo "packed live initramfs contains the live target + dracinstall + cryptsetup + blkid + mkfs.ext4/btrfs/xfs + e2fsck + pubkey" | tee -a "$LOG"
 echo "initramfs-live: $(du -h "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cut -f1) ($(stat -c %s "$OUT/initramfs-live-6.18.65-dracos.cpio.gz") bytes)" | tee -a "$LOG"
 
 # --- signed on-media repo: real Core (16) + TUI (4) packages ----

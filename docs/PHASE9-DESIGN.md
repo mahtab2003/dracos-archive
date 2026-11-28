@@ -299,6 +299,20 @@ the disk.
     binaries (+ e2fsck/fsck.ext4 and their libs) into the live
     rootfs via the builder, then re-run the build and write
     m5-verify.sh.
+    REBUILD DONE 2026-11-28 (driver build/phase9/m5-mkfs-rebuild.sh,
+    screen dracos-p9m5-mkfs2, M5-MKFS-REBUILD-EXIT=0): e2fsprogs
+    1.47.4 + btrfs-progs 7.3 + xfsprogs 7.3.0, GLIBC max 2.38,
+    sysroot-only linkage, versions verified under the loader.
+    Triage: run 1 failed only on the sysroot lib copy — libtool
+    installs the .a files mode 444, so plain `cp -a` cannot
+    overwrite the Phase 4 copies (EACCES); the three steps' sysroot
+    copies now use `cp -af` (commit cbf85e6). The builder stages
+    mke2fs + mkfs.ext2/3/4, e2fsck + fsck.ext2/3/4, resize2fs,
+    mkfs.btrfs + btrfs, mkfs.xfs + xfs_repair + xfs_growfs, with
+    the NEEDED closure pulling liburcu.so.8 / libzstd / libz into
+    the live rootfs, plus chroot version smokes and initramfs entry
+    asserts; ISO rebuild run 5 started. Remaining: check the run-5
+    build, then write m5-verify.sh.
 - **M6 — TUI installer front-end.** `dracinstall tui`
   on `dractui`: welcome → disk → layout (erase/alongside/
   manual) → encryption → user/timezone → edition →
