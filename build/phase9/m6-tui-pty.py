@@ -11,11 +11,23 @@ failure path back to Summary.
 
 The fake disk is a regular file, not a block device, so the
 engine genuinely fails: the MBR write succeeds, then the
-kernel re-read fails (`reread-partitions`) — which proves the
+kernel re-read / partition-node wait fails — which proves the
 partition phase completed ([x]) and the format phase was
 running when the run failed ([!]), with the error shown. A
 full success path needs a real block device and is the
 in-guest M6 run (test-m6-tui.py), not this script.
+
+Harness notes (learned the hard way, 2026-11-28):
+- The TUI renderer is diff-based: the raw stream holds only
+  changed cells, so screen text arrives with holes ('Use and
+  hostname', 'Paritioing'). `wait_for` forces a full redraw
+  via a pty resize before matching, and `strip` keeps
+  non-ASCII text (probe summaries use em-dashes).
+- Which step fails depends on the host: where `partprobe`
+  exists it exits 0 on the regular file (it reads the valid
+  MBR) and the run fails later at `wait-partitions`; where it
+  is absent the run fails at `reread-partitions`. Both are
+  honest engine failures; the script accepts either.
 
 Usage:
     python3 m6-tui-pty.py --bin PATH-TO-DRACINSTALL [--workdir DIR]
@@ -34,13 +46,14 @@ import subprocess
 import sys
 import time
 
-ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[@-_]|[^\x20-\x7e\n\t]")
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[@-_]|\x07")
 
 
 def strip(data: bytes) -> str:
-    text = data.decode("utf-8", "replace")
-    text = ANSI.sub("", text)
-    return text.replace("\r", "")
+    """Strip ANSI escapes only. Non-ASCII text (em-dashes in
+    probe summaries, box-drawing borders) is KEPT: deleting it
+    broke patterns that legitimately contain it."""
+    return ANSI.sub("", data.decode("utf-8", "replace")).replace("\r", "")
 
 
 class PtySession:
@@ -79,8 +92,30 @@ class PtySession:
         os.write(self.fd, data)
         self.pump(settle)
 
+    def set_size(self, cols, rows):
+        import fcntl
+        import struct
+        import termios
+
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    def force_redraw(self):
+        """Force a full-screen render: the TUI's renderer is
+        diff-based, so the accumulated stream otherwise holds
+        only changed cells ('Use and hostname', 'Paritioing')
+        and a pattern for the whole screen never matches. A
+        size change makes the loop reset its previous buffer
+        and emit the complete current screen; toggling back
+        restores 80x24."""
+        self.set_size(81, 24)
+        self.pump(0.4)
+        self.set_size(80, 24)
+        self.pump(0.4)
+
     def wait_for(self, pattern, timeout=30.0, label=""):
         """Wait until `pattern` (regex) appears in the stripped output."""
+        # Redraw first: match against a full screen, not diffs.
+        self.force_redraw()
         end = time.time() + timeout
         while time.time() < end:
             self.pump(0.2)
@@ -225,7 +260,11 @@ def main():
     )
     check(
         "engine fails honestly on the fake disk",
-        s.wait_for(r"Install failed: reread-partitions", timeout=60.0, label="install failed"),
+        s.wait_for(
+            r"Install failed: (reread-partitions|wait-partitions)",
+            timeout=60.0,
+            label="install failed",
+        ),
     )
     check(
         "partition phase completed before the failure",

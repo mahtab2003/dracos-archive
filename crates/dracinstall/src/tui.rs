@@ -262,6 +262,13 @@ pub struct TuiState {
     edition_sel: usize,
     /// Live install progress (Progress step).
     progress: ProgressState,
+    /// The last install failure, if any. Set on a Failed event
+    /// and never cleared by the progress reset: Esc back to
+    /// Summary forgets the per-phase states, but the session
+    /// still ended in a failed install, and the exit line
+    /// reports it. A later successful install clears it (the
+    /// Done event is the success).
+    last_error: Option<String>,
     /// Set when Enter on Summary confirms the install; the
     /// `cmd_tui` loop takes it once and starts the worker.
     install_requested: bool,
@@ -283,6 +290,7 @@ impl TuiState {
             hostname: TextField::new(""),
             edition_sel: 1,
             progress: ProgressState::new(),
+            last_error: None,
             install_requested: false,
             message: None,
             quit: false,
@@ -308,6 +316,12 @@ impl TuiState {
     /// The live install progress (Progress step).
     pub fn progress(&self) -> &ProgressState {
         &self.progress
+    }
+
+    /// The last install failure in this session, if any (see
+    /// the `last_error` field: it survives the Esc-reset).
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
     }
 
     /// True once Enter on Summary confirmed the install and
@@ -401,6 +415,7 @@ impl TuiState {
                     *state = PhaseState::Done;
                 }
                 self.progress.detail = None;
+                self.last_error = None;
                 self.step = Step::Done;
             }
             ProgressEvent::Failed(msg) => {
@@ -412,7 +427,8 @@ impl TuiState {
                 {
                     entry.1 = PhaseState::Failed;
                 }
-                self.progress.error = Some(msg);
+                self.progress.error = Some(msg.clone());
+                self.last_error = Some(msg);
             }
         }
     }
@@ -1313,6 +1329,12 @@ mod tests {
         assert_eq!(
             s.progress().state_of(PHASE_PARTITION),
             Some(PhaseState::Pending)
+        );
+        // But the session still remembers the failure: the
+        // exit line reports INSTALL-FAILED even after Esc.
+        assert_eq!(
+            s.last_error(),
+            Some("guard-disk: target disk /dev/vda does not exist")
         );
     }
 

@@ -808,8 +808,8 @@ fn cmd_tui(args: &[String]) {
     println!("INSTALLER-QUIT step={:?}", state.step());
     if state.step() == dracinstall::tui::Step::Done {
         println!("INSTALL-COMPLETE");
-    } else if state.progress().failed() {
-        println!("INSTALL-FAILED {}", state.progress().error().unwrap_or(""));
+    } else if let Some(err) = state.last_error() {
+        println!("INSTALL-FAILED {err}");
     }
 }
 
