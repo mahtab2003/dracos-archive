@@ -63,6 +63,24 @@ class PtySession:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(cwd)
+            # Set the size BEFORE exec: the parent's ioctl after
+            # fork() races the child's Terminal::enter, which
+            # refuses a 0x0 winsize — in this VM the pristine
+            # tree died at startup on exactly this race (M6
+            # verify run 3: every wait_for timed out from
+            # 'welcome' on), while the same binary rendered
+            # fine when the parent won the race. Setting it
+            # here makes the size deterministic.
+            try:
+                import fcntl
+                import struct
+                import termios
+
+                fcntl.ioctl(
+                    1, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0)
+                )
+            except OSError:
+                pass
             os.execv(argv[0], argv)
         self.buf = ""
         self.raw = b""
@@ -185,9 +203,13 @@ def main():
     workdir = args.workdir
     shutil.rmtree(workdir, ignore_errors=True)
     os.makedirs(workdir, exist_ok=True)
-    # The TUI renders ANSI; give it a TERM even when the
-    # watchdog shell has none.
-    os.environ.setdefault("TERM", "xterm-256color")
+    # The TUI renders ANSI; the pty is a terminal this harness
+    # owns, so set its type unconditionally — setdefault()
+    # does not help when the parent shell exports TERM=dumb
+    # (M6 verify run 3: the TUI died at startup with
+    # 'dractui does not know terminal type "dumb"', and every
+    # wait_for timed out from 'welcome' on).
+    os.environ["TERM"] = "xterm-256color"
     sys_root, dev_root, proc_root = fake_tree(workdir)
     pw_file = os.path.join(workdir, "user-pass")
     with open(pw_file, "w") as f:
@@ -266,6 +288,13 @@ def main():
             label="install failed",
         ),
     )
+    # The marks changed by single-cell diffs after the last
+    # full redraw, so "[x] ..."/"[!] ..." never appear
+    # contiguously in the accumulated stream (M6 verify run 3:
+    # both checks failed on a run whose engine failed
+    # honestly). Redraw first, so the search sees the
+    # post-failure screen whole.
+    s.force_redraw()
     check(
         "partition phase completed before the failure",
         re.search(r"\[x\] Partitioning the disk", s.buf) is not None,
