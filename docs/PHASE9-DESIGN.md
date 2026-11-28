@@ -451,6 +451,43 @@ the disk.
     goes stale (mapper DEVNO changes every boot); the raw LUKS
     UUID entry stays valid. ISO rebuild run 17 + verify run 12
     next.
+    VERIFY RUN 12 (2026-11-28, M5-VERIFY-EXIT=1): BIOS 49/50,
+    UEFI 50/51 — the SAME single check in both: "blkid resolves
+    installed root UUID". The run-11 fix DID work as written
+    (the live phase proved the cache file on the target held the
+    root UUID) but the check still failed. ROOT CAUSE — the
+    run-11 entry's premise was WRONG: dracinit DOES mount a
+    tmpfs over /run, twice — once as the initramfs PID 1 and
+    again as the installed root's PID 1 after the switch
+    (`dracinit.rs:1100`, unconditional `mount_or_warn(&early,
+    "tmpfs", "/run", "tmpfs")` at the top of main()), so the
+    second mount hides anything the installer left in /run,
+    including the cache. FIX (commit 3c45563): the cache moves
+    to persistent storage — the installer writes
+    `<target>/etc/blkid.tab` (same populate_blkid_cache, same
+    0644, same root-UUID verification) plus
+    `<target>/etc/blkid.conf` with `CACHE_FILE=/etc/blkid.tab`,
+    so blkid reads it by default; the driver live-phase check
+    now asserts both files. Mechanism proven on the VPS host
+    with the shipped util-linux 2.42.4 binary
+    (`m5-blkid-conf-proof.sh`, 4 rounds): a uid-1001 lookup
+    resolves the UUID from /etc/blkid.tab with the device node
+    0600, the host default cache stays absent, an empty /etc
+    (no blkid.conf) reproduces the exact guest symptom, and a
+    root probe works with /etc bound read-only. ISO rebuild
+    run 18 + verify run 13 next.
+    VERIFY RUN 13 (2026-11-28, M5-VERIFY-EXIT=0 — M5 DONE):
+    BIOS 51/51, UEFI 52/52, host steps green (FMT, dracinstall
+    lib 77/77, fuzz 6/6, workspace check, run-18 ISO
+    269,766,656 B). "blkid resolves installed root UUID: PASS"
+    in both modes, plus the new "installer wrote blkid.conf
+    pointing at /etc/blkid.tab" check. Independently verified:
+    the run-18 initramfs dracinstall carries `etc/blkid.tab`,
+    `etc/blkid.conf`, `CACHE_FILE=/etc/blkid.tab` and the
+    `populate_blkid_cache` symbol, and the raw run-13 disk
+    serials show the uid-1000 blkid call resolving the root
+    UUID. Serials live in /tmp/p9m5-qemu-a|b by default and
+    were copied to run13-suffixed names in build/phase9.
 - **M6 — TUI installer front-end.** `dracinstall tui`
   on `dractui`: welcome → disk → layout (erase/alongside/
   manual) → encryption → user/timezone → edition →

@@ -2,11 +2,14 @@
 //!
 //! Phase 9 M4 ships `bootloader` (GRUB2 from source + grub.cfg)
 //! alongside M3's `install` (packages + base config into a
-//! target root prepared by `apply-layout`); `tui` (M6) is still
-//! refused explicitly until then. The disk commands chain
-//! through a layout file: `apply-layout --layout-out FILE`
-//! writes the applied layout (with the UUIDs read back after
-//! formatting), and `install`/`bootloader --layout FILE` read it.
+//! target root prepared by `apply-layout`); `tui` (M6) runs the
+//! installer front-end over `dractui` (step 1: the flow machine
+//! + Welcome/Disk/Layout/Encryption/User/Edition/Summary screens;
+//! the Progress screen is a placeholder until the engine is
+//! wired in). The disk commands chain through a layout file:
+//! `apply-layout --layout-out FILE` writes the applied layout
+//! (with the UUIDs read back after formatting), and
+//! `install`/`bootloader --layout FILE` read it.
 //!
 //!   dracinstall probe [--sys-root DIR] [--dev-root DIR]
 //!   dracinstall detect --root DIR --partition NAME
@@ -21,6 +24,7 @@
 //!       [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--timeout N]
 //!       [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...
 //!       [--log PATH] [--dry-run]
+//!   dracinstall tui [--sys-root DIR] [--dev-root DIR]
 //!   dracinstall --help | --version
 
 use std::path::PathBuf;
@@ -50,6 +54,7 @@ fn print_usage() {
     eprintln!("      [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--timeout N]");
     eprintln!("      [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...");
     eprintln!("      [--log PATH] [--dry-run]");
+    eprintln!("  dracinstall tui [--sys-root DIR] [--dev-root DIR]");
     eprintln!("  dracinstall --help | --version");
     eprintln!();
     eprintln!("probe lists whole disks and their partition tables (read-only).");
@@ -57,6 +62,7 @@ fn print_usage() {
     eprintln!("apply-layout partitions, formats and mounts a target tree from a plan file.");
     eprintln!("install installs packages + base config into that target tree.");
     eprintln!("bootloader installs GRUB2 (built from source) + grub.cfg into that target tree.");
+    eprintln!("tui runs the installer front-end (Phase 9 M6) on this terminal.");
 }
 
 fn usage() -> ! {
@@ -83,10 +89,7 @@ fn main() {
         "apply-layout" => cmd_apply_layout(&args[1..]),
         "install" => cmd_install(&args[1..]),
         "bootloader" => cmd_bootloader(&args[1..]),
-        "tui" => {
-            eprintln!("dracinstall tui is not implemented yet (Phase 9 M6)");
-            std::process::exit(2);
-        }
+        "tui" => cmd_tui(&args[1..]),
         other => {
             eprintln!("dracinstall: unknown subcommand '{other}'");
             usage();
@@ -540,6 +543,94 @@ fn cmd_probe(args: &[String]) {
             std::process::exit(1);
         }
     }
+}
+
+fn cmd_tui(args: &[String]) {
+    if has_flag(args, "--help") || has_flag(args, "-h") {
+        print_usage();
+        std::process::exit(0);
+    }
+    let sys_root = flag_value(args, "--sys-root")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/sys"));
+    let dev_root = flag_value(args, "--dev-root")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/dev"));
+    // Probe first (read-only) so the Disk step has data. A probe
+    // failure is fatal before the terminal is touched.
+    let disks = match list_disks(&sys_root) {
+        Ok(disks) => {
+            let mut lines = Vec::new();
+            for disk in disks {
+                match probe_disk(&sys_root, &dev_root, &disk.name) {
+                    Ok(p) => lines.push(p.summary()),
+                    Err(e) => lines.push(format!("{} — probe failed: {e}", disk.name)),
+                }
+            }
+            lines
+        }
+        Err(e) => {
+            eprintln!("dracinstall tui: probe: {e}");
+            std::process::exit(1);
+        }
+    };
+    // Terminal::enter refuses a non-tty before touching termios
+    // (the live media always runs this on a real tty).
+    let mut term = match dractui::Terminal::enter() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("dracinstall tui: {e}");
+            std::process::exit(1);
+        }
+    };
+    let theme = term.theme;
+    let mut state = dracinstall::tui::TuiState::new(disks);
+    let mut reader = dractui::KeyReader::new();
+    let mut size = match term.size() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("dracinstall tui: {e}");
+            std::process::exit(1);
+        }
+    };
+    let mut prev = dractui::Buffer::blank(size.0, size.1);
+    loop {
+        let (cols, rows) = match term.size() {
+            Ok(s) => s,
+            Err(_) => size,
+        };
+        if (cols, rows) != size {
+            size = (cols, rows);
+            prev = dractui::Buffer::blank(cols, rows);
+        }
+        let mut next = dractui::Buffer::new(cols, rows);
+        state.draw(&mut next, &theme);
+        let mut out = Vec::new();
+        if let Err(e) = dractui::render(&mut out, &prev, &next, term.mode, None) {
+            eprintln!("dracinstall tui: render failed: {e}");
+            std::process::exit(1);
+        }
+        if let Err(e) = term.write(&out) {
+            eprintln!("dracinstall tui: write failed: {e}");
+            std::process::exit(1);
+        }
+        prev = next;
+        if state.should_quit() {
+            break;
+        }
+        let keys = match reader.poll(100) {
+            Ok(k) => k,
+            Err(e) => {
+                eprintln!("dracinstall tui: read failed: {e}");
+                std::process::exit(1);
+            }
+        };
+        for key in keys {
+            state.handle_key(key);
+        }
+    }
+    term.leave();
+    println!("INSTALLER-QUIT step={:?}", state.step());
 }
 
 fn cmd_detect(args: &[String]) {

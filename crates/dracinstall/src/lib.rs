@@ -24,3 +24,4 @@ pub mod log;
 pub mod plan;
 pub mod plan_json;
 pub mod probe;
+pub mod tui;
