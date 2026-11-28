@@ -22,7 +22,14 @@ root / dracos on the live media):
                   verification failed", no package group ever
                   installs, and quitting reports INSTALL-FAILED.
   powercut      — not written yet (M7 TODO)
-  luks          — not written yet (M7 TODO)
+  luks          — the TUI Encryption step (Space toggles LUKS2 on,
+                  --passphrase-file) drives a full Core+TUI install
+                  onto an encrypted ext4 root: Summary shows
+                  "Encryption: LUKS2 on root", the engine luksFormats
+                  vda3 + opens it as /dev/mapper/dracos-root, the
+                  install completes, and the installed system boots
+                  from disk after dracinit's unlock prompt takes the
+                  passphrase, with / on the mapper.
   dual-boot     — not written yet (M7 TODO)
   btrfs         — the TUI filesystem selector (d94b409) drives
                   a full Core+TUI install onto a btrfs root:
@@ -63,6 +70,7 @@ written yet. Serial logs land under --logdir.
 import argparse
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,6 +87,8 @@ login_as = m6.login_as
 poweroff_via_sigterm = m6.poweroff_via_sigterm
 run_cmd = m6.run_cmd
 run_capture = m6.run_capture
+expect_re = m6.expect_re
+rescue_diagnosis = m6.rescue_diagnosis
 LiveGuest = m6.LiveGuest
 DiskGuest = m6.DiskGuest
 disk_phase = m6.disk_phase
@@ -145,16 +155,24 @@ def boot_live(guest, chk):
     return chk.all_ok()
 
 
-def drive_to_summary(guest, chk, repo=None, fs_down=0):
+def drive_to_summary(guest, chk, repo=None, fs_down=0,
+                     encrypt=False, passphrase_file=None):
     """Drive the TUI from Welcome to Summary (Erase layout,
     encryption off, user drac / dracos, default edition) and
     return the stripped-stream offset of the Summary frame, or
     None. `repo` overrides the repo URL (--repo); `fs_down`
     picks a non-default root filesystem on the Layout step
     (Tab to the filesystem list, then that many Down presses)
-    — 0 keeps ext4. Every Enter is "\\r"."""
+    — 0 keeps ext4. `encrypt` presses Space on the Encryption
+    step (the toggle emits only the changed 'x' cell, so the
+    Summary's "Encryption: LUKS2 on root" line is the proof it
+    took); `passphrase_file` is passed as --passphrase-file
+    (required when encryption is on — to_plan refuses an
+    encrypted install without it). Every Enter is "\\r"."""
     cmd = ("dracinstall tui --user-password-file /tmp/user-pass "
            "--target-root /mnt/target --log /tmp/install.log")
+    if passphrase_file is not None:
+        cmd += f" --passphrase-file {passphrase_file}"
     if repo is not None:
         cmd += f" --repo {repo}"
     cmd += "; echo M7-TUI-EXIT rc=$?\n"
@@ -190,6 +208,15 @@ def drive_to_summary(guest, chk, repo=None, fs_down=0):
                   [("[ ] Encrypt the root partition", "encryption off by default")])
     if not ok:
         return None
+    if encrypt:
+        # Space toggles (Up/Down/k/j do too — tui.rs
+        # handle_key, unit test encryption_toggles_and_advances).
+        # The toggle re-emits only the one changed cell, so no
+        # full "[x] Encrypt ..." string ever appears in the
+        # stream; the Summary line proves it took.
+        guest.send(" ")
+        time.sleep(0.5)
+        guest._pump(0.5)
     ok, _ = drive(guest, chk, "Encryption -> User", "\r",
                   "and hostname")
     if not ok:
@@ -577,10 +604,323 @@ def scenario_btrfs(iso, image, mode, logdir):
     return 0 if ok else 1
 
 
+LUKS_PASSPHRASE = "correct-horse-luks"
+
+
+def disk_phase_luks(guest, chk, mode, luks_uuid, fs_uuid):
+    """Reboot from the LUKS-encrypted installed disk: answer
+    dracinit's unlock prompt, then the installed-system proofs
+    with the mapper as the root device. Mirrors m5 disk_phase
+    (same two-occurrence multi-user rule, same login + uid +
+    hostname + tool checks); the cmdline and blkid checks name
+    the mapper and both UUIDs instead of a plain root UUID.
+    Order on the wire (dracinit.rs main: banner, target line,
+    then setup_root, which unlocks): kernel banner, dracinit
+    banner, the initramfs target line, the unlock prompt, the
+    installed root's target line, the login prompt."""
+    for pat, name in [
+        (r"Linux version 6\.18\.65-dracos", "kernel banner (GRUB loaded the kernel)"),
+        (r"starting \(PID 1\)", "dracinit banner (PID 1)"),
+    ]:
+        chk.record(name, guest.expect(pat, timeout=240))
+    m1 = expect_re(guest, r"boot target=multi-user\.target", timeout=240)
+    if m1 is None:
+        if re.search(rb"rescue shell", guest.buf):
+            chk.record("installed boot fell to the rescue shell (no login prompt)",
+                       False, "multi-user.target never started")
+            rescue_diagnosis(guest)
+            return False
+        chk.record("installed boot target multi-user", False,
+                   "neither multi-user.target nor a rescue shell appeared")
+        return False
+    m = expect_re(guest, r"dracOS unlock passphrase: ", timeout=240)
+    chk.record("dracinit asks for the unlock passphrase", m is not None)
+    if m is None:
+        return False
+    # Echo is off for the prompt, so the passphrase never
+    # appears in the serial log; read_passphrase reads one line.
+    guest.send(LUKS_PASSPHRASE + "\n")
+    m2 = expect_re(guest, r"boot target=multi-user\.target", timeout=240,
+                   start=m.end())
+    if m2 is None:
+        if re.search(rb"rescue shell", guest.buf):
+            chk.record("installed boot fell to the rescue shell (no login prompt)",
+                       False, "only the initramfs announcement appeared")
+            rescue_diagnosis(guest)
+            return False
+        chk.record("installed boot target multi-user", False,
+                   "only the initramfs announcement appeared — the installed root's dracinit never started")
+        return False
+    chk.record("installed boot target multi-user (after unlock)", True)
+    if not login_as(guest, chk, "drac", password="correct-horse",
+                    shell_marker="M7-DISK-OK"):
+        return False
+    guest.send("id\n")
+    chk.record("login uid=1000(drac)",
+               guest.expect(r"uid=1000\(drac\)", timeout=30))
+    start = len(guest.buf)
+    guest.send("hostname\n")
+    chk.record("hostname dracos",
+               expect_re(guest, r"(?m)^dracos\r?$", timeout=30,
+                         start=start) is not None)
+    guest.send("cat /proc/cmdline\n")
+    chk.record("cmdline carries mapper root + dracos.root + console=ttyS0 (from grub.cfg)",
+               guest.expect(rf"root=/dev/mapper/dracos-root dracos\.root=UUID={luks_uuid} ro console=ttyS0",
+                            timeout=30))
+    guest.send(f"blkid -t UUID={luks_uuid} -o device\n")
+    chk.record("blkid resolves the LUKS UUID to vda3",
+               guest.expect(r"/dev/vda3", timeout=30))
+    guest.send(f"blkid -t UUID={fs_uuid} -o device\n")
+    chk.record("blkid resolves the filesystem UUID to the mapper",
+               guest.expect(r"/dev/mapper/dracos-root", timeout=30))
+    run_cmd(guest, chk, "installed root is mounted from the mapper (findmnt /)",
+            "findmnt -no SOURCE / | grep -qx /dev/mapper/dracos-root")
+    run_cmd(guest, chk, "installed system has dracpkg + dracinit + util-linux",
+            "ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff")
+    run_cmd(guest, chk, "sync before host-side stop", "sync")
+    chk.record("QEMU stopped from the host (installed root is locked; "
+               "no clean poweroff path from the drac shell)", True)
+    return True
+
+
+def scenario_luks(iso, image, mode, logdir):
+    """Full Core+TUI install onto a LUKS2-encrypted ext4 root,
+    driven through the TUI (Space on the Encryption step,
+    --passphrase-file /tmp/luks-pass): the Summary must show
+    "Encryption: LUKS2 on root", the engine must luksFormat vda3
+    + open it as /dev/mapper/dracos-root, the install must reach
+    Done / INSTALL-COMPLETE, and the installed system must boot
+    from disk after dracinit's unlock prompt takes the
+    passphrase, with / on the mapper.
+
+    The encrypted BIOS layout is NOT the plain one (plan.rs
+    guided_erase_layout: EFI (UEFI only), /boot (encrypted root
+    only), swap, root): vda1 is the unencrypted /boot, vda2 is
+    swap, vda3 is the LUKS root — so every partition number
+    here names vda3, and GRUB's linux line is /vmlinuz-... (its
+    root is the /boot partition), not /boot/vmlinuz-...."""
+    chk = Check()
+    guest = LiveGuest(iso, image, mode,
+                      os.path.join(logdir, f"m7-luks-{mode}.serial"),
+                      os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None)
+    luks_uuid = None
+    fs_uuid = None
+    try:
+        if not guest.start():
+            chk.record("QEMU started (serial socket up)", False)
+            chk.summary()
+            return 1
+        chk.record("QEMU started (serial socket up)", True)
+        if not boot_live(guest, chk):
+            chk.summary()
+            return 1
+        run_cmd(guest, chk, "LUKS passphrase file written (correct-horse-luks)",
+                "printf 'correct-horse-luks\\n' > /tmp/luks-pass; chmod 600 /tmp/luks-pass; test -s /tmp/luks-pass")
+        summary_start = drive_to_summary(guest, chk, encrypt=True,
+                                         passphrase_file="/tmp/luks-pass")
+        if summary_start is None:
+            chk.summary()
+            return 1
+        for pat, name, holes in [
+            ("Disk: vda", "summary names the disk", 2),
+            ("Filesystem: ext4", "summary names the ext4 filesystem", 2),
+            ("Encryption: LUKS2 on root", "summary names LUKS2 encryption", 3),
+            ("User: drac", "summary names the user", 2),
+            ("Hostname: dracos", "summary names the hostname", 2),
+            ("Edition: Core + TUI", "summary names the TUI edition", 3),
+        ]:
+            ok = wait_fuzzy(guest, pat, 30, summary_start,
+                            max_holes=holes) is not None
+            chk.record(name, ok)
+            if not ok:
+                chk.summary()
+                return 1
+        ok, progress_start = drive(guest, chk, "Summary -> Progress (engine starts)",
+                                   "\r", "Installing", timeout=60)
+        if not ok:
+            chk.summary()
+            return 1
+        for pat, name, timeout in [
+            ("Formatting /dev/vda", "engine formats the target disk", 180),
+            ("Installing package group drac-core", "engine installs drac-core", 300),
+        ]:
+            ok = wait_fuzzy(guest, pat, timeout, progress_start) is not None
+            chk.record(name, ok)
+            if not ok:
+                chk.summary()
+                return 1
+        # Same diff-renderer trap as M6 run 3: the packages
+        # detail changes "drac-core" -> "drac-tui" in place, so
+        # only "tui" is ever emitted; the log grep below proves
+        # the group itself landed.
+        core_end = len(stripped_text(guest.buf))
+        ok = wait_substring(guest, "tui", 300, core_end)
+        chk.record("engine installs drac-tui", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        ok = wait_fuzzy(guest, ["Install complete", "dracOS is installed"],
+                        300, progress_start) is not None
+        chk.record("install reaches the Done screen", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        start = len(stripped_text(guest.buf))
+        guest.send("\r")  # Done -> quit
+        ok = wait_fuzzy(guest, "INSTALL-COMPLETE", 30, start) is not None
+        chk.record("Done -> INSTALL-COMPLETE on exit", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        chk.record("exit line names the Done step",
+                   "INSTALLER-QUIT step=Done" in stripped_text(guest.buf))
+        guest.send("echo M7-SHELL-BACK\n")
+        if not guest.expect("\r\nM7-SHELL-BACK\r\n", timeout=30):
+            chk.record("shell back after the TUI quits", False)
+            chk.summary()
+            return 1
+        chk.record("shell back after the TUI quits", True)
+
+        # --- Post-install from the shell: the root really is a
+        # LUKS volume opened as the mapper, in the disk, in the
+        # mount, in the log, in fstab, in the cmdline.
+        luks_uuid = run_capture(guest, chk, "LUKS UUID from the installed cmdline",
+                                "cat /mnt/target/etc/dracos/cmdline",
+                                r"dracos\.root=UUID=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+        if luks_uuid is None:
+            chk.summary()
+            return 1
+        run_cmd(guest, chk, "installed cmdline names the mapper as root",
+                "grep -q 'root=/dev/mapper/dracos-root' /mnt/target/etc/dracos/cmdline")
+        fs_uuid = run_capture(guest, chk, "filesystem UUID from the mapper",
+                              "blkid -o value -s UUID /dev/mapper/dracos-root",
+                              r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+        if fs_uuid is None:
+            chk.summary()
+            return 1
+        run_cmd(guest, chk, "installer wrote blkid cache with LUKS UUID",
+                f"grep -q '{luks_uuid}' /mnt/target/etc/blkid.tab")
+        run_cmd(guest, chk, "installer wrote blkid cache with filesystem UUID",
+                f"grep -q '{fs_uuid}' /mnt/target/etc/blkid.tab")
+        run_cmd(guest, chk, "installer wrote blkid.conf pointing at /etc/blkid.tab",
+                "grep -qx 'CACHE_FILE=/etc/blkid.tab' /mnt/target/etc/blkid.conf")
+        run_cmd(guest, chk, "install log exists and is non-empty",
+                "test -s /tmp/install.log")
+        run_cmd(guest, chk, "install log records the drac-tui group landing",
+                "grep -q 'dracfm-tui' /tmp/install.log")
+        run_cmd(guest, chk, "engine staged kernel + live initramfs into target /boot",
+                "ls -l /mnt/target/boot/vmlinuz-6.18.65-dracos /mnt/target/boot/initrd.img-6.18.65-dracos")
+        run_cmd(guest, chk, "root partition vda3 is LUKS (blkid TYPE)",
+                "blkid -o value -s TYPE /dev/vda3 | grep -qx crypto_LUKS")
+        run_cmd(guest, chk, "mapper device exists (volume is open)",
+                "test -e /dev/mapper/dracos-root")
+        run_cmd(guest, chk, "mounted target root is the mapper",
+                "grep -q '/dev/mapper/dracos-root /mnt/target ext4 ' /proc/mounts")
+        run_cmd(guest, chk, "install log records the LUKS2 format of vda3",
+                "grep -q 'LUKS2 on /dev/vda3' /tmp/install.log")
+        run_cmd(guest, chk, "install log records the mapper open",
+                "grep -q '/dev/vda3 opened as /dev/mapper/dracos-root' /tmp/install.log")
+        run_cmd(guest, chk, "install log records the ext4 format on the mapper",
+                "grep -q 'ext4 dracos-root on /dev/mapper/dracos-root' /tmp/install.log")
+        # No POSIX classes here: the live guest's grep is the
+        # drac-coreutils one, whose dracsh regex engine parses
+        # `[[:space:]]` as a literal class of `[`, `:`, `s`,
+        # `p`, `a`, `c`, `e` — it never matches a tab (run 5).
+        # The fstab is tab-separated (proven on the kept image),
+        # so `.` spans the separators and the UUID is unique to
+        # the root line, which is ext4.
+        run_cmd(guest, chk, "fstab mounts the root by filesystem UUID",
+                f"grep -q 'UUID={fs_uuid}.*ext4' /mnt/target/etc/fstab")
+        if mode == "uefi":
+            cfg = "/mnt/target/boot/efi/EFI/dracos/grub.cfg"
+        else:
+            cfg = "/mnt/target/boot/grub/grub.cfg"
+        run_cmd(guest, chk, "grub.cfg has the dracOS entry (as the engine wrote it)",
+                f"grep -q \"menuentry 'dracOS'\" {cfg}")
+        run_cmd(guest, chk, "grub.cfg linux line carries mapper root + dracos.root (as the engine wrote it)",
+                f"grep -q 'linux /vmlinuz-6.18.65-dracos root=/dev/mapper/dracos-root dracos.root=UUID={luks_uuid} ro$' {cfg}")
+        run_cmd(guest, chk, "HARNESS: cmdline rewritten with console=ttyS0 (serial visibility only)",
+                f"printf 'root=/dev/mapper/dracos-root dracos.root=UUID={luks_uuid} ro console=ttyS0' > /mnt/target/etc/dracos/cmdline; grep -q 'root=/dev/mapper/dracos-root dracos.root=UUID={luks_uuid} ro console=ttyS0' /mnt/target/etc/dracos/cmdline")
+        run_cmd(guest, chk, "HARNESS: grub.cfg linux line patched with console=ttyS0",
+                f"sed -i '/^    linux / s/ ro$/ ro console=ttyS0/' {cfg}; grep -q 'linux /vmlinuz-6.18.65-dracos root=/dev/mapper/dracos-root dracos.root=UUID={luks_uuid} ro console=ttyS0' {cfg}")
+        run_cmd(guest, chk, "grub.cfg has exactly one linux line",
+                f"grep -c '^    linux ' {cfg} > /tmp/n.txt; grep -qx 1 /tmp/n.txt")
+        if mode == "uefi":
+            run_cmd(guest, chk, "unmount target /boot/efi",
+                    "umount /mnt/target/boot/efi")
+        # The encrypted layout mounts /boot as its own partition
+        # (vda1), so it must come off before the root unmount —
+        # run 5's plain `umount /mnt/target` failed EBUSY here.
+        run_cmd(guest, chk, "unmount target /boot",
+                "umount /mnt/target/boot")
+        run_cmd(guest, chk, "unmount target root", "umount /mnt/target")
+        run_cmd(guest, chk, "unmount cdrom + sync", "umount /mnt/cdrom; sync")
+        poweroff_via_sigterm(guest, chk)
+        if guest.proc.poll() is None:
+            chk.record("live guest powered off (no second QEMU on the disk)",
+                       False, "QEMU still running after SIGTERM poweroff")
+            chk.summary()
+            return 1
+    finally:
+        if guest.proc is not None and guest.proc.poll() is None:
+            guest.proc.kill()
+        try:
+            guest.logf.close()
+        except Exception:
+            pass
+    if luks_uuid is None or fs_uuid is None:
+        chk.summary()
+        print(f"M7-LUKS-{mode.upper()}-EXIT=1 (live phase failed)")
+        return 1
+
+    # Reboot from the installed disk: no cdrom, no -kernel/-initrd.
+    # The live boot may have written the OVMF vars, so refresh
+    # them first (the M6 main does the same).
+    if mode == "uefi":
+        shutil.copyfile(OVMF_VARS, os.path.join(logdir, "OVMF_VARS.fd"))
+    log_disk = os.path.join(logdir, f"m7-disk-{mode}.serial")
+    guest2 = DiskGuest(image, mode, log_disk,
+                       os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None)
+    ok = False
+    try:
+        if not guest2.start():
+            chk.record("QEMU reboot started (serial socket up)", False)
+            chk.summary()
+            return 1
+        chk.record("QEMU reboot started (serial socket up)", True)
+        ok = disk_phase_luks(guest2, chk, mode, luks_uuid, fs_uuid)
+        if ok:
+            # The point of this scenario: the installed system
+            # itself runs on the unlocked mapper, not just the
+            # installer having formatted it.
+            run_cmd(guest2, chk, "installed root is on the mapper (/proc/mounts)",
+                    "grep -q '/dev/mapper/dracos-root / ext4 ' /proc/mounts")
+            run_cmd(guest2, chk, "TUI edition installed "
+                    "(dracfm-tui/dracedit/dracmon-tui/dracsettings-tui)",
+                    "ls /usr/bin/dracfm-tui /usr/bin/dracedit "
+                    "/usr/bin/dracmon-tui /usr/bin/dracsettings-tui")
+            ok = chk.all_ok()
+    finally:
+        if guest2.proc is not None and guest2.proc.poll() is None:
+            guest2.proc.terminate()
+            try:
+                guest2.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                guest2.proc.kill()
+        try:
+            guest2.logf.close()
+        except Exception:
+            pass
+    ok = chk.summary() and ok
+    print(f"M7-LUKS-{mode.upper()}-EXIT={0 if ok else 1}")
+    return 0 if ok else 1
+
+
 SCENARIOS = {
     "full-disk": scenario_full_disk,
     "corrupt-index": scenario_corrupt_index,
     "btrfs": scenario_btrfs,
+    "luks": scenario_luks,
 }
 
 
