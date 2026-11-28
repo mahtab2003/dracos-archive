@@ -1,0 +1,92 @@
+M7-MATRIX-RUN13-START 2026-11-28T18:29:39Z ISO=/home/ubuntu/dracos/dracos-live-0.1.0-x86_64-run24.iso
+CHECK host seeded the dual-boot disk (GPT + ESP + Ubuntu root + free space): PASS
+CHECK QEMU started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target live.target: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK PATH includes /usr/sbin: PASS — exit 0
+CHECK live marker /etc/dracos-live: PASS — exit 0
+CHECK target disk + cdrom visible: PASS — exit 0
+CHECK dracinstall --help: PASS — exit 0
+CHECK mkfs.ext4 1.47.4 in the live rootfs: PASS — exit 0
+CHECK mount the ISO cdrom: PASS — exit 0
+CHECK on-media repo index present: PASS — exit 0
+CHECK on-media repo has 22 packages: PASS
+CHECK GRUB trees on the ISO: PASS — exit 0
+CHECK user password file written (drac / correct-horse): PASS — exit 0
+CHECK serial console sized 80x24 + TERM set: PASS — exit 0
+CHECK seeded partitions visible (vda1 ESP + vda2 Ubuntu root): PASS — exit 0
+CHECK seeded ESP is FAT32 (blkid TYPE): PASS — exit 0
+CHECK seeded Ubuntu root is ext4 (blkid TYPE): PASS — exit 0
+CHECK seeded ESP holds bootmgfw.efi (read-only mount): PASS — exit 0
+CHECK seeded Ubuntu root holds os-release + boot files (read-only mount): PASS — exit 0
+CHECK unmount the seed mounts (installer must see a clean disk): PASS — exit 0
+CHECK alongside plan written (free region 5244928 + 7333951 sectors): PASS — exit 0
+CHECK apply-layout (partition + format + mount): PASS — exit 0
+CHECK applied layout names the new EFI vda3: PASS — exit 0
+CHECK applied layout names the new swap vda4: PASS — exit 0
+CHECK applied layout names the new root vda5: PASS — exit 0
+CHECK applied layout has exactly 3 new partitions: PASS — exit 0
+CHECK applied layout names NO seeded partition (vda1/vda2 untouched): PASS — exit 0
+CHECK seeded ESP still FAT32 after apply: PASS — exit 0
+CHECK seeded Ubuntu root still ext4 after apply: PASS — exit 0
+CHECK new EFI vda3 is FAT32 after apply: PASS — exit 0
+CHECK new swap vda4 is swap after apply: PASS — exit 0
+CHECK new root vda5 is ext4 after apply: PASS — exit 0
+CHECK seeded ESP marker files intact after apply: PASS — exit 0
+CHECK seeded Ubuntu root marker files intact after apply: PASS — exit 0
+CHECK install Core+TUI from the on-media repo (offline): PASS — exit 0
+CHECK installed system has /sbin/init + dracpkg + install log: PASS — exit 0
+CHECK installed user drac in /etc/passwd: PASS — exit 0
+CHECK install log records the drac-tui group landing: PASS — exit 0
+CHECK root UUID from vda5 (scoped by device): PASS
+CHECK installer wrote blkid cache with root UUID: PASS — exit 0
+CHECK installer wrote blkid.conf pointing at /etc/blkid.tab: PASS — exit 0
+CHECK fstab mounts the root by UUID: PASS — exit 0
+CHECK seeded ESP marker files intact after install: PASS — exit 0
+CHECK seeded Ubuntu root marker files intact after install: PASS — exit 0
+CHECK stage kernel + live initramfs into target /boot: PASS — exit 0
+CHECK cmdline: root=UUID + console=ttyS0: PASS — exit 0
+CHECK mount the seeded ESP + Ubuntu root read-only for detection: PASS — exit 0
+CHECK detect names the Ubuntu root (vda2: Linux Ubuntu 22.04): PASS
+CHECK bootloader install (GRUB from the ISO trees, --other-esp + --other): PASS — exit 0
+CHECK bootloader detected Windows on the ESP: PASS
+CHECK bootloader detected Ubuntu from its root: PASS
+CHECK bootloader mode uefi: PASS
+CHECK bootloader ENTRIES 2 (dracOS + Windows): PASS
+CHECK bootloader SKIPPED Ubuntu (no .efi in root evidence, by design): PASS
+CHECK grub.cfg has the dracOS entry: PASS — exit 0
+CHECK grub.cfg chainloads Windows (on vda1): PASS — exit 0
+CHECK grub.cfg Windows entry chainloads bootmgfw.efi: PASS — exit 0
+CHECK grub.cfg has NO Ubuntu entry (skipped, as reported): PASS — exit 0
+CHECK grub.cfg linux line carries root=UUID + console=ttyS0: PASS — exit 0
+CHECK grub.cfg has exactly one linux line: PASS — exit 0
+CHECK new ESP holds dracOS grubx64.efi + fallback BOOTX64.EFI: PASS — exit 0
+CHECK unmount target /boot/efi: PASS — exit 0
+CHECK unmount target root: PASS — exit 0
+CHECK unmount detection mounts + cdrom + sync: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK installed boot target multi-user: PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK shell for drac: PASS
+CHECK login uid=1000(drac): PASS
+CHECK hostname dracos: PASS
+CHECK cmdline carries root=UUID + console=ttyS0 (from grub.cfg): PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK installed system has dracpkg + dracinit + util-linux: PASS — exit 0
+CHECK sync before host-side stop: PASS — exit 0
+CHECK QEMU stopped from the host (installed root is locked; no clean poweroff path from the drac shell): PASS
+CHECK TUI edition installed (dracfm-tui/dracedit/dracmon-tui/dracsettings-tui): PASS — exit 0
+SUMMARY: 86/86 checks passed
+M7-DUAL-BOOT-UEFI-EXIT=0
+M7-DUAL-BOOT-RUN13-EXIT=0
+M7-MATRIX-RUN13-DONE 2026-11-28T18:35:53Z
+M7-MATRIX-SCREEN-EXIT=0

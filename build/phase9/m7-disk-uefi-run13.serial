@@ -1,0 +1,432 @@
+[2J[01;01H[=3h[2J[01;01HBdsDxe: failed to load Boot0001 "UEFI QEMU DVD-ROM QM00003 " from PciRoot(0x0)/Pci(0x1,0x1)/Ata(Secondary,Master,0x0): Not Found
+BdsDxe: loading Boot0002 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
+BdsDxe: starting Boot0002 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
+[0m[30m[40m[2J[01;01H[0m[37m[40m[02;30HGNU GRUB  version 2.14
+
+[04;02HÚÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ¿[05;02H³[05;79H³[06;02H³[06;79H³[07;02H³[07;79H³[08;02H³[08;79H³[09;02H³[09;79H³[10;02H³[10;79H³[11;02H³[11;79H³[12;02H³[12;79H³[13;02H³[13;79H³[14;02H³[14;79H³[15;02H³[15;79H³[16;³³³³ÀÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÙ[19;02H[20;02H     Use the ^ and v keys to select which entry is highlighted.          
+      Press enter to boot the selected OS, `e' to edit the commands       
+      before booting or `c' for a command-line.                           [05;80H [0m[30m[47m[05;03H*dracOS                                                                     [0m[37m[40m[05;78H[06;03H Windows (on vda1)                                                          [06;78H[07;03H                                                                            [07;78H[08;03H                                                                            [08;78H[09;03H                                                                            [09;78H[10;03H                                                                            [10;78H[11;03H                                                                            [11;78H[12;03H                                                                            [12;78H[13;03H                                                                            [13;78H[14;03H                                                                            [14;78H[15;03H                                                                            [15;78H[16;03H                                                                            [16;78H[17;03H                                                                            [17;78H[17;80H [05;78H[23;01H   The highlighted entry will be executed automatically in 5s.                 [05;78H[23;01H   The highlighted entry will be executed automatically in 4s.                 [05;78H[23;01H   The highlighted entry will be executed automatically in 3s.                 [05;78H[23;01H   The highlighted entry will be executed automatically in 2s.                 [05;78H[23;01H   The highlighted entry will be executed automatically in 1s.                 [05;78H[23;01H   The highlighted entry will be executed automatically in 0s.                 [05;78H[0m[30m[40m[2J[01;01H[0m[37m[40m  Booting `dracOS'
+
+[    0.000000] Linux version 6.18.65-dracos (ubuntu@instance-20260517-1406) (gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0, GNU ld (GNU Binutils) 2.45) #5 SMP PREEMPT_DYNAMIC 2026-11-24
+[    0.000000] Command line: BOOT_IMAGE=/boot/vmlinuz-6.18.65-dracos root=UUID=6f077725-abdc-4 console=ttyS0
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff] usable
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x00000000007fffff] usable
+[    0.000000] BIOS-e820: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x0000000000808000-0x000000000080afff] usable
+[    0.000000] BIOS-e820: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x000000000080c000-0x000000000080ffff] usable
+[    0.000000] BIOS-] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x0000000000900000-0x000000001eed8fff] usable
+[    0.000000] BIOS-e820: [mem 0x000000001eed9000-0x000000001ef99fff] reserved
+[    0.000000] BIOS-e820: [mem 0x000000001ef9a000-0x000000001f8eefff] usable
+[    0.000000] BIOS-e820: [mem 0x000000001f] BIOS-e820: [mem 0x000000001fb6f000-0x000000001fb7efff] ACPI data
+[    0.000000] BIOS-e820: [mem 0x000000001fb7f000-0x000000001fbfefff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x000000001fbff000-0x000000001ff57fff] usable
+[    0.000000] BIOS-e820: [mem 0x000000001ff58000-0x000000001ff77fff] reserved
+[    0.000000] BIOS-e820: [mem 0x000000001ff78000-0x000000001fffffff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x00000000ffe00000-0x00000000ffffffff] reserved
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized
+[    0.000000] eS=0x1f91a000 ACPI=0x1fb7e000 ACPI 2.0=0x1fb7e014 MEMATTR=0x1e981018 INITRD=0x1e982e98 
+[    0.000000] efi: Remove mem120: MMIO range=[0xffe00000-0xffffffff] (2MB) from e820 map
+[    0.000000] SMBIOS 2.8 present.
+[    0.000000] DMI: QEMU Standard PC (i440FX + PIIX, 1996), BIO 0.0.0 02/06/2015
+[    0.000000] DMI: Memory slots populated: 1/1
+[    0.000000] last_pfn = 0x1ff58 max_arch_pfn = 0x400000000
+[    0.000000] MTRR map: 4 entries (2 fixed + 2 variable; max 18), built from 8 variable MTRRs
+[    0.000000] x86/PAT: Configuration [0-7]: WB  WC ecure boot disabled
+[    0.000000] RAMDISK: [mem 0x15373000-0x18f66fff]
+[    0.000000] ACPI: Early table checksum verification disabled
+[    0.000000] ACPI: RSDP 0x000000001FB7E014 000024 (v02 BOCHS )
+[    0.000000] ACPI: XSDT 0x000000001FB7D0E8 00004C (v01 BOCHS  BXPC     00000001      010000130074 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: DSDT 0x000000001FB7B000 001779 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: FACS 0x000000001FBDD000 000040
+[    0.000000] ACPI: APIC 0x000000001FB79000 000078 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: HPET 0x000000001FB78000 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: WAET 0x000000001FB77000 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: BGRT 0x000000001FB76000 000038 (v01 INT0] ACPI: Reserving FACP table memory at [mem 0x1fb7a000-0x1fb7a073]
+[    0.000000] ACPI: Reserving DSDT table memory at [mem 0x1fb7b000-0x1fb7c778]
+[    0.000000] ACPI: Reserving FACS table memory at [mem 0x1fbdd000-0x1fbdd03f]
+[    0.000000] ACPI: Reserving APIC table memory at [mem 0x1fb79000-0x1fb79077]
+[    0.000000] ACPI: Reserving HPET .000000] ACPI: Reserving WAET table memory at [mem 0x1fb77000-0x1fb77027]
+[    0.000000] ACPI: Reserving BGRT table memory at [mem 0x1fb76000-0x1fb76037]
+[    0.000000] No NUMA configuration found
+[    0.000000] Faking a node at [mem 0x0000000000000000-0x000000001ff57fff]
+[    0.000000] NODE_DATA(0) allocated [mem 0x1feed800-0x1fef0fff]
+[    0.000000] Zone ranges:
+[    0.000000]   DMA      [mem 0x0000000000001000-0x0000000000ffffff]
+[    0.000000]   DMA32    [mem 0x0000000001000000-0x000000001ff57fff]
+[    0.000000]   Normal   empty
+[    0.00000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000000001000-0x000000000009ffff]
+[    0.000000]   node   0: [mem 0x0000000000100000-0x00000000007fffff]
+[    0.000000]   node   0: [mem 0x0000000000808000-0x000000000080afff]
+[    0.000000]   node   0: [me 0x000000000080c000-0x000000000080ffff]
+[    0.000000]   node   0: [mem 0x0000000000900000-0x000000001eed8fff]
+[    0.000000]   node   0: [mem 0x000000001ef9a000-0x000000001f8eefff]
+[    0.000000]   node   0: [mem 0x000000001fbff000-0x000000001ff57fff]
+[    0.000000] Initme1ff57fff]
+[    0.000000] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA: 96 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA: 8 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA: 1 pages in unavailable ranges[    0.000000] On node 0, zone DMA: 240 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA32: 193 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA32: 784 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA32: 168 pages in unavailable rang008
+[    0.000000] ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+[    0.000000] IOAPIC[0]: apic_id 0, version 32, address 0xfec00000, GSI 0-23
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 5 globaq 5 high level)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+[    0.000000] ACPI: Using AC
+[    0.000000] ACPI: HPET id: 0x8086a201 base: 0xfed00000
+[    0.000000] CPU topo: Max. logical packages:   1
+[    0.000000] CPU topo: Max. logical dies:       1
+[    0.000000] CPU topo: Max. dies per package:   1
+[    0.000000] CPU topo: Max. threads per core:   1
+[    000] CPU topo: Num. cores per package:     1
+[    0.000000] CPU topo: Num. threads per package:   1
+[    0.000000] CPU topo: Allowing 1 present CPUs plus 0 hotplug CPUs
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x00000000-0x00000fff]
+[    0.000000] PM: hx000a0000-0x000fffff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x00800000-0x00807fff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x0080b000-0x0080bfff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x00810000-0x008ff
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x1df41000-0x1df49fff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x1eed9000-0x1ef99fff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x1f8ef000-0x1fbfefff]
+[    0.000000] [I devices
+[    0.000000] Booting paravirtualized kernel on bare hardware
+[    0.000000] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1910969940391419 ns
+[    0.000000] setup_percpu: NR_CPUS:64 nr_cpumask_bits:1 nr_cpu_ids:1 nr_node_ids:0.000000] percpu: Embedded 52 pages/cpu s173656 r8192 d31144 u2097152
+[    0.000000] Kernel command line: BOOT_IMAGE=/boot/vmlinuz-6.18.65-dracos root=UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 ro console=ttyS0
+[    0.000000] printk: log buffer data + meta data: 262144 + 91750entry cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 32768 (order: 6, 262144 bytes, linear)
+[    0.000000] Fallback order for Node 0: 0 
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 129581
+[    0.000000] Policy zone: DMA32
+[    0.000000] mem auto-init: sta000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=1, Nodes=1
+[    0.000000] Dynamic Preempt: voluntary
+[    0.000000] rcu: Preemptible hierarchical RCU implementation.
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=64 to nr_cpu_ids=1.
+[    0.000000] 	Trampoline vriant of Tasks RCU enabled.
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 100 jiffies.
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=1
+[    0.000000] RCU Tasks: Set rcu_task_cpu_ids=1.
+[    0.000000] RCU Tasks Trace: Setting shift to 0 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=1.
+[    0.000000] NR_IRQS: 4352, nr_irqs: 256, preallocated irqs: 16
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[   .000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1911260446275000 ns
+[    0.000000] Console: colour dummy device 80x25
+[    0.000000] printk: legacy console [ttyS0] enabled
+[    0.000000] ACPI: Core revision 20250807
+[    0.000000] clocksycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.003000] APIC: Switch to symmetric I/O mode setup
+[    0.011000] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.019000] tsc: Unable to calibrate against PIT
+[    0.019000] tsc: using HPET reference calibration
+[    0.019000] tsc: Detected 1992.353 MHz processor
+[    0.000884] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x396fed2d1b8, max_idle_ns: 881590497510 ns
+[    0.005547] Calibrating delay loop (skipped), value calculated using timer frequency.. 3984.70 BogoMIPS (lpj=1992353)
+[    0.011140] Last level iTLB entries: 4KB 512, 2MB 255, 4MB 127
+[    0.011316] Last level dTLB entries: 4KB 512, 2MB 255, 4MB 127, 1GB 0
+[    0.012364tions: Enabled attack vectors: user_kernel, user_user, SMT mitigations: auto
+[    0.014317] Spectre V2 : Mitigation: Retpolines
+[    0.014835] Spectre V1 : Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+[    0.015484] Spectre V2 : Spectre v2 / SpectreRS: Filling RSB on context switch and VMEXIT
+[    0.020903] x86/fpu: x87 FPU will use FXSAVE
+[    0.975787] Freeing SMP alternatives memory: 60K
+[    0.978094] pid_max: default: 32768 minimum: 301
+[    0.989422] LSM: initializing lsm=capability,selinux
+[    0.993058] SELinux:  Initializing.
+[    1.001519] VFS: Disk quotas dquot_6.6.0
+[    1.001967] VFS: Dquot-cachesh table entries: 512 (order 0, 4096 bytes)
+[    1.003785] Mount-cache hash table entries: 1024 (order: 1, 8192 bytes, linear)
+[    1.004385] Mountpoint-cache hash table entries: 1024 (order: 1, 8192 bytes, linear)
+[    1.106359] smpboot: CPU0: AMD QEMU Virtual CPU version 2.5+ (family: 0xf, model: 0x6b, stepping: 0x1)
+[    1.123430] Performance Events: PMU not available due to virtualization, using software events only.
+[    1.127756] signal: max sigframe size: 1440
+[    1.130680] rcu: Hierarchical SRCU implementation.
+[    1.130959] rcu: 	Max phase no-delay instances is 400.
+[    1.139934] smp: Bringing up secondary CPUs ...
+[    1.144047] smp: Brought up 1 node, 1 CPU
+[    1.144439] smpbotal of 1 processors activated (3984.70 BogoMIPS)
+[    1.164805] Memory: 368680K/518324K available (22168K kernel code, 3402K rwdata, 7184K rodata, 3208K init, 672K bss, 146312K reserved, 0K cma-reserved)
+[    1.180005] devtmpfs: initialized
+[    1.196425] ACPI: PM: Registering ACPI NVS region [mem 0x00800000-0x00807fff] (32768 bytes)
+[    1.197433] ACPI: PM: Registering ACPI NVS region [mem 0x0080b000-0x0080bfff] (4096 bytes)
+[    1.198284] ACPI: PM: Registering ACPI NVS region [mem 0x00810000-0x008fffff] (983040 bytes)
+[    1.198877] ACPI: PM: Registering ACPI NVS region [mem 0x1fb7f000-0x1fbffff] (524288 bytes)
+[    1.199408] ACPI: PM: Registering ACPI NVS region [mem 0x1ff78000-0x1fffffff] (557056 bytes)
+[    1.204488] posixtimers hash table entries: 512 (order: 1, 8192 bytes, linear)
+[    1.205608] futex hash table entries: 256 (16384 bytes on 1 NUMA nodes, total 16 KiB, linear).
+212989] PM: RTC time: 18:35:10, date: 2026-11-28
+[    1.223340] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    1.229403] audit: initializing netlink subsys (disabled)
+[    1.232857] audit: type=2000 audit(1795890906.249:1): state=initialized audit_enabled=0 res=1
+  1.242662] thermal_sys: Registered thermal governor 'step_wise'
+[    1.243537] cpuidle: using governor menu
+[    1.259846] efi: Freeing EFI boot services memory: 29900K
+[    1.264804] PCI: Using configuration type 1 for base access
+[    1.269641] kprobes: kprobe jump-optimization is enabled. All kprobes are optimized if possible.
+[    1.276737] HugeTLB: registered 2.00 MiB page sizre-allocated 0 pages
+[    1.278337] HugeTLB: 28 KiB vmemmap can be freed for a 2.00 MiB page
+[    1.309419] raid6: sse2x4   gen()   325 MB/s
+[    1.326330] raid6: sse2x2   gen()   347 MB/s
+[    1.343325] raid6: sse2x1   gen()   333 MB/s
+[    1.343643] raid6: using algorithm sse2x2 gen() 347 MB/s
+[    1.360365] raid6: .... xor() 208 MB/s, rmw enabled
+[    1.360797] raid6: using intx1 recovery algorithm
+[    1.437191] ACPI: Added _OSI(Module Device)
+[    1.439702] ACPI: Added _OSI(Processor Device)
+[    1.439950] ACPI: Added _OSI(Processor Aggregator Device)
+[    1.523868] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    1.593986] ACPI: Interpreter enabled
+[    1.598134] ACPI: PM: (supports S0 S3 S4 S5)
+[    1.600308] ACPI: Using IOAPIC for interrupt routing
+[    1.606895] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    1.607359] PCI: Using E820 reservations for host bridge windows
+[    1.614788] ACPI: Enabled 2 GPEs in block 00 to 0F
+[    1.789391] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    1.792386] acpi PNP0A03:00: _OSC: OS supports [ASPM ClockPM Segments MSI HPX-Type3]
+[    1.793102] acpi PNP0A03:00: _OSC: not requesting OS control; OS requires [ExtendedConfig ASPM ClockPM MSI]
+[    1.796352] acpi PNP0A03:00: fail to add MMCONFIG information, can't access extended configuration space under this bridge
+[    1.814998] PCI host bridge to bus 0000:00
+[    1.816803] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    1.818483] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    1.818796] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff]
+[    1.819352] pci_bus 0000:00: root bus resource [mem 0x20000000-0xfebfffff window]
+[    1.819710] pci_bus 0000:00: root bus resource [mem 0x800000000-0x87fffffff window]
+[    1.821847] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    1.826532] pci 0000:00:00.0: [8086:1237] type 00 class 0x060000 conventional PCI endpoint
+[    1.862868] pci 0000:00:01.0: [8086:7000] type 00 class 0x060100 conventional PCI endpoint
+[    1.864262] pci 0000:00:01.1: [8086:7010] type 00 class 0x010180 conventional PCI endpoint
+[    1.866455] pci 0000:00:01.1: BAR 4 [io  0xc080-0xc08f]
+[    1.866898] pci 0000:00:01.1: BAR 0 [io  0x01f0-0x01f7]: legacy IDE quirk
+[    1.867290] pci 0000:00:01.1: BAR 1 [io  0x03f6]: legacy IDE quirk
+66] pci 0000:00:01.1: BAR 2 [io  0x0170-0x0177]: legacy IDE quirk
+[    1.869409] pci 0000:00:01.1: BAR 3 [io  0x0376]: legacy IDE quirk
+[    1.877262] pci 0000:00:01.3: [8086:7113] type 00 class 0x068000 conventional PCI endpoint
+[    1.880262] pci 0000:00:01.3: quirk: [io  0xb000-0xb03f] claimed by PIIX4 ACPI
+[    1.881311] pci 0000:00:01.3: quirk: [io  0xb100-0xb10f] claimed by PIIX4 SMB
+[    1.885109] pci :02.0: [1234:1111] type 00 class 0x030000 conventional PCI endpoint
+[    1.887119] pci 0000:00:02.0: BAR 0 [mem 0x80000000-0x80ffffff pref]
+[    1.887262] pci 0000:00:02.0: BAR 2 [mem 0x81011000-0x81011fff]
+[    1.887377] pci 0000:00:02.0: ROM [mem 0xffff0000-0xffffffff pref]
+[    1.891315] pci 0000:00:02.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    1.914040] pci 0000:00:03.0: [1af4:1001]ype 00 class 0x010000 conventional PCI endpoint
+[    1.917350] pci 0000:00:03.0: BAR 0 [io  0xc000-0xc07f]
+[    1.917662] pci 0000:00:03.0: BAR 1 [mem 0x81010000-0x81010fff]
+[    1.918016] pci 0000:00:03.0: BAR 4 [mem 0x800000000-0x800003fff 64bit pref]
+[    1.967262] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    1.967262] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    1.967262] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    1.967262] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[  67262] ACPI: PCI: Interrupt link LNKS configured for IRQ 9
+[    1.979455] iommu: Default domain type: Translated
+[    1.979794] iommu: DMA domain TLB invalidation policy: lazy mode
+[    1.988082] SCSI subsystem initialized
+[    1.988262] ACPI: bus type USB registered
+[    1.988262] usbcore: registered new interface driver usbfs
+[    1.988262] usbcore: registered new interface driver hub
+[    1.988434] usbcore: registered new device driver usb
+[    1.9] pps_core: LinuxPPS API ver. 1 registered
+[    1.989366] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    1.992143] PTP clock support registered
+[    1.992262] efivars: Registered efivars operations
+[    1.992262] Advanced Linux Sound Architecture Driver Initialized.
+[    2.004943] NetLabel: Initializing
+[    2.005188] NetLabel:  domain hash size = 128
+[    2.005262] NetLabel:  protocols = UNLABELED CIPSOv4 CALIPSO
+[    2.005262] NetLabel:  unlabeled traffic allowed by default
+[    2.022081] PCI: Using ACPI for IRQ routing
+[    2.034262] pci 0000:00:02.0: vgaarb: setting as boot VGA device
+[    2.034262] pci 0000:00:02.0: vgaarb: bridge control possible
+[    2.034262] pci 0000:00:02.0: vgaarb: VGA device added: decodes=io+mem,owns=io+mem,locks=none
+[    2.034331] vgaarb: loaded
+[    2.042070] et: 3 channels of 0 reserved for per-cpu timers
+[    2.044403] hpet0: at MMIO 0xfed00000, IRQs 2, 8, 0
+[    2.045006] hpet0: 3 comparators, 64-bit 100.000000 MHz counter
+[    2.053776] clocksource: Switched to clocksource tsc-early
+[    5.594339] pnp: PnP ACPI init
+[    5.648703] pnp: PnP ACPI: found 5 devices
+[    5.748195] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    5.750083] NET: Registered PF_INET protocol family
+[    5.752560] IP idents hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    5.765520] tcp_listen_portaddr_hastable entries: 256 (order: 0, 4096 bytes, linear)
+[    5.844376] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    5.844936] TCP established hash table entries: 4096 (order: 3, 32768 bytes, linear)
+[    5.845675] TCP bind hash table entries: 4096 (order: 5, 131072 bytes, linear)
+[    5.846281] TCP: Hash tables configured (established 4096 bind 4096)
+[    5.849284] UDP hash table entrrder: 2, 16384 bytes, linear)
+[    5.898582] UDP-Lite hash table entries: 256 (order: 2, 16384 bytes, linear)
+[    5.949683] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    5.958651] RPC: Registered named UNIX socket transport module.
+[    5.960535] RPC: Registered udp transport module.
+[    5.960898] RPC: Registered tcp transport module.
+[    5.961225] RPC: Registered tcp-witsport module.
+[    6.044253] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    6.052806] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    6.053206] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    6.053568] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    6.053873] pci_bus 0000:00: resource 7 [mem 0x20000000 window]
+[    6.145048] pci_bus 0000:00: resource 8 [mem 0x800000000-0x87fffffff window]
+[    6.146718] pci 0000:00:01.0: PIIX3: Enabling Passive Release
+[    6.147149] pci 0000:00:00.0: Limiting direct PCI/PCI transfers
+[    6.147654] PCI: CLS 0 bytes, default 64
+[    6.1rying to unpack rootfs image as initramfs...
+[    6.246186] Initialise system trusted keyrings
+[    6.246186] workingset: timestamp_bits=56 max_order=17 bucket_order=0
+[    6.306059] NFS: Registering the id_resolver key type
+[    6.306968] Key type id_resolver registered
+[    6.307213] Key type id_legacy registered
+[    6.313097] SGI XFS with security attributes, scrub, repair, no debug enabled
+[    6.390154] 9p: Installing v9fs 9p2000 file system support
+[    7.046606] xor: measuring software checksum speed
+[    7.050594]    prefetch64-sse  :   957 MB/sec
+[    7.054352]    generic_sse     :   946 MB/sec
+[    7.054742] xor: using function: prefetch64-sse (957 MB/sec)
+[    7.055186] Key type asymmetric registered
+[    7.05552ic key parser 'x509' registered
+[    7.248103] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 251)
+[    7.249313] io scheduler mq-deadline registered
+[    7.249690] io scheduler kyber registered
+[    7.256366] input: Power Button as /devices/platform/LNXPWRBN:00/input/input0
+[    7.258359]: button: Power Button [PWRF]
+[    8.592064] tsc: Refined TSC clocksource calibration: 1996.221 MHz
+[    8.593175] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x398c794b3f2, max_idle_ns: 881590761017 ns
+[    8.649815] clocksource: Switched to clocksource tsc
+[    9.786330] ACPI: \_SB_.LNKC: Enabled at IRQ 11
+[    9.954668] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[    9.964987] 00:04: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[   10.050264] Non-volatile memory driver v1.3
+[   10.050701] Linux agpgart interface v0.103
+[   10.054615] ACPI: bus type drm_connector registered
+[   10.249675] brd: module loaded
+[   10.287974] loop: module loaded
+[   10.291644] virtio_blk virtio0: 1/0/0 default/read/poll queues
+[   10.466761] virtio_blk virtio0: [vda] 12582912 512-byte logical blocks (6.44 GB/6.00 GiB)
+[   10.557891]  vda: vda1 vda2 vda3 vda4 vda5
+[   10.569782] zram: Added device: zram0
+[   10.760394] scsi host0: ata_piix
+[   10.764803] scsi host1: ata_piix
+[   10.765895] ata1: PATA max MWDMA2 cmd 0x1f0 ctl 0x3f6 bmdma 0xc080 irq 14 lpm-pol 0
+[   10.766404] ata2: PATA max MWDMA2 cmd 0x170 ctl 0x376 bmdma 0xc088 irq 15 lpm-pol 0
+[   10.781505] wireguard: Wirard 1.0.0 loaded. See www.wireguard.com for information.
+[   10.849404] wireguard: Copyright (C) 2015-2019 Jason A. Donenfeld <Jason@zx2c4.com>. All Rights Reserved.
+[   10.950259] ata2: found unknown device (class 0)
+[   10.957345] tun: Universal TUN/TAP device driver, 1.6
+[   10.962097] e100: Intel(R) PRO/100 Network Driver
+[   10.962504] e100: Copyright(c) 1999-2006 Intel Corporation
+[   10.963047] e1000: Intel(R) PRO/1000 Network Dri 10.978857] e1000: Copyright (c) 1999-2006 Intel Corporation.
+[   11.063824] ata2.00: ATAPI: QEMU DVD-ROM, 2.5+, max UDMA/100
+[   11.150376] e1000e: Intel(R) PRO/1000 Network Driver
+[   11.150675] e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+[   11.151182] sky2: driver version 1.30
+[   11.152454] mac80211_hwsim: initializing netlink
+[   11.253510] scsi 1:0:0:0: CD-ROM            QEMU     QEMU DVD-ROM     2.5+ PQ: 0 ANSI: 5
+[   11.372589] usbcore: registered new interface driver usblp
+[   11.373205] usbcore: registered new interface driver usb-storage
+[   11.375238] i8042: PNP: PS/2 Controller [PNP0303:KBD,PNP0f13:MOU] at 0x60,0x64 irq 1,12
+[   11.383267] serio: i8042 KBD port at 0x60,0x64 irq 1
+[   11.450623] serio: i8042 AUX port at 0x60,0x64 irq 12
+[   11.458285] rtc_cmos PNP0B00:00: RTC can wake from S4
+[   11.470234] input: AT Translated Set 2 keyboard as /devices/platform/i8042/serio0/input/input1
+[   11.474212] rtc_cmos PNP0B00:00: registered as rtc0
+[   11.49] rtc_cmos PNP0B00:00: alarms up to one day, y3k, 242 bytes nvram, hpet irqs
+[   11.652067] device-mapper: ioctl: 4.50.0-ioctl (2025-04-28) initialised: dm-devel@lists.linux.dev
+[   11.658353] amd_pstate: the _CPC object is not present in SBIOS or ACPI disabled
+[   11.659797] sr 1:0:0:0: [sr0] scsi3-mmc drive: 4x/4x cd/rw xa/form2 tray
+[   11.661017] ID events driver (C) Jiri Kosina
+[   11.854846] usbcore: registered new interface driver usbhid
+[   11.855208] usbhid: USB HID core driver
+[   11.882870] cdrom: Uniform CD-ROM driver Revision: 3.20
+[   11.955515] Initializing XFRM netlink socket
+[   11.956521] NET: Registered PF_INET6 protocol family
+[   11.960068] sr 1:0:0:0: Attached scsi generic sg0 type 5
+[   11.968350] Segment Routing with IPv6
+[   11.975196] In-situ OAM (IOAM) with IPv6
+[   11.979260] sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+[   12.151824] input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input3
+[   12.159753] NET: Registered PF_PACKET protocol family
+[   12.162116] 9pnet: Installing 9P2000 support
+[   12.162841] Key type dns_resolver registered
+[   12.166612] IPI shoadcast: enabled
+[   12.478869] sched_clock: Marking stable (12496059572, -17737372)->(16051617619, -3573295419)
+[   12.486205] registered taskstats version 1
+[   12.486613] Loading compiled-in X.509 certificates
+[   12.676431] Demotion targets for Node 0: null
+[   12.682560] Btrfs loaded, zoned=no, fsverity=no
+[   12.691117] PM:   Magic number: 2:77:596
+[   12.850718] netconsole: network logging started
+[   12.853506] cfg80211: Loading compiled-in X.509 certificates for regulatory database
+[   21.261836] Freeing initrd memory: 61392K
+[   21.780596] Loaded X.509 cert 'sforshee: 00b28ddf47aef9cea7'
+[   21.782631] Loaded X.509 cert 'wens: 61c038651aabdcf94bd0ac7ff06c7248db18c600'
+[   21.786257] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[   21.787488] cfg80211: failedo load regulatory.db
+[   21.850796] ALSA device list:
+[   21.851141]   No soundcards found.
+[   22.081402] Freeing unused kernel image (initmem) memory: 3208K
+[   22.084002] Write protecting the kernel read-only data: 30720k
+[   22.087151] Freeing unused kernel image (text/rodata gap) memory: 356K
+[   22.089580] Freeing unused kernel image (rodata/data gap) memory: 1008K
+[   22.870182] x86/mm: Checked W+X mappings: passed, no W+X pages found.
+[   22.871766] Run /init as init process
+2026-11-28T18:35:28.078746Z [INFO] dracinit: dracOS dracinit 0.1.0 starting (PID 1)
+2026-11-28T18:35:28.090000Z [INFO] dracinit: mounted /proc (proc)
+2026-11-28T18:35:28.092376Z [INFO] dracinit: mounted /sys (sysfs)
+2026-11-28T18:35:28.092993Z [INFO] dracinit: mounted /dev (devtmpfs)
+2026-11-28T18:35:28.096354Z [INFO] dracinit: mounted /dev/pts (devpts)
+2026-11-28T18:35:28.099175Z [INFO] dracinit: mounted /run (tmpfs)
+2026-11-28T18:35:28.101399Z [INFO] dracinit: /var/run ready
+2026-11-28T18:35:28.194207Z [INFO] dracinit: loopback lo up
+2026-11-28T18:35:28.274624Z [INFO] dracinit: boot target=multi-user.target rescue=false log=INFO
+[   25.268871] EXT4-fs (vda5): mounted filesystem 6f077725-abdc-4690-8abb-9b0e1d366e43 ro with ordered data mode. Quota mode: none.
+2026-11-28T18:35:31.394295Z [INFO] dracinit: dracOS dracinit 0.1.0 starting (PID 1)
+2026-11-28T18:35:31.399276Z [INFO] dracinit: mounted /proc (proc)
+2026-11-28T18:35:31.400211Z [INFO] dracinit: mounted /sys (sysfs)
+2026-11-28T18:35:31.469147Z [INFO] dracinit: mounted /dev/pts (devpts)
+2026-11-28T18:35:31.473626Z [INFO] dracinit: mounted /run (tmpfs)
+2026-11-28T18:35:31.513253Z [ERROR] dracinit: cannot set up /var/run: Read-only file system (os error 30)
+2026-11-28T18:35:31.514967Z [INFO] dracinit: loopback lo up
+2026-11-28T18:35:31.568628Z [INFO] dracinit: boot target=multi-user.target rescue=false log=INFO
+2026-11-28T18:35:31.589929Z [INFO] dracinit: hostname set to dracos
+2026-11-28T18:35:31.986547Z [INFO] dracinit: sysupgrade boot-check: no sysupgrade pending
+2026-11-28T18:35:32.081961Z [INFO] dracinit: loaded 7 unit file(s) from /etc/dracinit/services
+2026-11-28T18:35:32.095996Z [INFO] dracinit: starting 5 service(s)
+[   27.484575] zram0: detected capacity change from 0 to 467880
+[   31.388141] Adding 233936k swap on /dev/zram0.  Priority:-2 extents:1 across:233936k SS
+2026-11-28T18:35:36.476516Z [INFO] dracinit: zram.service finished (oneshot, exit 0)
+2026-11-28T18:35:36.485849Z [INFO] dracinit: all services started â€” supervising
+dracOS dracos \l
+
+dracos login: drac
+2026-11-28T18:35:37.206786Z [INFO] dracinit: sysupgrade confirm-boot: no sysupgrade pending
+2026-11-28T18:35:37.209333Z [INFO] dracinit: control channel listening on /run/dracinit.sock
+Password: 
+[Kdracos$ [Kdracos$ e[Kdracos$ ec[Kdracos$ ech[Kdracos$ echo[Kdracos$ echo [Kdracos$ echo M[Kdracos$ echo M5[Kdracos$ echo M5-[Kdracos$ echo M5-D[Kdracos$ echo M5-DI[Kdracos$ echo M5-DIS[Kdracos$ echo M5-DISK[Kdracos$ echo M5-DISK-[Kdracos$ echo M5-DISK-O[Kdracos$ echo M5-DISK-OK
+M5-DISK-OK
+[Kdracos$ [Kdracos$ i[Kdracos$ id
+uid=1000(drac) gid=1000(drac) groups=1000(drac)
+[Kdracos$ [Kdracos$ h[Kdracos$ ho[Kdracos$ hos[Kdracos$ host[Kdracos$ hostn[Kdracos$ hostna[Kdracos$ hostnam[Kdracos$ hostname
+dracos
+[Kdracos$ [Kdracos$ c[Kdracos$ ca[Kdracos$ cat[Kdracos$ cat [Kdracos$ cat /[Kdracos$ cat /p[Kdracos$ cat /pr[Kdracos$ cat /pro[Kdracos$ cat /proc[Kdracos$ cat /proc/[Kdracos$ cat /proc/c[Kdracos$ cat /proc/cm[Kdracos$ cat /proc/cmd[Kdracos$ cat /proc/cmdl[Kdracos$ cat /proc/cmdli[Kdracos$ cat /proc/cmdlin[Kdracos$ cat /proc/cmdline
+BOOT_IMAGE=/boot/vmlinuz-6.18.65-dracos root=UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 ro console=ttyS0
+[Kdracos$ [Kdracos$ b[Kdracos$ bl[Kdracos$ blk[Kdracos$ blki[Kdracos$ blkid[Kdracos$ blkid [Kdracos$ blkid -[Kdracos$ blkid -t[Kdracos$ blkid -t [Kdracos$ blkid -t U[Kdracos$ blkid -t UU[Kdracos$ blkid -t UUI[Kdracos$ blkid -t UUID[Kdracos$ blkid -t UUID=[Kdracos$ blkid -t UUID=6[Kdracos$ blkid -t UUID=6f[Kdracos$ blkid -t UUID=6f0[Kdracos$ blkid -t UUID=6f07[Kdracos$ blkid -t UUID=6f077[Kdracos$ blkid -t UUID=6f0777[Kdracos$ blkid -t UUID=6f07772[Kdracos$ blkid -t UUID=6f077725[Kdracos$ blkid -t UUID=6f077725-[Kdracos$ blkid -t UUID=6f077725-a[Kdracos$ blkid -t UUID=6f077725-ab[Kdracos$ blkid -t UUID=6f077725-abd[Kdracos$ blkid -t UUID=6f077725-abdc[Kdracos$ blkid -t UUID=6f077725-abdc-[Kdracos$ blkid -t UUID=6f077725-abdc-4[Kdracos$ blkid -t UUID=6f077725-abdc-46[Kdracos$ blkid -t UUID=6f077725-abdc-469[Kdracos$ blkid -t UUID=6f077725-abdc-4690[Kdracos$ blkid -t UUID=6f077725-abdc-4690-[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8a[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8ab[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d3[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d36[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e4[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 [Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 -[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 -o[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 -o [Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 -o d[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 -o de[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 -o dev[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 -o devi[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 -o devic[Kdracos$ blkid -t UUID=6f077725-abdc-4690-8abb-9b0e1d366e43 -o device
+/dev/vda5
+[Kdracos$ [Kdracos$ l[Kdracos$ ls[Kdracos$ ls [Kdracos$ ls /[Kdracos$ ls /u[Kdracos$ ls /us[Kdracos$ ls /usr[Kdracos$ ls /usr/[Kdracos$ ls /usr/b[Kdracos$ ls /usr/bi[Kdracos$ ls /usr/bin[Kdracos$ ls /usr/bin/[Kdracos$ ls /usr/bin/d[Kdracos$ ls /usr/bin/dr[Kdracos$ ls /usr/bin/dra[Kdracos$ ls /usr/bin/drac[Kdracos$ ls /usr/bin/dracp[Kdracos$ ls /usr/bin/dracpk[Kdracos$ ls /usr/bin/dracpkg[Kdracos$ ls /usr/bin/dracpkg [Kdracos$ ls /usr/bin/dracpkg /[Kdracos$ ls /usr/bin/dracpkg /s[Kdracos$ ls /usr/bin/dracpkg /sb[Kdracos$ ls /usr/bin/dracpkg /sbi[Kdracos$ ls /usr/bin/dracpkg /sbin[Kdracos$ ls /usr/bin/dracpkg /sbin/[Kdracos$ ls /usr/bin/dracpkg /sbin/d[Kdracos$ ls /usr/bin/dracpkg /sbin/dr[Kdracos$ ls /usr/bin/dracpkg /sbin/dra[Kdracos$ ls /usr/bin/dracpkg /sbin/drac[Kdracos$ ls /usr/bin/dracpkg /sbin/draci[Kdracos$ ls /usr/bin/dracpkg /sbin/dracin[Kdracos$ ls /usr/bin/dracpkg /sbin/dracini[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit [Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /u[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /us[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/b[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bi[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/b[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/bl[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blk[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blki[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid [Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /s[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sb[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbi[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/b[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/bl[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blk[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blki[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid [Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /s[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sb[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbi[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/m[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mk[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mks[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mksw[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswa[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap [Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /s[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sb[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbi[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/s[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/sw[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swa[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swap[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapo[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon [Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /s[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sb[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbi[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/s[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/sw[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swa[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swap[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapo[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapof[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff;[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; [Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; e[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; ec[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; ech[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo [Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5C[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5C5[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5C57[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5C57 [Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5C57 r[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5C57 rc[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5C57 rc=[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5C57 rc=$[Kdracos$ ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff; echo M5C57 rc=$?
+/sbin/blkid       /sbin/dracinit    /sbin/mkswap      /sbin/swapoff
+/sbin/swapon      /usr/bin/blkid    /usr/bin/dracpkg
+M5C57 rc=0
+[Kdracos$ [Kdracos$ s[Kdracos$ sy[Kdracos$ syn[Kdracos$ sync[Kdracos$ sync;[Kdracos$ sync; [Kdracos$ sync; e[Kdracos$ sync; ec[Kdracos$ sync; ech[Kdracos$ sync; echo[Kdracos$ sync; echo [Kdracos$ sync; echo M[Kdracos$ sync; echo M5[Kdracos$ sync; echo M5C[Kdracos$ sync; echo M5C5[Kdracos$ sync; echo M5C58[Kdracos$ sync; echo M5C58 [Kdracos$ sync; echo M5C58 r[Kdracos$ sync; echo M5C58 rc[Kdracos$ sync; echo M5C58 rc=[Kdracos$ sync; echo M5C58 rc=$[Kdracos$ sync; echo M5C58 rc=$?
+M5C58 rc=0
+[Kdracos$ [Kdracos$ l[Kdracos$ ls[Kdracos$ ls [Kdracos$ ls /[Kdracos$ ls /u[Kdracos$ ls /us[Kdracos$ ls /usr[Kdracos$ ls /usr/[Kdracos$ ls /usr/b[Kdracos$ ls /usr/bi[Kdracos$ ls /usr/bin[Kdracos$ ls /usr/bin/[Kdracos$ ls /usr/bin/d[Kdracos$ ls /usr/bin/dr[Kdracos$ ls /usr/bin/dra[Kdracos$ ls /usr/bin/drac[Kdracos$ ls /usr/bin/dracf[Kdracos$ ls /usr/bin/dracfm[Kdracos$ ls /usr/bin/dracfm-[Kdracos$ ls /usr/bin/dracfm-t[Kdracos$ ls /usr/bin/dracfm-tu[Kdracos$ ls /usr/bin/dracfm-tui[Kdracos$ ls /usr/bin/dracfm-tui [Kdracos$ ls /usr/bin/dracfm-tui /[Kdracos$ ls /usr/bin/dracfm-tui /u[Kdracos$ ls /usr/bin/dracfm-tui /us[Kdracos$ ls /usr/bin/dracfm-tui /usr[Kdracos$ ls /usr/bin/dracfm-tui /usr/[Kdracos$ ls /usr/bin/dracfm-tui /usr/b[Kdracos$ ls /usr/bin/dracfm-tui /usr/bi[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/d[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dr[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dra[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/drac[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/drace[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/draced[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedi[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit [Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /u[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /us[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/b[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bi[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/d[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dr[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dra[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/drac[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracm[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmo[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-t[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tu[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui [Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /u[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /us[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/b[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bi[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/d[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dr[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dra[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/drac[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracs[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracse[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracset[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsett[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsetti[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettin[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsetting[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-t[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tu[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui;[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; [Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; e[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; ec[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; ech[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo [Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5C[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5C5[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5C59[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5C59 [Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5C59 r[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5C59 rc[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5C59 rc=[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5C59 rc=$[Kdracos$ ls /usr/bin/dracfm-tui /usr/bin/dracedit /usr/bin/dracmon-tui /usr/bin/dracsettings-tui; echo M5C59 rc=$?
+/usr/bin/dracedit          /usr/bin/dracfm-tui
+/usr/bin/dracmon-tui       /usr/bin/dracsettings-tui
+M5C59 rc=0
+[Kdracos$ 
