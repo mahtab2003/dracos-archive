@@ -19,6 +19,12 @@
 //! until the engine is wired in (step 2): it says so plainly and
 //! Esc returns to Summary — no fake progress is ever shown.
 //!
+//! The Layout step collects two choices: the partition layout
+//! and the root filesystem (ext4 default, btrfs, xfs). Tab moves
+//! the cursor between the two lists; Up/Down moves within the
+//! focused list. The M7 gate's btrfs matrix case is driven
+//! through the second list.
+//!
 //! Step 2 (this file): the engine IS wired in. Enter on Summary
 //! starts the install in a worker thread (owned by `cmd_tui` in
 //! `main.rs`); the engine reports [`ProgressEvent`]s over a
@@ -44,7 +50,7 @@ use dractui::widgets::{
 };
 use dractui::{Buffer, Cell, Key, Theme};
 
-use crate::plan::{validate, Edition, InstallPlan, LayoutKind};
+use crate::plan::{validate, Edition, Filesystem, InstallPlan, LayoutKind};
 use crate::probe::DiskProbe;
 use crate::progress::{phase_label, ProgressEvent, ALL_PHASES};
 
@@ -137,6 +143,52 @@ impl LayoutChoice {
             LayoutChoice::Erase => "Erase disk and install dracOS",
             LayoutChoice::Alongside => "Install alongside another OS",
             LayoutChoice::Manual => "Manual partitioning",
+        }
+    }
+}
+
+/// Which list on the Layout step has the cursor: the layout
+/// list or the filesystem list. Tab switches (the User step's
+/// Tab idiom, applied to lists instead of text fields).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LayoutFocus {
+    Layout,
+    Filesystem,
+}
+
+/// Which filesystem the root partition is formatted with.
+/// Offered on the Layout step, next to the layout choice: the
+/// M7 gate's btrfs matrix case is driven through this list,
+/// and the engine already formats all three (M2 btrfs/MBR,
+/// M3 LUKS btrfs loop e2e). ext4 is the default, so the M6
+/// flow (Enter through Layout) installs exactly as before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilesystemChoice {
+    Ext4,
+    Btrfs,
+    Xfs,
+}
+
+impl FilesystemChoice {
+    pub const ALL: [FilesystemChoice; 3] = [
+        FilesystemChoice::Ext4,
+        FilesystemChoice::Btrfs,
+        FilesystemChoice::Xfs,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FilesystemChoice::Ext4 => "ext4 — journaling, default",
+            FilesystemChoice::Btrfs => "btrfs — checksums and snapshots",
+            FilesystemChoice::Xfs => "xfs — journaling, large files",
+        }
+    }
+
+    pub fn fs(self) -> Filesystem {
+        match self {
+            FilesystemChoice::Ext4 => Filesystem::Ext4,
+            FilesystemChoice::Btrfs => Filesystem::Btrfs,
+            FilesystemChoice::Xfs => Filesystem::Xfs,
         }
     }
 }
@@ -255,6 +307,11 @@ pub struct TuiState {
     disks: Vec<DiskProbe>,
     disk_sel: ListState,
     layout_sel: usize,
+    /// Which list on the Layout step has the cursor.
+    layout_focus: LayoutFocus,
+    /// Filesystem for the root partition (Layout step, second
+    /// list). Default ext4.
+    fs_sel: usize,
     encrypted: bool,
     user_field: UserField,
     username: TextField,
@@ -284,6 +341,8 @@ impl TuiState {
             disks,
             disk_sel: ListState::default(),
             layout_sel: 0,
+            layout_focus: LayoutFocus::Layout,
+            fs_sel: 0,
             encrypted: false,
             user_field: UserField::Username,
             username: TextField::new(""),
@@ -374,7 +433,7 @@ impl TuiState {
         };
         let mut plan = InstallPlan::guided(&disk.device.name, disk.size_bytes(), efi);
         plan.layout = layout;
-        plan.root_fs = crate::plan::Filesystem::Ext4;
+        plan.root_fs = self.filesystem().fs();
         plan.encrypted = self.encrypted();
         plan.encryption_passphrase = passphrase.clone();
         plan.encryption_passphrase_confirm = passphrase;
@@ -437,6 +496,12 @@ impl TuiState {
         LayoutChoice::ALL[self.layout_sel]
     }
 
+    /// The root filesystem chosen on the Layout step (ext4 by
+    /// default; Tab + Up/Down on the second list changes it).
+    pub fn filesystem(&self) -> FilesystemChoice {
+        FilesystemChoice::ALL[self.fs_sel]
+    }
+
     pub fn encrypted(&self) -> bool {
         self.encrypted
     }
@@ -491,14 +556,32 @@ impl TuiState {
                 _ => {}
             },
             Step::Layout => match key {
-                Key::Up | Key::Char('k') => {
-                    self.layout_sel = self.layout_sel.saturating_sub(1);
+                Key::Tab => {
+                    self.layout_focus = match self.layout_focus {
+                        LayoutFocus::Layout => LayoutFocus::Filesystem,
+                        LayoutFocus::Filesystem => LayoutFocus::Layout,
+                    };
                 }
-                Key::Down | Key::Char('j') => {
-                    if self.layout_sel + 1 < LayoutChoice::ALL.len() {
-                        self.layout_sel += 1;
+                Key::Up | Key::Char('k') => match self.layout_focus {
+                    LayoutFocus::Layout => {
+                        self.layout_sel = self.layout_sel.saturating_sub(1);
                     }
-                }
+                    LayoutFocus::Filesystem => {
+                        self.fs_sel = self.fs_sel.saturating_sub(1);
+                    }
+                },
+                Key::Down | Key::Char('j') => match self.layout_focus {
+                    LayoutFocus::Layout => {
+                        if self.layout_sel + 1 < LayoutChoice::ALL.len() {
+                            self.layout_sel += 1;
+                        }
+                    }
+                    LayoutFocus::Filesystem => {
+                        if self.fs_sel + 1 < FilesystemChoice::ALL.len() {
+                            self.fs_sel += 1;
+                        }
+                    }
+                },
                 Key::Enter => self.advance(),
                 Key::Escape => self.go_back(),
                 _ => {}
@@ -640,6 +723,7 @@ impl TuiState {
                     .unwrap_or_else(|| "(none)".to_string())
             ),
             format!("Layout: {}", self.layout().label()),
+            format!("Filesystem: {}", self.filesystem().fs().name()),
             format!(
                 "Encryption: {}",
                 if self.encrypted {
@@ -671,17 +755,7 @@ impl TuiState {
         match self.step {
             Step::Welcome => self.draw_welcome(buf, inner, theme),
             Step::Disk => self.draw_disk(buf, inner, theme),
-            Step::Layout => self.draw_list_step(
-                buf,
-                inner,
-                theme,
-                "How should dracOS use the disk?",
-                &LayoutChoice::ALL
-                    .iter()
-                    .map(|c| c.label())
-                    .collect::<Vec<_>>(),
-                self.layout_sel,
-            ),
+            Step::Layout => self.draw_layout(buf, inner, theme),
             Step::Encryption => self.draw_encryption(buf, inner, theme),
             Step::User => self.draw_user(buf, inner, theme),
             Step::Edition => self.draw_list_step(
@@ -725,7 +799,9 @@ impl TuiState {
         match self.step {
             Step::Welcome => "Enter: continue   q: quit".to_string(),
             Step::Disk => "↑/↓: choose   Enter: continue   Esc: back".to_string(),
-            Step::Layout => "↑/↓: choose   Enter: continue   Esc: back".to_string(),
+            Step::Layout => {
+                "↑/↓: choose   Tab: layout/filesystem   Enter: continue   Esc: back".to_string()
+            }
             Step::Encryption => "Space: toggle   Enter: continue   Esc: back".to_string(),
             Step::User => "Tab: next field   Enter: continue   Esc: back".to_string(),
             Step::Edition => "↑/↓: choose   Enter: continue   Esc: back".to_string(),
@@ -748,8 +824,8 @@ impl TuiState {
             "Welcome to dracOS.",
             "",
             "This installer will set up dracOS on this machine:",
-            "choose a disk, a layout, encryption, a user, and",
-            "an edition — then install from the live media.",
+            "choose a disk, a layout, a filesystem, encryption,",
+            "a user, and an edition — then install from the live media.",
             "",
             "Nothing is written to any disk until the Summary",
             "step, where you confirm the install.",
@@ -815,6 +891,67 @@ impl TuiState {
             Rect::new(inner.x, inner.y + 2, inner.w, inner.h.saturating_sub(3)),
             &items,
             &mut sel,
+            theme,
+        );
+    }
+
+    /// The Layout step: two lists, layout first and the root
+    /// filesystem second. Tab moves the cursor between them
+    /// (the User step's Tab idiom); the focused group's prompt
+    /// carries the `>` marker, the other two spaces. Both lists
+    /// are short (3 items each) so they fit without scrolling
+    /// at the 80x24 minimum.
+    fn draw_layout(&self, buf: &mut Buffer, inner: Rect, theme: &Theme) {
+        let layout_prompt = if self.layout_focus == LayoutFocus::Layout {
+            "> How should dracOS use the disk?"
+        } else {
+            "  How should dracOS use the disk?"
+        };
+        buf.write_str(
+            inner.x + 2,
+            inner.y,
+            layout_prompt,
+            Cell::new(' ', theme.fg, theme.bg),
+        );
+        let layout_items: Vec<ListItem> = LayoutChoice::ALL
+            .iter()
+            .map(|c| ListItem::new(c.label()))
+            .collect();
+        let mut layout_state = ListState {
+            selected: self.layout_sel,
+            offset: 0,
+        };
+        render_list(
+            buf,
+            Rect::new(inner.x, inner.y + 2, inner.w, 3),
+            &layout_items,
+            &mut layout_state,
+            theme,
+        );
+        let fs_prompt = if self.layout_focus == LayoutFocus::Filesystem {
+            "> Which filesystem for the root partition?"
+        } else {
+            "  Which filesystem for the root partition?"
+        };
+        buf.write_str(
+            inner.x + 2,
+            inner.y + 6,
+            fs_prompt,
+            Cell::new(' ', theme.fg, theme.bg),
+        );
+        let fs_items: Vec<ListItem> = FilesystemChoice::ALL
+            .iter()
+            .map(|c| ListItem::new(c.label()))
+            .collect();
+        let mut fs_state = ListState {
+            selected: self.fs_sel,
+            offset: 0,
+        };
+        render_list(
+            buf,
+            Rect::new(inner.x, inner.y + 8, inner.w, 3),
+            &fs_items,
+            &mut fs_state,
             theme,
         );
     }
@@ -1114,6 +1251,123 @@ mod tests {
         assert_eq!(s.layout(), LayoutChoice::Manual);
         s.handle_key(Key::Enter);
         assert_eq!(s.step(), Step::Encryption);
+    }
+
+    #[test]
+    fn layout_fs_defaults_to_ext4() {
+        let s = state_at_summary();
+        assert_eq!(s.filesystem(), FilesystemChoice::Ext4);
+        let plan = s
+            .to_plan(false, "correct-horse".to_string(), None, None)
+            .expect("plan builds with the default filesystem");
+        assert_eq!(plan.root_fs, Filesystem::Ext4);
+        let lines = s.summary_lines();
+        assert!(
+            lines.iter().any(|l| l == "Filesystem: ext4"),
+            "filesystem in summary: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn layout_tab_moves_focus_and_selects_btrfs() {
+        let mut s = state_at_summary();
+        s.handle_key(Key::Escape); // Edition
+        s.handle_key(Key::Escape); // User
+        s.handle_key(Key::Escape); // Encryption
+        s.handle_key(Key::Escape); // Layout
+        assert_eq!(s.step(), Step::Layout);
+        // Layout list has the cursor first: Down moves the layout.
+        s.handle_key(Key::Down);
+        assert_eq!(s.layout(), LayoutChoice::Alongside);
+        assert_eq!(s.filesystem(), FilesystemChoice::Ext4);
+        // Tab moves to the filesystem list; Down moves it, not the layout.
+        s.handle_key(Key::Tab);
+        s.handle_key(Key::Down);
+        assert_eq!(s.filesystem(), FilesystemChoice::Btrfs);
+        assert_eq!(s.layout(), LayoutChoice::Alongside);
+        // Clamped at the last filesystem, no wrap.
+        s.handle_key(Key::Down);
+        assert_eq!(s.filesystem(), FilesystemChoice::Xfs);
+        s.handle_key(Key::Down);
+        assert_eq!(s.filesystem(), FilesystemChoice::Xfs);
+        s.handle_key(Key::Up);
+        assert_eq!(s.filesystem(), FilesystemChoice::Btrfs);
+        // Tab back: Down moves the layout again.
+        s.handle_key(Key::Tab);
+        s.handle_key(Key::Down);
+        assert_eq!(s.layout(), LayoutChoice::Manual);
+        assert_eq!(s.filesystem(), FilesystemChoice::Btrfs);
+        // Back to Erase so a plan can be built (Alongside and
+        // Manual are refused by to_plan).
+        s.handle_key(Key::Up);
+        s.handle_key(Key::Up);
+        assert_eq!(s.layout(), LayoutChoice::Erase);
+        // The plan carries btrfs as the root filesystem.
+        let plan = s
+            .to_plan(false, "correct-horse".to_string(), None, None)
+            .expect("plan builds with btrfs");
+        assert_eq!(plan.root_fs, Filesystem::Btrfs);
+    }
+
+    #[test]
+    fn layout_fs_xfs_in_summary_and_plan() {
+        let mut s = state_at_summary();
+        s.handle_key(Key::Escape); // Edition
+        s.handle_key(Key::Escape); // User
+        s.handle_key(Key::Escape); // Encryption
+        s.handle_key(Key::Escape); // Layout
+        assert_eq!(s.step(), Step::Layout);
+        s.handle_key(Key::Tab);
+        s.handle_key(Key::Char('j'));
+        s.handle_key(Key::Char('j'));
+        assert_eq!(s.filesystem(), FilesystemChoice::Xfs);
+        let lines = s.summary_lines();
+        assert!(
+            lines.iter().any(|l| l == "Filesystem: xfs"),
+            "filesystem in summary: {lines:?}"
+        );
+        let plan = s
+            .to_plan(false, "correct-horse".to_string(), None, None)
+            .expect("plan builds with xfs");
+        assert_eq!(plan.root_fs, Filesystem::Xfs);
+    }
+
+    #[test]
+    fn layout_step_draws_both_lists() {
+        let mut s = state_with_disks();
+        s.handle_key(Key::Enter);
+        s.handle_key(Key::Enter);
+        assert_eq!(s.step(), Step::Layout);
+        let mut buf = Buffer::new(80, 24);
+        s.draw(&mut buf, &theme());
+        let text = buffer_text(&buf).join("\n");
+        assert!(text.contains("Partition layout"), "title: {text}");
+        assert!(
+            text.contains("How should dracOS use the disk?"),
+            "layout prompt: {text}"
+        );
+        assert!(
+            text.contains("Which filesystem for the root partition?"),
+            "filesystem prompt: {text}"
+        );
+        assert!(text.contains("Erase disk"), "layout list: {text}");
+        assert!(text.contains("ext4"), "ext4 listed: {text}");
+        assert!(text.contains("btrfs"), "btrfs listed: {text}");
+        assert!(text.contains("xfs"), "xfs listed: {text}");
+        // The layout list has the cursor first: its prompt carries `>`.
+        assert!(
+            text.contains("> How should dracOS use the disk?"),
+            "focus marker on layout: {text}"
+        );
+        // Tab moves the marker to the filesystem prompt.
+        s.handle_key(Key::Tab);
+        let mut buf = Buffer::new(80, 24);
+        s.draw(&mut buf, &theme());
+        let text = buffer_text(&buf).join("\n");
+        assert!(
+            text.contains("> Which filesystem for the root partition?"),
+            "focus marker on filesystem: {text}"
+        );
     }
 
     #[test]
