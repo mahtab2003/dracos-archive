@@ -138,6 +138,7 @@ login_as = m6.login_as
 poweroff_via_sigterm = m6.poweroff_via_sigterm
 run_cmd = m6.run_cmd
 run_capture = m6.run_capture
+check_segment = m6.check_segment
 expect_re = m6.expect_re
 rescue_diagnosis = m6.rescue_diagnosis
 LiveGuest = m6.LiveGuest
