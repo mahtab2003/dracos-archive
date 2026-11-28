@@ -517,29 +517,22 @@ mkpkg() { # mkpkg <name> <version> <binary> <dest-in-package> [extra-tree extra-
   rm -rf "$dir"
 }
 mkpkg_glibc() { # the C runtime closure every Core binary links.
-  # Verify run 7 (2026-11-28): the installed root could not exec
-  # /sbin/init — "exec /sbin/init: No such file or directory" —
-  # although the file exists and /sbin/init -> dracinit is linked.
-  # execve reports ENOENT when the ELF interpreter is missing, and
-  # dracinit is dynamically linked (interpreter
-  # /lib64/ld-linux-x86-64.so.2, NEEDED libc/libgcc_s/libcrypt):
-  # no Core package shipped any of them, so the installed system
-  # had no /lib64 at all and nothing in it could ever run. The
-  # live media never saw this — its rootfs carries the NEEDED
-  # closure (copy_needed_of above) — and no earlier phase ever
-  # booted a real installed root (M4 booted the p8 fixture
-  # initramfs). The fix is a real glibc package in drac-core:
-  # the sysroot's glibc 2.44 runtime (every file in
-  # $SYSROOT/lib64 — loader, libc, libm, libdl, libpthread,
-  # librt, libresolv, NSS, support libs), plus the two non-glibc
-  # runtime libs the Core binaries link: libcrypt.so.1 (libxcrypt,
-  # from $SYSROOT/usr/lib) and libgcc_s.so.1 (GCC runtime — not in
-  # the sysroot, so the host multiarch dir, the same source the
-  # live rootfs uses via copy_lib). Symlinks are dereferenced
-  # (cp -L): the package carries real files only.
+  # Verify run 8 (2026-11-28): the installed root booted PAST the
+  # run-7 exec failure — the loader ran, the root mounted — and then
+  # PID 1 died: "dracinit: error while loading shared libraries:
+  # libcrypt.so.1: No such file or directory" -> kernel panic
+  # (Attempted to kill init). The file WAS installed, at
+  # /usr/lib/libcrypt.so.1 — but the x86_64 glibc loader searches
+  # only /lib64 and /usr/lib64 by default, and the installed root
+  # has no /etc/ld.so.cache and no ld.so.conf, so /usr/lib is never
+  # searched. The live media never saw this: its builder
+  # (copy_lib above) flattens EVERY NEEDED lib into $DST/lib64
+  # whatever sysroot dir it came from. The fix is the same
+  # flattening here: libcrypt.so.1 ships in the package's lib64,
+  # beside libc/libm/libgcc_s, not in usr/lib.
   local name="glibc" ver="2.44.0" # dracpkg versions are X.Y.Z (version.rs) — "2.44" is rejected
   local dir="$REPO_WORK/src-$name-$ver"
-  rm -rf "$dir"; mkdir -p "$dir/lib64" "$dir/usr/lib" "$dir/usr/share/doc/$name"
+  rm -rf "$dir"; mkdir -p "$dir/lib64" "$dir/usr/share/doc/$name"
   {
     echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
     echo "description = \"glibc 2.44 runtime (loader, libc, NSS, support libs) + libcrypt.so.1 (libxcrypt) + libgcc_s.so.1 (GCC runtime) - the C runtime closure every Core binary links\""
@@ -554,13 +547,16 @@ mkpkg_glibc() { # the C runtime closure every Core binary links.
     || { echo "glibc: sysroot lib64 copy failed"; FAIL=1; return 1; }
   [ -e "$SYSROOT/usr/lib/libcrypt.so.1" ] \
     || { echo "glibc: $SYSROOT/usr/lib/libcrypt.so.1 missing"; FAIL=1; return 1; }
-  cp -L "$SYSROOT/usr/lib/libcrypt.so.1" "$dir/usr/lib/" \
+  # Into lib64, NOT usr/lib: the loader's default search dirs are
+  # /lib64 + /usr/lib64 only (verify run 8 — /usr/lib/libcrypt.so.1
+  # was installed yet invisible to the loader, PID 1 died).
+  cp -L "$SYSROOT/usr/lib/libcrypt.so.1" "$dir/lib64/" \
     || { echo "glibc: libcrypt copy failed"; FAIL=1; return 1; }
   [ -e /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 ] \
     || { echo "glibc: host libgcc_s.so.1 missing"; FAIL=1; return 1; }
   cp -L /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 "$dir/lib64/" \
     || { echo "glibc: libgcc_s copy failed"; FAIL=1; return 1; }
-  chmod 755 "$dir/lib64/"* "$dir/usr/lib/"*
+  chmod 755 "$dir/lib64/"*
   printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
   $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
     -o "$REPO_WORK/${name}_${ver}_x86_64.drac" \
@@ -572,7 +568,7 @@ mkpkg_glibc() { # the C runtime closure every Core binary links.
   # host has no zstd binary.)
   "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_${ver}_x86_64.drac" 2>/dev/null | tar t 2>/dev/null > "$REPO_WORK/glibc-contents.txt" \
     || { echo "glibc: cannot list package contents"; FAIL=1; return 1; }
-  for need in lib64/ld-linux-x86-64.so.2 lib64/libc.so.6 lib64/libgcc_s.so.1 lib64/libm.so.6 usr/lib/libcrypt.so.1; do
+  for need in lib64/ld-linux-x86-64.so.2 lib64/libc.so.6 lib64/libgcc_s.so.1 lib64/libm.so.6 lib64/libcrypt.so.1; do
     grep -qx -e "./$need" -e "$need" "$REPO_WORK/glibc-contents.txt" \
       || { echo "glibc package is missing $need"; FAIL=1; return 1; }
   done
