@@ -37,7 +37,9 @@ Driver facts that are NOT product defects (recorded, not hidden):
   unchanged prefix is never re-emitted at all. The pty e2e
   avoids this by forcing full redraws via resize; the serial
   console cannot, so this driver matches screen text FUZZILY
-  (expected text with up to 1–2 characters missing) and only
+  (expected text with up to 1–2 characters missing — 3 for
+  the Summary's Edition line, whose needle holds three
+  spaces the renderer drops at once, verify run 2) and only
   ever asserts text that changed on that transition.
 - The probe filters ram/loop/sr/zram out of the disk list
   (M6 verify run 1: the unfiltered list held ~26 entries and
@@ -126,7 +128,7 @@ def fuzzy_contains(text, needle, max_holes=2):
     return False
 
 
-def wait_fuzzy(guest, needles, timeout=30, start=0):
+def wait_fuzzy(guest, needles, timeout=30, start=0, max_holes=2):
     """Pump the serial socket until any of `needles` (a str or
     a list) fuzzy-matches the stripped stream at/after char
     offset `start`. Returns the needle that matched, or None.
@@ -134,19 +136,24 @@ def wait_fuzzy(guest, needles, timeout=30, start=0):
     append-only, so an offset captured before a keypress stays
     valid — the same-frame trap the first version of this
     driver fell into (a fresh raw offset after the title
-    matched misses body text that already landed)."""
+    matched misses body text that already landed).
+    `max_holes` is 2 by default; the Summary's Edition line
+    needs 3 — "Edition: Core + TUI" arrives as
+    "Edition:Core+TUI", three spaces coinciding with the
+    previous frame (verify run 2) — and the caller says so
+    explicitly rather than loosening every check."""
     if isinstance(needles, str):
         needles = [needles]
     end = time.time() + timeout
     while time.time() < end:
         text = stripped_text(guest.buf)[start:]
         for needle in needles:
-            if fuzzy_contains(text, needle):
+            if fuzzy_contains(text, needle, max_holes=max_holes):
                 return needle
         guest._pump(0.2)
     text = stripped_text(guest.buf)[start:]
     for needle in needles:
-        if fuzzy_contains(text, needle):
+        if fuzzy_contains(text, needle, max_holes=max_holes):
             return needle
     return None
 
@@ -309,13 +316,19 @@ def live_phase(guest, chk, mode):
                               [("Review the install", "summary shows the plan")])
     if not ok:
         return None
-    for pat, name in [
-        ("Disk: vda", "summary names the disk"),
-        ("User: drac", "summary names the user"),
-        ("Hostname: dracos", "summary names the hostname"),
-        ("Edition: Core + TUI", "summary names the TUI edition"),
+    # The Edition line needs max_holes=3 (see wait_fuzzy):
+    # its needle holds three spaces and the diff renderer
+    # drops all three on this transition. Proven against the
+    # real run-2 serial: 2 holes fail, 3 pass, and no 3-hole
+    # match exists anywhere before the Summary frame.
+    for pat, name, holes in [
+        ("Disk: vda", "summary names the disk", 2),
+        ("User: drac", "summary names the user", 2),
+        ("Hostname: dracos", "summary names the hostname", 2),
+        ("Edition: Core + TUI", "summary names the TUI edition", 3),
     ]:
-        ok = wait_fuzzy(guest, pat, 30, summary_start) is not None
+        ok = wait_fuzzy(guest, pat, 30, summary_start,
+                        max_holes=holes) is not None
         chk.record(name, ok)
         if not ok:
             return None
