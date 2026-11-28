@@ -17,8 +17,11 @@
 #      in M6 verify run 4 (BIOS 73/73, UEFI 74/74)
 #   7. budgets (measured, not asserted — design doc): ISO bytes
 #      vs the 1.5 GB design budget
-#   8. QEMU matrix scenarios via test-m7-matrix.py (BIOS only;
-#      UEFI is covered by the M6 regression for ext4):
+#   8. QEMU matrix scenarios via test-m7-matrix.py (BIOS, except
+#      dual-boot which runs UEFI — its chainloader entries name
+#      .efi files, which BIOS GRUB cannot chainload, and the
+#      detector itself is ESP-based; UEFI is otherwise covered
+#      by the M6 regression for ext4):
 #        powercut    — SIGKILL mid-install, partial install
 #                      detected, re-install succeeds
 #        corrupt-index — tampered on-media repo index refused
@@ -31,10 +34,9 @@
 #        btrfs       — TUI install with a btrfs root, disk boot
 #                      to login
 #
-# The matrix driver does not exist yet (gate run 1): those steps
-# fail loudly with "driver pending" and the gate ends EXIT=1.
-# That is the honest shape — the gate must not pass until the
-# matrix passes. Scenarios land one at a time in later runs.
+# The matrix driver exists (test-m7-matrix.py) and all six
+# scenarios pass individually as of matrix run 13 (dual-boot
+# 86/86 UEFI, 2026-11-28); the gate runs them all end to end.
 #
 # KNOWN PRODUCT GAP (found writing this gate): the TUI has no
 # filesystem choice — TuiState::to_plan hardcodes
@@ -87,15 +89,17 @@ echo "P9-BUDGET-ISO-BYTES=$ISO_BYTES (design budget 1610612736 = 1.5 GiB)"
   || { echo "P9-BUDGET-ISO-FAIL"; overall=1; }
 
 # --- QEMU matrix --------------------------------------------------
-# BIOS only: UEFI is covered by the M6 regression (ext4).
+# BIOS, except dual-boot which needs UEFI (chainloader entries
+# name .efi files; the detector is ESP-based).
 for scenario in powercut corrupt-index full-disk luks dual-boot btrfs; do
     if [ ! -f build/phase9/test-m7-matrix.py ]; then
         echo "P9-GATE-STEP matrix-$scenario EXIT=2 (driver pending: test-m7-matrix.py not written yet)"
         overall=1
         continue
     fi
+    mode=bios; [ "$scenario" = dual-boot ] && mode=uefi
     step "matrix-$scenario" python3 build/phase9/test-m7-matrix.py \
-        --scenario "$scenario" --iso "$ISO" --mode bios
+        --scenario "$scenario" --iso "$ISO" --mode "$mode"
 done
 
 echo "P9-GATE-EXIT=$overall"
