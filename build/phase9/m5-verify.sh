@@ -54,6 +54,12 @@ echo "M5-PRECONDITIONS-OK"
 
 # --- Case A: BIOS, ext4, Core ----------------------------------
 IMG=/tmp/p9m5-a.img; LOGDIR=/tmp/p9m5-qemu-a
+# rm -f first: truncate -s on an EXISTING same-size file is a
+# no-op, so a kept image from a failed run survives with its stale
+# table — SeaBIOS then tries to boot the disk's MBR instead of the
+# CD (verify run 2: the stale 0x55AA made SeaBIOS execute the
+# zeroed boot-code area and spin forever, zero serial output).
+rm -f "$IMG"
 truncate -s 6G "$IMG"
 python3 build/phase9/test-m5-live.py --iso "$ISO" --image "$IMG" --mode bios \
   --logdir "$LOGDIR" > /tmp/p9m5-live-a.out 2>&1
@@ -65,6 +71,7 @@ if [ "$A_RC" -eq 0 ]; then rm -f "$IMG"; else echo "M5-KEEP-IMAGE-A: $IMG (BIOS 
 
 # --- Case B: UEFI, ext4, Core ----------------------------------
 IMG=/tmp/p9m5-b.img; LOGDIR=/tmp/p9m5-qemu-b
+rm -f "$IMG"  # same stale-image trap as case A (see above)
 truncate -s 6G "$IMG"
 python3 build/phase9/test-m5-live.py --iso "$ISO" --image "$IMG" --mode uefi \
   --logdir "$LOGDIR" > /tmp/p9m5-live-b.out 2>&1
