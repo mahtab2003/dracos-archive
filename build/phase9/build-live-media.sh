@@ -13,7 +13,11 @@
 #     shell on tty2 + serial-console login). Until M6 replaces the
 #     tty1 shell with `dracinstall tui`, the live target boots to a
 #     root shell on tty1 — the installer CLI is there; the TUI is
-#     M6's job.
+#     M6's job. The live rootfs also carries the REAL util-linux
+#     blkid 2.42.4 + wipefs (m5-blkid-rebuild.sh): the p7m6 base
+#     ships only busybox blkid, which ignores -o value -s TYPE and
+#     breaks the installer's mkswap verification, and early-boot
+#     execs /usr/bin/blkid, which the base does not have at all.
 #   - signed on-media repo (/repo on the ISO): real Core (16) +
 #     TUI (4) packages from the sysroot binaries, drac-core +
 #     drac-tui groups, index + groups signed + verified. The
@@ -230,6 +234,36 @@ for t in usr/sbin/mke2fs usr/sbin/mkfs.ext2 usr/sbin/mkfs.ext3 usr/sbin/mkfs.ext
 done
 echo "installed mkfs.ext4 + mkfs.btrfs + mkfs.xfs + e2fsck/fsck.ext4 + resize2fs + btrfs + xfs_repair/xfs_growfs from Phase 4 staging" | tee -a "$LOG"
 
+# blkid + wipefs (M5 verify run 1): the live rootfs ships ONLY
+# busybox blkid at /sbin/blkid, and no /usr/bin/blkid at all — so
+# `dracinstall apply-layout` fails its mkswap verification
+# ("blkid reports type <full line>, not swap": busybox blkid
+# ignores -o value -s TYPE and prints the whole line) and the
+# early-boot root switch cannot run /usr/bin/blkid at all. The real
+# util-linux 2.42.4 tools are rebuilt from the Phase 4 sources by
+# m5-blkid-rebuild.sh into build/phase4/staging/storage (same model
+# as the mkfs rebuild). Fail here if the staging is gone — never
+# ship an ISO whose installer cannot see filesystem types.
+BLKID_SRC=~/dracos/build/phase4/staging/storage
+for t in usr/sbin/blkid usr/sbin/wipefs; do
+  [ -x "$BLKID_SRC/$t" ] || { echo "M5-BLKID-STAGING-MISSING: $BLKID_SRC/$t (run build/phase9/m5-blkid-rebuild.sh first)"; exit 1; }
+done
+# /usr/bin/blkid is the path dracinit's early-boot code execs
+# (EarlyConfig::live); /sbin/blkid replaces the busybox symlink so
+# PATH-resolved blkid (dracdisk) is the real one too.
+sudo -n cp "$BLKID_SRC/usr/sbin/blkid" "$DST/usr/bin/blkid" || { echo "blkid copy failed"; exit 1; }
+sudo -n chmod 755 "$DST/usr/bin/blkid"
+sudo -n rm -f "$DST/sbin/blkid"
+sudo -n cp "$BLKID_SRC/usr/sbin/blkid" "$DST/sbin/blkid" || { echo "blkid sbin copy failed"; exit 1; }
+sudo -n chmod 755 "$DST/sbin/blkid"
+sudo -n cp "$BLKID_SRC/usr/sbin/wipefs" "$DST/usr/sbin/wipefs" || { echo "wipefs copy failed"; exit 1; }
+sudo -n chmod 755 "$DST/usr/sbin/wipefs"
+for f in "$DST/usr/bin/blkid" "$DST/sbin/blkid" "$DST/usr/sbin/wipefs"; do
+  [ "$(sudo -n md5sum "$f" | cut -d' ' -f1)" = "$(md5sum "$BLKID_SRC/usr/sbin/$(basename "$f")" | cut -d' ' -f1)" ] \
+    || { echo "FATAL: staged $(basename "$f") does not match staging"; exit 1; }
+done
+echo "installed real blkid 2.42.4 (/usr/bin + /sbin, was busybox) + wipefs" | tee -a "$LOG"
+
 # Repo signing pubkey at dracpkg's default path (inherited from the
 # p6m6 base via p7m6 — assert it, do not assume it).
 [ -f "$DST/usr/share/dracpkg/dracos-repo-signing.pub" ] || { echo "pubkey missing from base image"; exit 1; }
@@ -273,7 +307,8 @@ done
 # libuuid are already there (blkid ships in the base).
 for f in "$DST/usr/sbin/mke2fs" "$DST/usr/sbin/e2fsck" "$DST/usr/sbin/resize2fs" \
          "$DST/usr/bin/mkfs.btrfs" "$DST/usr/bin/btrfs" \
-         "$DST/usr/sbin/mkfs.xfs" "$DST/usr/sbin/xfs_repair" "$DST/usr/sbin/xfs_growfs"; do
+         "$DST/usr/sbin/mkfs.xfs" "$DST/usr/sbin/xfs_repair" "$DST/usr/sbin/xfs_growfs" \
+         "$DST/usr/bin/blkid" "$DST/usr/sbin/wipefs"; do
   copy_needed_of "$f" >/dev/null
 done
 while true; do
@@ -382,9 +417,21 @@ grep -q "7.3.0" "$LOG.mkfs-xfs-ver" || SMOKE_RC=1
 sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
   /usr/sbin/e2fsck -V >"$LOG.e2fsck-ver" 2>&1 || SMOKE_RC=1
 grep -q "1.47.4" "$LOG.e2fsck-ver" || SMOKE_RC=1
+# blkid probes (M5 verify run 1): the real util-linux blkid must be
+# the one that runs — busybox blkid ignores -o value -s TYPE, which
+# is the exact call dracdisk makes (mkswap verification failed on
+# it). Both paths must be the real binary: early-boot execs
+# /usr/bin/blkid, dracdisk uses PATH (/sbin/blkid).
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/bin/blkid --version >"$LOG.blkid-usr-ver" 2>&1 || SMOKE_RC=1
+grep -q "2.42.4" "$LOG.blkid-usr-ver" || SMOKE_RC=1
+grep -q "2.42.4" "$LOG.blkid-ver" || SMOKE_RC=1
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/sbin/wipefs --version >"$LOG.wipefs-ver" 2>&1 || SMOKE_RC=1
+grep -q "2.42.4" "$LOG.wipefs-ver" || SMOKE_RC=1
 sudo -n umount "$DST/proc" "$DST/dev" || { echo "WARNING: could not unmount chroot /proc + /dev" | tee -a "$LOG"; SMOKE_RC=1; }
-[ "$SMOKE_RC" = "0" ] || { echo "chroot live smoke failed:"; cat "$LOG.install-help" "$LOG.getty-help" "$LOG.crypt-ver" "$LOG.blkid-ver" "$LOG.mkfs-ver" "$LOG.mkfs-btrfs-ver" "$LOG.mkfs-xfs-ver" "$LOG.e2fsck-ver"; exit 1; }
-echo "chroot smoke: dracinstall --help + dracgetty --exec in help + cryptsetup 2.8.9 + blkid + mkfs.ext4 1.47.4 + mkfs.btrfs 7.3 + mkfs.xfs 7.3.0 + e2fsck 1.47.4 all run" | tee -a "$LOG"
+[ "$SMOKE_RC" = "0" ] || { echo "chroot live smoke failed:"; cat "$LOG.install-help" "$LOG.getty-help" "$LOG.crypt-ver" "$LOG.blkid-ver" "$LOG.mkfs-ver" "$LOG.mkfs-btrfs-ver" "$LOG.mkfs-xfs-ver" "$LOG.e2fsck-ver" "$LOG.blkid-usr-ver" "$LOG.wipefs-ver"; exit 1; }
+echo "chroot smoke: dracinstall --help + dracgetty --exec in help + cryptsetup 2.8.9 + blkid 2.42.4 (/usr/bin + /sbin) + wipefs 2.42.4 + mkfs.ext4 1.47.4 + mkfs.btrfs 7.3 + mkfs.xfs 7.3.0 + e2fsck 1.47.4 all run" | tee -a "$LOG"
 
 # --- pack the live initramfs ------------------------------------
 mkdir -p "$OUT"
@@ -402,13 +449,14 @@ for entry in etc/dracinit/services/live.target \
     etc/dracinit/services/installer-tty1.service \
     etc/dracinit/services/rescue-tty2.service \
     etc/dracos-live usr/bin/dracinstall usr/sbin/cryptsetup \
-    sbin/blkid usr/share/dracpkg/dracos-repo-signing.pub \
+    sbin/blkid usr/bin/blkid usr/sbin/wipefs \
+    usr/share/dracpkg/dracos-repo-signing.pub \
     usr/sbin/mkfs.ext4 usr/bin/mkfs.btrfs usr/sbin/mkfs.xfs usr/sbin/e2fsck; do
   n=$(zcat "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cpio -t 2>/dev/null | grep -F -x -c "$entry")
   [ "${n:-0}" -ge 1 ] \
     || { echo "FATAL: $entry missing from packed live initramfs" | tee -a "$LOG"; exit 1; }
 done
-echo "packed live initramfs contains the live target + dracinstall + cryptsetup + blkid + mkfs.ext4/btrfs/xfs + e2fsck + pubkey" | tee -a "$LOG"
+echo "packed live initramfs contains the live target + dracinstall + cryptsetup + real blkid 2.42.4 + wipefs + mkfs.ext4/btrfs/xfs + e2fsck + pubkey" | tee -a "$LOG"
 echo "initramfs-live: $(du -h "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cut -f1) ($(stat -c %s "$OUT/initramfs-live-6.18.65-dracos.cpio.gz") bytes)" | tee -a "$LOG"
 
 # --- signed on-media repo: real Core (16) + TUI (4) packages ----
@@ -525,8 +573,20 @@ echo "M5-ELTORITO-EXIT=$ELTORITO_RC" | tee -a "$LOG"
 [ "$ELTORITO_RC" -ne 0 ] && { cat /tmp/p9m5-eltorito.out; FAIL=1; }
 # UEFI image: our GRUB 2.14 x86_64-efi build — the M4 module list
 # plus iso9660 + search_label so the config can find the ISO by
-# label. Prefix is the ESP's /EFI/dracos (where its grub.cfg lives).
-"$GRUB_EFI/bin/grub-mkimage" -O x86_64-efi -p /EFI/dracos \
+# label. The config is EMBEDDED (-c embedded-uefi.cfg): it searches
+# for the ISO by its DRACOS_LIVE label and loads /boot/grub/grub.cfg
+# off it, whatever device the firmware booted from. The run-6 image
+# used prefix /EFI/dracos and dropped to the grub> prompt (GRUB's
+# root is not the El Torito image — verified live 2026-11-28), and
+# prefix (cd)/boot/grub fails the same way (on EFI the first CD-ROM
+# is (cd0), not (cd)). The embedded search was verified the same day
+# with the run-6 prefix still in place, so it does the work; the
+# -p prefix is (cd0)/boot/grub as a fallback (also verified working
+# on its own). The ESP still carries a copy of grub.cfg at
+# /EFI/dracos/grub.cfg alongside grubx64.efi (same embedded config
+# in that copy, so it finds the ISO by label too).
+"$GRUB_EFI/bin/grub-mkimage" -O x86_64-efi -p '(cd0)/boot/grub' \
+  -c "$PWD/embedded-uefi.cfg" \
   -o "$WORK/BOOTX64.EFI" \
   part_gpt part_msdos fat ext2 btrfs xfs normal linux search search_fs_uuid configfile chain echo iso9660 search_label \
   > /tmp/p9m5-bootx64.out 2>&1

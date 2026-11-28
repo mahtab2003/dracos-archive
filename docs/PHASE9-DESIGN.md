@@ -313,6 +313,39 @@ the disk.
     the live rootfs, plus chroot version smokes and initramfs entry
     asserts; ISO rebuild run 5 started. Remaining: check the run-5
     build, then write m5-verify.sh.
+    VERIFY RUN 1 (2026-11-28, M5-VERIFY-EXIT=1 — `m5-verify.sh` +
+    `test-m5-live.py`, the first live-boot + offline-install proof):
+    BIOS live boot fully green (GRUB → kernel → live.target →
+    root login, mkfs.ext4 1.47.4 in-guest, ISO mounted, repo
+    index, plan written) but `apply-layout` failed its mkswap
+    verification: the live rootfs ships ONLY busybox blkid
+    (/sbin/blkid symlink, no /usr/bin/blkid) and busybox blkid
+    ignores `-o value -s TYPE`, so dracdisk compared the whole
+    blkid line to "swap". Same gap would break early-boot (it
+    execs /usr/bin/blkid). Fix: `m5-blkid-rebuild.sh` rebuilds
+    util-linux 2.42.4 from the Phase 4 sources; the builder stages
+    real blkid to /usr/bin + /sbin (replacing the busybox symlink)
+    + wipefs, with chroot smokes + initramfs asserts. UEFI live
+    boot failed differently: the run-6 BOOTX64.EFI (prefix
+    /EFI/dracos) drops to the `grub>` prompt — GRUB's root is not
+    the El Torito image. Tested live: prefix `(cd)/boot/grub`
+    also fails (on EFI the first CD-ROM is (cd0), not (cd));
+    prefix `(cd0)/boot/grub` works; an EMBEDDED search-by-label
+    config also works with the broken prefix still in place, so
+    it does the work device-independently. Fix: the builder embeds
+    `embedded-uefi.cfg` (`search --label DRACOS_LIVE` +
+    `configfile`) and uses prefix `(cd0)/boot/grub` as fallback.
+    NOTE: typing at the GRUB prompt over the serial socket does not
+    work under OVMF (prompt renders, input never echoes) — the
+    prefix tests were done by rebuilding the EFI image + test ISO
+    and boot-testing, not interactively. Two driver bugs fixed in
+    the same run: `--help` prints to stderr (pipe needs `2>&1`)
+    and the `^20$` pool-count pattern never matches the serial
+    console's `20\r`. Still open after run 1: the installed-root
+    boot has never been proven — the M3 install writes no
+    /etc/dracinit/services units, so the installed dracinit will
+    likely fall to the rescue shell (the driver records that
+    explicitly with an `ls` of the units dir as diagnosis).
 - **M6 — TUI installer front-end.** `dracinstall tui`
   on `dractui`: welcome → disk → layout (erase/alongside/
   manual) → encryption → user/timezone → edition →
