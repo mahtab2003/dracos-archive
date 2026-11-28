@@ -24,9 +24,13 @@ root / dracos on the live media):
   powercut      — not written yet (M7 TODO)
   luks          — not written yet (M7 TODO)
   dual-boot     — not written yet (M7 TODO)
-  btrfs         — not written yet (M7 TODO; the TUI filesystem
-                  selector it needs landed in d94b409 — Tab +
-                  Down on the Layout step picks btrfs)
+  btrfs         — the TUI filesystem selector (d94b409) drives
+                  a full Core+TUI install onto a btrfs root:
+                  Tab + Down on the Layout step, Summary shows
+                  "Filesystem: btrfs", the engine formats vda2
+                  btrfs, the install completes, and the installed
+                  system boots from disk with / on btrfs
+                  (compress=zstd in fstab).
 
 Driver facts that are NOT product defects (recorded, not hidden):
 - The TUI is a diff renderer: see test-m6-tui.py's docstring.
@@ -76,6 +80,8 @@ poweroff_via_sigterm = m6.poweroff_via_sigterm
 run_cmd = m6.run_cmd
 run_capture = m6.run_capture
 LiveGuest = m6.LiveGuest
+DiskGuest = m6.DiskGuest
+disk_phase = m6.disk_phase
 OVMF_CODE = m6.OVMF_CODE
 OVMF_VARS = m6.OVMF_VARS
 stripped_text = m6.stripped_text
@@ -372,9 +378,209 @@ def scenario_corrupt_index(iso, image, mode, logdir):
     return 0 if ok else 1
 
 
+def scenario_btrfs(iso, image, mode, logdir):
+    """Full Core+TUI install onto a btrfs root, driven through
+    the TUI filesystem selector (Tab + Down on the Layout step,
+    fs list order ext4/btrfs/xfs — fs_down=1). The Summary must
+    show "Filesystem: btrfs", the engine must format vda2 as
+    btrfs (BIOS: swap vda1, root vda2), the install must reach
+    Done / INSTALL-COMPLETE, and the installed system must
+    boot from disk with / on btrfs (fstab compress=zstd)."""
+    chk = Check()
+    guest = LiveGuest(iso, image, mode,
+                      os.path.join(logdir, f"m7-btrfs-{mode}.serial"),
+                      os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None)
+    uuid = None
+    try:
+        if not guest.start():
+            chk.record("QEMU started (serial socket up)", False)
+            chk.summary()
+            return 1
+        chk.record("QEMU started (serial socket up)", True)
+        if not boot_live(guest, chk):
+            chk.summary()
+            return 1
+        summary_start = drive_to_summary(guest, chk, fs_down=1)
+        if summary_start is None:
+            chk.summary()
+            return 1
+        # The Summary frame is the proof the selector took: the
+        # fs list order is ext4/btrfs/xfs, so one Down from the
+        # ext4 default must land on btrfs. "Filesystem: btrfs"
+        # holds one space, so max_holes=2 covers the diff
+        # renderer dropping it (the M6 Edition line needed 3
+        # for its three spaces).
+        for pat, name, holes in [
+            ("Disk: vda", "summary names the disk", 2),
+            ("Filesystem: btrfs", "summary names the btrfs filesystem", 2),
+            ("User: drac", "summary names the user", 2),
+            ("Hostname: dracos", "summary names the hostname", 2),
+            ("Edition: Core + TUI", "summary names the TUI edition", 3),
+        ]:
+            ok = wait_fuzzy(guest, pat, 30, summary_start,
+                            max_holes=holes) is not None
+            chk.record(name, ok)
+            if not ok:
+                chk.summary()
+                return 1
+        ok, progress_start = drive(guest, chk, "Summary -> Progress (engine starts)",
+                                   "\r", "Installing", timeout=60)
+        if not ok:
+            chk.summary()
+            return 1
+        for pat, name, timeout in [
+            ("Formatting /dev/vda", "engine formats the target disk", 180),
+            ("Installing package group drac-core", "engine installs drac-core", 300),
+        ]:
+            ok = wait_fuzzy(guest, pat, timeout, progress_start) is not None
+            chk.record(name, ok)
+            if not ok:
+                chk.summary()
+                return 1
+        # Same diff-renderer trap as M6 run 3: the packages
+        # detail changes "drac-core" -> "drac-tui" in place, so
+        # only "tui" is ever emitted; the log grep below proves
+        # the group itself landed.
+        core_end = len(stripped_text(guest.buf))
+        ok = wait_substring(guest, "tui", 300, core_end)
+        chk.record("engine installs drac-tui", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        ok = wait_fuzzy(guest, ["Install complete", "dracOS is installed"],
+                        300, progress_start) is not None
+        chk.record("install reaches the Done screen", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        start = len(stripped_text(guest.buf))
+        guest.send("\r")  # Done -> quit
+        ok = wait_fuzzy(guest, "INSTALL-COMPLETE", 30, start) is not None
+        chk.record("Done -> INSTALL-COMPLETE on exit", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        chk.record("exit line names the Done step",
+                   "INSTALLER-QUIT step=Done" in stripped_text(guest.buf))
+        guest.send("echo M7-SHELL-BACK\n")
+        if not guest.expect("\r\nM7-SHELL-BACK\r\n", timeout=30):
+            chk.record("shell back after the TUI quits", False)
+            chk.summary()
+            return 1
+        chk.record("shell back after the TUI quits", True)
+
+        # --- Post-install from the shell: the root really is
+        # btrfs, in the disk, in the mount, in the log, in fstab.
+        uuid = run_capture(guest, chk, "root UUID from the installed cmdline",
+                           "cat /mnt/target/etc/dracos/cmdline",
+                           r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+        if uuid is None:
+            chk.summary()
+            return 1
+        run_cmd(guest, chk, "installer wrote blkid cache with root UUID",
+                f"grep -q '{uuid}' /mnt/target/etc/blkid.tab")
+        run_cmd(guest, chk, "installer wrote blkid.conf pointing at /etc/blkid.tab",
+                "grep -qx 'CACHE_FILE=/etc/blkid.tab' /mnt/target/etc/blkid.conf")
+        run_cmd(guest, chk, "install log exists and is non-empty",
+                "test -s /tmp/install.log")
+        run_cmd(guest, chk, "install log records the drac-tui group landing",
+                "grep -q 'dracfm-tui' /tmp/install.log")
+        run_cmd(guest, chk, "engine staged kernel + live initramfs into target /boot",
+                "ls -l /mnt/target/boot/vmlinuz-6.18.65-dracos /mnt/target/boot/initrd.img-6.18.65-dracos")
+        run_cmd(guest, chk, "root partition vda2 is btrfs (blkid TYPE)",
+                "blkid -o value -s TYPE /dev/vda2 | grep -qx btrfs")
+        run_cmd(guest, chk, "mounted target root is btrfs",
+                "findmnt -no FSTYPE /mnt/target | grep -qx btrfs")
+        run_cmd(guest, chk, "install log records the btrfs format of vda2",
+                "grep -q 'btrfs dracos-root on /dev/vda2' /tmp/install.log")
+        run_cmd(guest, chk, "fstab mounts the root btrfs with compress=zstd",
+                "grep -q 'btrfs.*compress=zstd' /mnt/target/etc/fstab")
+        if mode == "uefi":
+            cfg = "/mnt/target/boot/efi/EFI/dracos/grub.cfg"
+        else:
+            cfg = "/mnt/target/boot/grub/grub.cfg"
+        run_cmd(guest, chk, "grub.cfg has the dracOS entry (as the engine wrote it)",
+                f"grep -q \"menuentry 'dracOS'\" {cfg}")
+        run_cmd(guest, chk, "grub.cfg linux line carries root=UUID + ro (as the engine wrote it)",
+                f"grep -q 'linux /boot/vmlinuz-6.18.65-dracos root=UUID={uuid} ro$' {cfg}")
+        run_cmd(guest, chk, "HARNESS: cmdline rewritten with console=ttyS0 (serial visibility only)",
+                f"printf 'root=UUID={uuid} ro console=ttyS0' > /mnt/target/etc/dracos/cmdline; grep -q 'root=UUID={uuid} ro console=ttyS0' /mnt/target/etc/dracos/cmdline")
+        run_cmd(guest, chk, "HARNESS: grub.cfg linux line patched with console=ttyS0",
+                f"sed -i '/^    linux / s/ ro$/ ro console=ttyS0/' {cfg}; grep -q 'linux /boot/vmlinuz-6.18.65-dracos root=UUID={uuid} ro console=ttyS0' {cfg}")
+        run_cmd(guest, chk, "grub.cfg has exactly one linux line",
+                f"grep -c '^    linux ' {cfg} > /tmp/n.txt; grep -qx 1 /tmp/n.txt")
+        if mode == "uefi":
+            run_cmd(guest, chk, "unmount target /boot/efi",
+                    "umount /mnt/target/boot/efi")
+        run_cmd(guest, chk, "unmount target root", "umount /mnt/target")
+        run_cmd(guest, chk, "unmount cdrom + sync", "umount /mnt/cdrom; sync")
+        poweroff_via_sigterm(guest, chk)
+        if guest.proc.poll() is None:
+            chk.record("live guest powered off (no second QEMU on the disk)",
+                       False, "QEMU still running after SIGTERM poweroff")
+            chk.summary()
+            return 1
+    finally:
+        if guest.proc is not None and guest.proc.poll() is None:
+            guest.proc.kill()
+        try:
+            guest.logf.close()
+        except Exception:
+            pass
+    if uuid is None:
+        chk.summary()
+        print(f"M7-BTRFS-{mode.upper()}-EXIT=1 (live phase failed)")
+        return 1
+
+    # Reboot from the installed disk: no cdrom, no -kernel/-initrd.
+    # The live boot may have written the OVMF vars, so refresh
+    # them first (the M6 main does the same).
+    if mode == "uefi":
+        shutil.copyfile(OVMF_VARS, os.path.join(logdir, "OVMF_VARS.fd"))
+    log_disk = os.path.join(logdir, f"m7-disk-{mode}.serial")
+    guest2 = DiskGuest(image, mode, log_disk,
+                       os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None)
+    ok = False
+    try:
+        if not guest2.start():
+            chk.record("QEMU reboot started (serial socket up)", False)
+            chk.summary()
+            return 1
+        chk.record("QEMU reboot started (serial socket up)", True)
+        ok = disk_phase(guest2, chk, mode, uuid)
+        if ok:
+            # The point of this scenario: the installed system
+            # itself runs on btrfs, not just the installer
+            # having formatted it. /proc/mounts needs no tool.
+            run_cmd(guest2, chk, "installed root is btrfs (/proc/mounts)",
+                    "grep -q ' / btrfs ' /proc/mounts")
+            run_cmd(guest2, chk, "installed root is btrfs (findmnt /)",
+                    "findmnt -no FSTYPE / | grep -qx btrfs")
+            run_cmd(guest2, chk, "TUI edition installed "
+                    "(dracfm-tui/dracedit/dracmon-tui/dracsettings-tui)",
+                    "ls /usr/bin/dracfm-tui /usr/bin/dracedit "
+                    "/usr/bin/dracmon-tui /usr/bin/dracsettings-tui")
+            ok = chk.all_ok()
+    finally:
+        if guest2.proc is not None and guest2.proc.poll() is None:
+            guest2.proc.terminate()
+            try:
+                guest2.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                guest2.proc.kill()
+        try:
+            guest2.logf.close()
+        except Exception:
+            pass
+    ok = chk.summary() and ok
+    print(f"M7-BTRFS-{mode.upper()}-EXIT={0 if ok else 1}")
+    return 0 if ok else 1
+
+
 SCENARIOS = {
     "full-disk": scenario_full_disk,
     "corrupt-index": scenario_corrupt_index,
+    "btrfs": scenario_btrfs,
 }
 
 
