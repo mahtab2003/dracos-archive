@@ -37,6 +37,9 @@ const SERVICES_DIR: &str = "/etc/dracinit/services";
 const LOG_FILE: &str = "/run/draclog/dracinit.log";
 const CONSOLE: &str = "/dev/console";
 const RESCUE_SHELL: &str = "/bin/sh";
+/// Fallback when /bin/sh is absent — e.g. after a failed root switch
+/// PID 1 is chrooted in the new root, which may carry only dracsh.
+const RESCUE_SHELL_FALLBACK: &str = "/bin/dracsh";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Where dracinit looks for the package tool (Phase 6 M5).
@@ -614,12 +617,29 @@ fn rescue_shell(log: &Logger) -> ! {
             default_signal(SIGINT);
             default_signal(SIGHUP);
             default_signal(SIGPIPE);
-            let argv = vec![RESCUE_SHELL.to_string()];
             let env = vec!["PATH=/usr/sbin:/usr/bin:/sbin:/bin".to_string()];
-            match do_execve(RESCUE_SHELL, &argv, &env) {
-                Ok(()) => do_exit(0),
-                Err(_) => do_exit(127),
+            // /bin/sh first; /bin/dracsh as the fallback. After a
+            // failed root switch PID 1 is already chrooted in the
+            // new root, so the name resolves there — and an installed
+            // root may carry only /bin/dracsh (Phase 9 M5 verify run
+            // 7: the installed /bin held no sh, so the lone exec
+            // failed ENOENT and the shell exited ~180 ms after entry,
+            // powering the machine off before any diagnosis could
+            // run). A total failure is logged loudly, never silent:
+            // the old code exited 127 with no message at all.
+            for shell in [RESCUE_SHELL, RESCUE_SHELL_FALLBACK] {
+                let argv = vec![shell.to_string()];
+                match do_execve(shell, &argv, &env) {
+                    Ok(()) => do_exit(0),
+                    Err(e) => {
+                        let _ = write_all(
+                            2,
+                            format!("dracinit: rescue shell exec {shell} failed: {e}\n").as_bytes(),
+                        );
+                    }
+                }
             }
+            do_exit(127);
         }
         Ok(pid) => {
             let _ = wait_for(pid);

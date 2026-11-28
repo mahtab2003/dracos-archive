@@ -389,6 +389,22 @@ fn write_base_config(
             .map_err(|e| format!("config-init: link {}: {e}", init.display()))?;
         let _ = log.record("config-init", true, "/sbin/init -> dracinit");
     }
+    // --- /bin/sh: the rescue shell. dracinit execs /bin/sh after a
+    // failed root switch — and after the chroot the name resolves
+    // inside the NEW root, where the dracsh package installs only
+    // /bin/dracsh. Without the link the rescue exec fails ENOENT
+    // and the shell exits at once, powering the machine off before
+    // any diagnosis can run (Phase 9 M5 verify run 7: the installed
+    // /bin held only dracsh, rescue exited ~180 ms after entry).
+    // Linked like /sbin/init above; dracinit also falls back to
+    // /bin/dracsh directly, so an older install still gets a shell.
+    let dracsh = root.join("bin/dracsh");
+    let sh = root.join("bin/sh");
+    if dracsh.exists() && !sh.exists() && !sh.is_symlink() {
+        std::os::unix::fs::symlink("dracsh", &sh)
+            .map_err(|e| format!("config-sh: link {}: {e}", sh.display()))?;
+        let _ = log.record("config-sh", true, "/bin/sh -> dracsh");
+    }
     // --- users (dracaccount, rooted at the target) ---
     write_users(plan, root, log)?;
     // --- fstab ---
@@ -1045,6 +1061,60 @@ mod tests {
         ));
         assert!(target.join("home/drac").is_dir());
         assert!(target.join("var/log/dracinstall.log").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_links_init_and_sh_when_binaries_present() {
+        // Phase 9 M5 verify run 7: the installed root could not
+        // exec /sbin/init (no C runtime) and the rescue shell
+        // then died at once because /bin/sh did not exist in the
+        // installed /bin (only dracsh). The installer links both
+        // names when the binaries are present, and leaves a
+        // pre-existing link alone.
+        let _install_guard = install_guard();
+        let dir = scratch();
+        let target = dir.join("target");
+        std::fs::create_dir_all(target.join("sbin")).unwrap();
+        std::fs::create_dir_all(target.join("bin")).unwrap();
+        std::fs::write(target.join("sbin/dracinit"), b"fake dracinit").unwrap();
+        std::fs::write(target.join("bin/dracsh"), b"fake dracsh").unwrap();
+        let plan = good_plan();
+        let layout = layout_for(
+            vec![applied_part(
+                Some("/"),
+                Filesystem::Ext4,
+                false,
+                Some("ROOT-UUID"),
+                None,
+            )],
+            target.clone(),
+        );
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let fake = dir.join("fake-dracpkg");
+        std::fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let cfg = InstallConfig {
+            repo: "file:///repo".to_string(),
+            pubkey: None,
+            dracpkg_bin: fake.clone(),
+            channel: "stable".to_string(),
+            arch: "x86_64".to_string(),
+            dry_run: false,
+        };
+        install_system(&plan, &layout, &cfg, &log).expect("install_system failed");
+        assert_eq!(
+            std::fs::read_link(target.join("sbin/init")).unwrap(),
+            std::path::PathBuf::from("dracinit")
+        );
+        assert_eq!(
+            std::fs::read_link(target.join("bin/sh")).unwrap(),
+            std::path::PathBuf::from("dracsh")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

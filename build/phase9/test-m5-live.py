@@ -247,11 +247,11 @@ def live_phase(guest, chk, mode):
             "mkdir -p /mnt/cdrom /mnt/target; mount -t iso9660 /dev/sr0 /mnt/cdrom")
     run_cmd(guest, chk, "on-media repo index present",
             "ls /mnt/cdrom/repo/stable/x86_64/index.json")
-    run_capture(guest, chk, "on-media repo has 20 packages",
+    run_capture(guest, chk, "on-media repo has 21 packages",
                 "ls /mnt/cdrom/repo/stable/x86_64/pool/ > /tmp/pool.txt; grep -c '\\.drac$' /tmp/pool.txt",
                 # The serial console ends lines with \r\n, so a bare
-                # ^20$ never matches "20\r" — allow the \r (run 1).
-                r"(?m)^\s*20\s*$")
+                # ^21$ never matches "21\r" — allow the \r (run 1).
+                r"(?m)^\s*21\s*$")
     run_cmd(guest, chk, "GRUB trees on the ISO",
             "ls /mnt/cdrom/usr/share/dracos/grub/pc/sbin/grub-install /mnt/cdrom/usr/share/dracos/grub/efi/bin/grub-mkimage")
 
@@ -329,6 +329,23 @@ def live_phase(guest, chk, mode):
     return uuid
 
 
+def rescue_diagnosis(guest):
+    """Ask a rescue shell for its diagnosis. The guest may already
+    have powered off (verify run 7: the rescue shell exited ~180 ms
+    after entry, before the driver could send anything, and the
+    bare send raised BrokenPipeError — killing the whole driver
+    with a traceback and losing the summary). A dead guest is a
+    diagnosis of its own: report it, never crash on it."""
+    try:
+        guest.send("echo M5-RESCUE-DIAG\n")
+        guest.expect(r"M5-RESCUE-DIAG", timeout=30)
+        guest.send("ls /etc/dracinit/services\n")
+        guest.expect(r"services", timeout=30)
+    except (BrokenPipeError, OSError):
+        print("M5-RESCUE-DIAG unavailable: guest powered off before the diagnosis ran",
+              flush=True)
+
+
 def disk_phase(guest, chk, mode, root_uuid):
     """Reboot from the installed disk and prove the login prompt."""
     for pat, name in [
@@ -352,10 +369,7 @@ def disk_phase(guest, chk, mode, root_uuid):
         if re.search(rb"rescue shell", guest.buf):
             chk.record("installed boot fell to the rescue shell (no login prompt)",
                        False, "multi-user.target never started")
-            guest.send("echo M5-RESCUE-DIAG\n")
-            guest.expect(r"M5-RESCUE-DIAG", timeout=30)
-            guest.send("ls /etc/dracinit/services\n")
-            guest.expect(r"services", timeout=30)
+            rescue_diagnosis(guest)
             return False
         chk.record("installed boot target multi-user", False,
                    "neither multi-user.target nor a rescue shell appeared")
@@ -366,10 +380,7 @@ def disk_phase(guest, chk, mode, root_uuid):
         if re.search(rb"rescue shell", guest.buf):
             chk.record("installed boot fell to the rescue shell (no login prompt)",
                        False, "only the initramfs announcement appeared")
-            guest.send("echo M5-RESCUE-DIAG\n")
-            guest.expect(r"M5-RESCUE-DIAG", timeout=30)
-            guest.send("ls /etc/dracinit/services\n")
-            guest.expect(r"services", timeout=30)
+            rescue_diagnosis(guest)
             return False
         chk.record("installed boot target multi-user", False,
                    "only the initramfs announcement appeared — the installed root's dracinit never started")

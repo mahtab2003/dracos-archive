@@ -18,11 +18,12 @@
 #     ships only busybox blkid, which ignores -o value -s TYPE and
 #     breaks the installer's mkswap verification, and early-boot
 #     execs /usr/bin/blkid, which the base does not have at all.
-#   - signed on-media repo (/repo on the ISO): real Core (16) +
-#     TUI (4) packages from the sysroot binaries, drac-core +
-#     drac-tui groups, index + groups signed + verified. The
-#     installer installs from this repo offline; the installed
-#     system points at the live Vercel repo afterwards (M3).
+#   - signed on-media repo (/repo on the ISO): real Core (17,
+#     incl. glibc 2.44) + TUI (4) packages from the sysroot
+#     binaries, drac-core + drac-tui groups, index + groups
+#     signed + verified. The installer installs from this repo
+#     offline; the installed system points at the live Vercel
+#     repo afterwards (M3).
 #   - GRUB trees (/usr/share/dracos/grub/{pc,efi} on the ISO):
 #     the built GRUB 2.14 trees ride on the ISO, NOT in the
 #     initramfs — 102 MB of trees in the initramfs would sit in
@@ -463,7 +464,7 @@ done
 echo "packed live initramfs contains the live target + dracinstall + cryptsetup + real blkid 2.42.4 + wipefs + mkfs.ext4/btrfs/xfs + e2fsck + pubkey" | tee -a "$LOG"
 echo "initramfs-live: $(du -h "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cut -f1) ($(stat -c %s "$OUT/initramfs-live-6.18.65-dracos.cpio.gz") bytes)" | tee -a "$LOG"
 
-# --- signed on-media repo: real Core (16) + TUI (4) packages ----
+# --- signed on-media repo: real Core (17, incl. glibc) + TUI (4) packages ----
 # The host glibc is 2.35 and cannot exec a sysroot-linked binary
 # directly (Phase 3 quirk), so dracpkg runs via the sysroot loader
 # and zstd via a shim in PATH — the same pattern as the Phase 8
@@ -484,7 +485,11 @@ exec "$LOADER" --library-path "$LIBPATH" "$SYSROOT/usr/bin/zstd" "\$@"
 EOS
 chmod +x "$REPO_WORK/bin/zstd"
 DRACPKG_RUN="env PATH=$REPO_WORK/bin:$SYSROOT/usr/bin:$PATH $LOADER --library-path $LIBPATH $BIN/dracpkg"
-mkpkg() { # mkpkg <name> <version> <binary> <dest-in-package>
+mkpkg() { # mkpkg <name> <version> <binary> <dest-in-package> [extra-tree extra-dest]
+  # extra-tree (optional): a directory whose contents are copied
+  # into the package under extra-dest (e.g. dracinit's service
+  # units: etc/dracinit/services). Without it the package holds
+  # just the one binary + readme, as before.
   local name="$1" ver="$2" bin="$3" dest="$4"
   local dir="$REPO_WORK/src-$name-$ver"
   rm -rf "$dir"; mkdir -p "$dir/$(dirname "$dest")" "$dir/usr/share/doc/$name"
@@ -495,6 +500,11 @@ mkpkg() { # mkpkg <name> <version> <binary> <dest-in-package>
   } > "$dir/manifest.toml"
   cp "$bin" "$dir/$dest"
   chmod 755 "$dir/$dest"
+  if [ -n "${5:-}" ]; then
+    mkdir -p "$dir/$6"
+    cp -a "$5/." "$dir/$6/"
+    echo "  $name: extra files from $5 -> $6" | tee -a "$LOG"
+  fi
   printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
   $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
     -o "$REPO_WORK/${name}_${ver}_x86_64.drac" \
@@ -502,12 +512,89 @@ mkpkg() { # mkpkg <name> <version> <binary> <dest-in-package>
   echo "built $name $ver: $(stat -c %s "$REPO_WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
   rm -rf "$dir"
 }
+mkpkg_glibc() { # the C runtime closure every Core binary links.
+  # Verify run 7 (2026-11-28): the installed root could not exec
+  # /sbin/init — "exec /sbin/init: No such file or directory" —
+  # although the file exists and /sbin/init -> dracinit is linked.
+  # execve reports ENOENT when the ELF interpreter is missing, and
+  # dracinit is dynamically linked (interpreter
+  # /lib64/ld-linux-x86-64.so.2, NEEDED libc/libgcc_s/libcrypt):
+  # no Core package shipped any of them, so the installed system
+  # had no /lib64 at all and nothing in it could ever run. The
+  # live media never saw this — its rootfs carries the NEEDED
+  # closure (copy_needed_of above) — and no earlier phase ever
+  # booted a real installed root (M4 booted the p8 fixture
+  # initramfs). The fix is a real glibc package in drac-core:
+  # the sysroot's glibc 2.44 runtime (every file in
+  # $SYSROOT/lib64 — loader, libc, libm, libdl, libpthread,
+  # librt, libresolv, NSS, support libs), plus the two non-glibc
+  # runtime libs the Core binaries link: libcrypt.so.1 (libxcrypt,
+  # from $SYSROOT/usr/lib) and libgcc_s.so.1 (GCC runtime — not in
+  # the sysroot, so the host multiarch dir, the same source the
+  # live rootfs uses via copy_lib). Symlinks are dereferenced
+  # (cp -L): the package carries real files only.
+  local name="glibc" ver="2.44"
+  local dir="$REPO_WORK/src-$name-$ver"
+  rm -rf "$dir"; mkdir -p "$dir/lib64" "$dir/usr/lib" "$dir/usr/share/doc/$name"
+  {
+    echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
+    echo "description = \"glibc 2.44 runtime (loader, libc, NSS, support libs) + libcrypt.so.1 (libxcrypt) + libgcc_s.so.1 (GCC runtime) — the C runtime closure every Core binary links\""
+    echo "license = \"LGPL-2.1-or-later\""
+  } > "$dir/manifest.toml"
+  cp -L "$SYSROOT/lib64/"* "$dir/lib64/" \
+    || { echo "glibc: sysroot lib64 copy failed"; FAIL=1; return 1; }
+  [ -e "$SYSROOT/usr/lib/libcrypt.so.1" ] \
+    || { echo "glibc: $SYSROOT/usr/lib/libcrypt.so.1 missing"; FAIL=1; return 1; }
+  cp -L "$SYSROOT/usr/lib/libcrypt.so.1" "$dir/usr/lib/" \
+    || { echo "glibc: libcrypt copy failed"; FAIL=1; return 1; }
+  [ -e /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 ] \
+    || { echo "glibc: host libgcc_s.so.1 missing"; FAIL=1; return 1; }
+  cp -L /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 "$dir/lib64/" \
+    || { echo "glibc: libgcc_s copy failed"; FAIL=1; return 1; }
+  chmod 755 "$dir/lib64/"* "$dir/usr/lib/"*
+  printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
+  $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
+    -o "$REPO_WORK/${name}_${ver}_x86_64.drac" \
+    > "$REPO_WORK/build-$name-$ver.log" 2>&1 || { echo "dracpkg build failed for $name $ver:"; cat "$REPO_WORK/build-$name-$ver.log"; FAIL=1; return 1; }
+  echo "built $name $ver: $(stat -c %s "$REPO_WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
+  # Fail fast if the closure is incomplete: the exact files the
+  # installed root failed to exec without. (zstd here is the
+  # sysroot-zstd shim made at the top of the repo section — the
+  # host has no zstd binary.)
+  "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_${ver}_x86_64.drac" 2>/dev/null | tar t 2>/dev/null > "$REPO_WORK/glibc-contents.txt" \
+    || { echo "glibc: cannot list package contents"; FAIL=1; return 1; }
+  for need in lib64/ld-linux-x86-64.so.2 lib64/libc.so.6 lib64/libgcc_s.so.1 lib64/libm.so.6 usr/lib/libcrypt.so.1; do
+    grep -qx -e "./$need" -e "$need" "$REPO_WORK/glibc-contents.txt" \
+      || { echo "glibc package is missing $need"; FAIL=1; return 1; }
+  done
+  rm -rf "$dir"
+}
 rm -f "$WORK/repo-build.log"
 CORE_PKGS=""
+# glibc first: every Core binary links it, and the installed root
+# cannot exec anything without it (verify run 7). It joins
+# drac-core, so the installer pulls it with the group.
+mkpkg_glibc || { echo "glibc package build failed"; FAIL=1; }
+cp "$REPO_WORK/glibc_2.44_x86_64.drac" "$REPO/stable/x86_64/pool/" 2>/dev/null \
+  || { echo "glibc .drac missing after build"; FAIL=1; }
+CORE_PKGS="$CORE_PKGS glibc"
+# dracinit's service units: the package must ship them, or the
+# installed root has no /etc/dracinit/services and multi-user.target
+# can never start (verify run 7: the installed /etc held no
+# dracinit dir at all — the units only ever lived in the live
+# initramfs, staged by the builder from this same etc/ tree).
+UNITS_DIR=~/dracos/etc/dracinit/services
+for u in core.target multi-user.target dracdev.service dracdod.service zram.service getty-console.service getty-tty1.service; do
+  [ -f "$UNITS_DIR/$u" ] || { echo "M5-UNITS-MISSING: $UNITS_DIR/$u"; FAIL=1; }
+done
 for spec in "dracinit:sbin/dracinit" "dracgetty:sbin/dracgetty" "draclogin:sbin/draclogin" "dracdev:sbin/dracdev" "dracsh:bin/dracsh" "drac-coreutils:usr/bin/drac-coreutils" "dracpkg:usr/bin/dracpkg" "dracnet:usr/bin/dracnet" "dracdisk:usr/bin/dracdisk" "draclog:usr/bin/draclog" "dracbuild:usr/bin/dracbuild" "drackey:usr/bin/drackey" "dracpol:usr/bin/dracpol" "dracbox:usr/bin/dracbox" "dracdo:usr/bin/dracdo" "dracdod:usr/sbin/dracdod"; do
   name="${spec%%:*}"; dest="${spec#*:}"
   [ -x "$BIN/$name" ] || { echo "sysroot binary missing: $BIN/$name"; FAIL=1; continue; }
-  mkpkg "$name" 0.1.0 "$BIN/$name" "$dest" || continue
+  if [ "$name" = "dracinit" ]; then
+    mkpkg "$name" 0.1.0 "$BIN/$name" "$dest" "$UNITS_DIR" "etc/dracinit/services" || continue
+  else
+    mkpkg "$name" 0.1.0 "$BIN/$name" "$dest" || continue
+  fi
   cp "$REPO_WORK/${name}_0.1.0_x86_64.drac" "$REPO/stable/x86_64/pool/"
   CORE_PKGS="$CORE_PKGS $name"
 done
@@ -543,7 +630,7 @@ $DRACPKG_RUN verify-groups "$REPO/stable/x86_64/groups.toml" --pubkey "$PUB" \
   > "$REPO_WORK/verify-groups.log" 2>&1 || { echo "verify-groups failed:"; cat "$REPO_WORK/verify-groups.log"; FAIL=1; }
 REPO_COUNT=$(python3 -c "import json;print(len(json.load(open('$REPO/stable/x86_64/index.json'))['packages']))")
 echo "M5-REPO-PACKAGES=$REPO_COUNT (index signed + verified, groups signed + verified)" | tee -a "$LOG"
-[ "$REPO_COUNT" -eq 20 ] || { echo "M5-REPO-COUNT-FAIL: expected 20 packages, got $REPO_COUNT"; FAIL=1; }
+[ "$REPO_COUNT" -eq 21 ] || { echo "M5-REPO-COUNT-FAIL: expected 21 packages, got $REPO_COUNT"; FAIL=1; }
 
 # --- ISO tree: kernel + live initramfs + GRUB trees + repo -----
 mkdir -p "$ISO_ROOT/boot/grub/i386-pc" "$ISO_ROOT/EFI" "$ISO_ROOT/usr/share/dracos/grub"

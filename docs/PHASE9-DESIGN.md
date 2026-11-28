@@ -346,6 +346,57 @@ the disk.
     /etc/dracinit/services units, so the installed dracinit will
     likely fall to the rescue shell (the driver records that
     explicitly with an `ls` of the units dir as diagnosis).
+    VERIFY RUNS 2–6 (2026-11-28): live boot + install + GRUB all
+    green; the disk boot failed the same way every time until the
+    root cause moved. Run 2: stale disk image (truncate is a no-op
+    on an existing file — the script now `rm -f`s first) + a
+    run_capture echo race (marker now carries `rc=$?`). Run 3: a
+    driver `IndexError` on a capture pattern with no group. Run 4:
+    GRUB's baked-in module prefix (now `--directory=` / `-d` to
+    the ISO trees + pre-flight). Run 5: no /dev/null in the
+    initramfs (dracinit now creates the seven static nodes).
+    Run 6: no block devices in the initramfs /dev (dracinit now
+    mounts devtmpfs itself). Each fix was verified genuinely in
+    the following run's gate, not just in source.
+    VERIFY RUN 7 (2026-11-28, M5-VERIFY-EXIT=1): live boot +
+    offline install + GRUB fully green in BOTH modes (BIOS 36/36
+    live-phase checks, UEFI the same). The disk boot failed on
+    the same single check in both: "installed boot fell to the
+    rescue shell". Serial proof (kept images /tmp/p9m5-a/b.img):
+    the root mount SUCCEEDS (EXT4-fs vda2/vda3, the devtmpfs fix
+    works) but `cannot switch to the installed root: exec
+    /sbin/init: No such file or directory`. The file exists and
+    /sbin/init -> dracinit is linked — execve reports ENOENT when
+    the ELF interpreter is missing, and /sbin/dracinit is
+    dynamically linked (interpreter /lib64/ld-linux-x86-64.so.2,
+    NEEDED libc/libgcc_s/libcrypt): the installed root has NO
+    /lib64 at all, because no Core package shipped a C runtime.
+    No earlier phase ever booted a real installed root (M4 booted
+    the p8 fixture initramfs), so nothing had caught it. SECOND
+    GAP, found by inspecting the kept image: the installed /etc
+    has NO /etc/dracinit/services — the units only ever lived in
+    the live initramfs — so even with a runtime, multi-user.target
+    could never start. THIRD GAP, same image: /bin holds only
+    dracsh, no sh. And the rescue shell itself died ~180 ms after
+    entry, before the driver could diagnose it: `setup_root`
+    chroots BEFORE the failing exec, so the rescue exec of
+    /bin/sh resolves inside the new root (no sh there) and fails
+    silently (exit 127, no message), powering the machine off;
+    the driver's diagnosis send then died with BrokenPipeError.
+    A probe (`m5-rescue-probe.py`, dracos.rescue=1, no root=)
+    proved the rescue shell itself is healthy — prompt answers,
+    PID 1's fds are /dev/console — so the instant exit is purely
+    the chrooted missing-/bin/sh. FIX (this run): (1) a `glibc`
+    2.44 package joins drac-core — the sysroot lib64 runtime +
+    libcrypt.so.1 (libxcrypt) + libgcc_s.so.1 (host multiarch, as
+    the live rootfs does), with a build-time assert for the five
+    files the boot needs; repo 20 → 21 packages. (2) The
+    dracinit package ships etc/dracinit/services/* (all seven
+    units). (3) The installer links /bin/sh -> dracsh beside
+    /sbin/init. (4) dracinit's rescue_shell falls back to
+    /bin/dracsh and logs exec failures instead of exiting
+    silently. (5) The driver guards the rescue diagnosis against
+    a powered-off guest. ISO rebuild run 11 + verify run 8 next.
 - **M6 — TUI installer front-end.** `dracinstall tui`
   on `dractui`: welcome → disk → layout (erase/alongside/
   manual) → encryption → user/timezone → edition →
