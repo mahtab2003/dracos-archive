@@ -287,13 +287,18 @@ def live_phase(guest, chk, mode):
             "ls /mnt/target/sbin/init /mnt/target/usr/bin/dracpkg /mnt/target/var/log/dracinstall.log")
     run_cmd(guest, chk, "installed user drac in /etc/passwd",
             "grep -q '^drac:' /mnt/target/etc/passwd")
-    # M5 verify run 11: the installed root had no blkid cache, so
-    # `blkid -t UUID=… -o device` as drac printed nothing (block
-    # devices are 0660 root-only by design). The installer now
-    # writes /run/blkid/blkid.tab into the target; the disk phase
-    # proves the unprivileged lookup, this pins the mechanism.
+    # M5 verify runs 11–12: the installed root had no usable blkid
+    # cache, so `blkid -t UUID=… -o device` as drac printed nothing
+    # (block devices are 0660 root-only by design). The installer
+    # now writes /etc/blkid.tab into the target plus /etc/blkid.conf
+    # pointing blkid at it — NOT /run/blkid/blkid.tab: run 12 proved
+    # dracinit's tmpfs over /run at every boot hides anything the
+    # installer leaves there. The disk phase proves the unprivileged
+    # lookup; this pins the mechanism.
     run_cmd(guest, chk, "installer wrote blkid cache with root UUID",
-            f"grep -q '{uuid}' /mnt/target/run/blkid/blkid.tab")
+            f"grep -q '{uuid}' /mnt/target/etc/blkid.tab")
+    run_cmd(guest, chk, "installer wrote blkid.conf pointing at /etc/blkid.tab",
+            "grep -qx 'CACHE_FILE=/etc/blkid.tab' /mnt/target/etc/blkid.conf")
     run_cmd(guest, chk, "installer wrote /etc/dracos/cmdline",
             "grep -q 'root=UUID=' /mnt/target/etc/dracos/cmdline")
     # Kernel staging is the live media's job (M4/M5): the kernel +

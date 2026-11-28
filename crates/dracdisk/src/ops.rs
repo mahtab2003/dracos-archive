@@ -530,24 +530,35 @@ pub fn blkid_uuid(dev: &Path, cfg: &OpsConfig) -> Result<Option<String>, String>
 
 /// Populate a blkid cache file by probing `devices` as root.
 ///
-/// WHY THIS EXISTS (Phase 9 M5 verify run 11): block devices are
+/// WHY THIS EXISTS (Phase 9 M5 verify runs 11–12): block devices are
 /// 0660 root-only by design (`dracdev::node_mode` — the secure
 /// default for disks), and the installed system has no `disk`
 /// group, so an unprivileged `blkid -t UUID=… -o device` cannot
 /// open any block device and prints nothing. That is standard
 /// Unix — and on a real Linux it still resolves UUIDs, because
-/// `blkid` consults the world-readable cache
-/// `/run/blkid/blkid.tab`, which root-populated runs keep filled
-/// (proven with the shipped util-linux 2.42.4: a cache entry
-/// written by root resolves the UUID for uid 1000 with the
-/// device itself 0600). The installed root carries no such cache
-/// — nothing ever ran blkid as root on it — so the installer
-/// writes it: the target root is mounted read-write during the
-/// install, and dracinit never mounts a tmpfs over `/run`, so
-/// the file the installer leaves at `<target>/run/blkid/blkid.tab`
-/// is what the installed system's blkid reads by default
-/// (verified by strace: the default cache path is
-/// `/run/blkid/blkid.tab`; `/etc/blkid.tab` is never consulted).
+/// `blkid` consults the world-readable cache a root-populated
+/// run keeps filled (proven with the shipped util-linux 2.42.4:
+/// a cache entry written by root resolves the UUID for uid 1000
+/// with the device itself 0600). The installed root carries no
+/// such cache — nothing ever ran blkid as root on it — so the
+/// installer writes it: the target root is mounted read-write
+/// during the install.
+///
+/// WHERE (run 12 corrected run 11): the cache does NOT live at
+/// `<target>/run/blkid/blkid.tab` — dracinit mounts a tmpfs over
+/// `/run` at every PID 1 start (initramfs AND after the root
+/// switch), so anything the installer leaves under `/run` is
+/// hidden at boot; that is why run 12 failed the same check
+/// although the live phase proved the file was written. The
+/// persistent location is `<target>/etc/blkid.tab`, and the
+/// installer also writes `<target>/etc/blkid.conf` with
+/// `CACHE_FILE=/etc/blkid.tab`: blkid's default cache path is
+/// `/run/blkid/blkid.tab` and `/etc/blkid.tab` is never
+/// consulted unless the config says so (proven: with the conf
+/// the uid-1001 lookup prints the device and the default cache
+/// stays absent; without the conf it prints nothing, rc 2).
+/// This function takes the path as an argument and stays
+/// location-agnostic; the caller owns the location + config.
 ///
 /// One `blkid` call probes every device (exit 2 for a device
 /// with no signature is allowed, as in `blkid_uuid`). The cache

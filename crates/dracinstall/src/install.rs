@@ -9,8 +9,8 @@
 //! `/etc/fstab`, the kernel command line (`/etc/dracos/cmdline`,
 //! which M4's `grub.cfg` generation reads), the repo signing
 //! pubkey, `/sbin/init`, and the blkid cache
-//! (`/run/blkid/blkid.tab`, M5 — the unprivileged UUID lookup
-//! needs it) — and copy the install log into the
+//! (`/etc/blkid.tab` + `/etc/blkid.conf`, M5 — the unprivileged
+//! UUID lookup needs it) — and copy the install log into the
 //! target root.
 //!
 //! Packages are installed by running the `dracpkg` binary (the
@@ -286,22 +286,43 @@ fn write_file(path: &Path, text: &str, log: &InstallLog, step: &str) -> Result<(
 }
 
 /// Populate the installed system's blkid cache
-/// (`<target>/run/blkid/blkid.tab`) by probing every layout
-/// partition as root, then verify the root UUID is in it.
+/// (`<target>/etc/blkid.tab`, pointed at by
+/// `<target>/etc/blkid.conf`) by probing every layout partition
+/// as root, then verify the root UUID is in it.
 ///
-/// WHY (Phase 9 M5 verify run 11): block devices are 0660
+/// WHY (Phase 9 M5 verify runs 11–12): block devices are 0660
 /// root-only by design and the installed system has no `disk`
 /// group, so `blkid -t UUID=… -o device` as the installed user
 /// cannot open any block device and prints nothing — while the
 /// same command works as root. On a real Linux it works for
 /// users too, because `blkid` reads the world-readable cache
-/// `/run/blkid/blkid.tab` that root-populated runs keep filled.
-/// The installer is the only component that runs as root with
-/// the target mounted read-write, so it writes the cache; the
-/// installed root stays read-only and dracinit never mounts a
-/// tmpfs over `/run`, so the file survives boot. Without it the
-/// M5 disk-phase check "blkid resolves installed root UUID"
-/// fails on an otherwise healthy install.
+/// that root-populated runs keep filled. The installer is the
+/// only component that runs as root with the target mounted
+/// read-write, so it writes the cache.
+///
+/// WHERE (run 12): the run-11 fix put the cache at
+/// `<target>/run/blkid/blkid.tab` — and the disk boot still
+/// failed the same check, although the live phase proved the
+/// file was written with the root UUID. The premise was wrong:
+/// dracinit mounts a tmpfs over `/run` at EVERY PID 1 start
+/// (`crates/dracinit/src/bin/dracinit.rs`, the unconditional
+/// `mount_or_warn(&early, "tmpfs", "/run", "tmpfs")` before the
+/// root switch), so after the switch a second dracinit mounts a
+/// FRESH tmpfs over the installed root's `/run` and hides
+/// anything the installer left there — the run-12 disk serial
+/// shows both mounts (`mounted /run (tmpfs)` twice). The cache
+/// therefore lives on the persistent root instead:
+/// `/etc/blkid.tab`, with `/etc/blkid.conf` carrying
+/// `CACHE_FILE=/etc/blkid.tab` so blkid reads it by default
+/// (proven with the shipped util-linux 2.42.4: a root-written
+/// `/etc/blkid.tab` resolves the UUID for uid 1001 with the
+/// device itself 0600, the host default cache stays absent so
+/// the answer provably comes from the conf path, and with no
+/// blkid.conf the lookup prints nothing, rc 2 — the exact guest
+/// symptom; root probing also tolerates a read-only cache,
+/// rc 0, so the read-only installed root is no problem).
+/// Without it the M5 disk-phase check "blkid resolves installed
+/// root UUID" fails on an otherwise healthy install.
 ///
 /// The root UUID comes from the layout (the same UUID the
 /// cmdline and fstab use), so a cache that lacks it is a failed
@@ -315,7 +336,27 @@ fn write_blkid_cache(
     log: &InstallLog,
 ) -> Result<(), String> {
     let root = &layout.target_root;
-    let cache_file = root.join("run/blkid/blkid.tab");
+    let cache_file = root.join("etc/blkid.tab");
+    // Point blkid at the persistent cache (M5 verify run 12):
+    // without this blkid reads only the default /run cache, which
+    // dracinit's tmpfs hides at boot. Written before the probe so
+    // a failed install never leaves a cache no blkid will read.
+    // 0644, like the cache itself: the installed user must be able
+    // to read the config, or the lookup silently falls back to
+    // the default (empty) cache.
+    let conf_file = root.join("etc/blkid.conf");
+    write_file(
+        &conf_file,
+        "CACHE_FILE=/etc/blkid.tab\n",
+        log,
+        "config-blkid-cache",
+    )?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&conf_file, std::fs::Permissions::from_mode(0o644))
+            .map_err(|e| format!("config-blkid-cache: chmod {}: {e}", conf_file.display()))?;
+    }
     // Both nodes per partition: the raw partition node (whose
     // UUID the cmdline names for a plain root) and the mount
     // node (the mapper device for an encrypted root, whose
@@ -1166,18 +1207,30 @@ mod tests {
             std::fs::read_to_string(target.join("etc/dracos/cmdline")).unwrap(),
             "root=UUID=ROOT-UUID ro\n"
         );
-        // The blkid cache (M5 verify run 11): the installer probes
-        // the layout devices as root and leaves a world-readable
-        // cache so the installed user can resolve the root UUID
-        // without opening the 0660 block device.
-        let cache = std::fs::read_to_string(target.join("run/blkid/blkid.tab")).unwrap();
+        // The blkid cache (M5 verify runs 11–12): the installer
+        // probes the layout devices as root and leaves a
+        // world-readable cache so the installed user can resolve
+        // the root UUID without opening the 0660 block device.
+        // It lives at /etc/blkid.tab (persistent), NOT /run — run
+        // 12 proved dracinit's tmpfs over /run at every boot hides
+        // anything the installer leaves there — and /etc/blkid.conf
+        // points blkid at it.
+        let cache = std::fs::read_to_string(target.join("etc/blkid.tab")).unwrap();
         assert!(cache.contains("UUID=\"ROOT-UUID\""), "{cache}");
         assert!(cache.contains(">/dev/vda3</device>"), "{cache}");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(
-                std::fs::metadata(target.join("run/blkid/blkid.tab"))
+                std::fs::metadata(target.join("etc/blkid.tab"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o644
+            );
+            assert_eq!(
+                std::fs::metadata(target.join("etc/blkid.conf"))
                     .unwrap()
                     .permissions()
                     .mode()
@@ -1185,6 +1238,10 @@ mod tests {
                 0o644
             );
         }
+        assert_eq!(
+            std::fs::read_to_string(target.join("etc/blkid.conf")).unwrap(),
+            "CACHE_FILE=/etc/blkid.tab\n"
+        );
         // The first user exists and the password verifies; root
         // is locked (root_password_set is false by default).
         let db = match AccountDb::open(&target) {
