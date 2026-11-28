@@ -79,10 +79,27 @@ pub fn probe_disk(sys_root: &Path, dev_root: &Path, name: &str) -> Result<DiskPr
     })
 }
 
+/// Devices that are never install targets, even though sysfs
+/// lists them as block devices with readable size/dev: kernel
+/// ramdisks (`ram*`), loop devices (`loop*`, incl. the live
+/// media's mounts), optical drives (`sr*` — the install media
+/// itself) and zram (`zram*`). The live guest holds ~26 of
+/// them (M6 verify run 1: loop0-7, ram0-15, sr0, zram0) and
+/// the unfiltered list defaulted the Disk step to ram0 — an
+/// install to any of them would fail confusingly. Real disks
+/// (`sd*`/`vd*`/`nvme*`/`mmcblk*`/…) are unaffected.
+pub fn is_install_target(name: &str) -> bool {
+    !(name.starts_with("ram")
+        || name.starts_with("loop")
+        || name.starts_with("sr")
+        || name.starts_with("zram"))
+}
+
 /// List every whole disk (not partition) under a sysfs root:
 /// entries in `/sys/block` whose name does not look like a
-/// partition of another device. Loop devices are included —
-/// the installer runs its tests against them.
+/// partition of another device, and that are plausible install
+/// targets (see [`is_install_target`]: ram/loop/sr/zram are
+/// never targets, so they never reach the TUI's disk list).
 pub fn list_disks(sys_root: &Path) -> Result<Vec<BlockDevice>, String> {
     let dir = sys_root.join("block");
     let mut out = Vec::new();
@@ -97,6 +114,9 @@ pub fn list_disks(sys_root: &Path) -> Result<Vec<BlockDevice>, String> {
         // tree or a `dm-`/`md` device can still confuse us, so
         // only accept names that parse as whole disks.
         if name.starts_with("dm-") || name.starts_with("md") {
+            continue;
+        }
+        if !is_install_target(&name) {
             continue;
         }
         if let Some(dev) =
@@ -167,5 +187,46 @@ mod tests {
         assert!(probe.summary().contains("no table"));
         assert!(probe_disk(&sys, &std::env::temp_dir(), "nvme9").is_err());
         let _ = fs::remove_dir_all(&sys);
+    }
+
+    /// M6 verify run 1: the live guest's /sys/block holds
+    /// loop0-7, ram0-15, sr0 and zram0 alongside vda, and the
+    /// unfiltered list defaulted the Disk step to ram0. None
+    /// of the pseudo-devices may reach the target list.
+    #[test]
+    fn list_disks_skips_pseudo_devices() {
+        let dir = std::env::temp_dir().join("dracinstall-probe-pseudo-test");
+        let _ = fs::remove_dir_all(&dir);
+        for (name, sectors) in [
+            ("ram0", 8192u64),
+            ("ram15", 8192),
+            ("loop0", 0),
+            ("loop7", 0),
+            ("sr0", 528_384),
+            ("zram0", 967_424),
+            ("vda", 12_582_912),
+            ("sda", 8_388_608),
+        ] {
+            let d = dir.join("block").join(name);
+            fs::create_dir_all(d.join("queue")).unwrap();
+            fs::write(d.join("size"), format!("{sectors}\n")).unwrap();
+            fs::write(d.join("dev"), "253:0\n").unwrap();
+            fs::write(d.join("queue/rotational"), "0\n").unwrap();
+        }
+        let disks = list_disks(&dir).unwrap();
+        let names: Vec<&str> = disks.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["sda", "vda"],
+            "pseudo-devices leaked: {names:?}"
+        );
+        assert!(!is_install_target("ram0"));
+        assert!(!is_install_target("loop3"));
+        assert!(!is_install_target("sr0"));
+        assert!(!is_install_target("zram0"));
+        assert!(is_install_target("vda"));
+        assert!(is_install_target("nvme0n1"));
+        assert!(is_install_target("sda"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
