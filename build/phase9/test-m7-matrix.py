@@ -1492,8 +1492,12 @@ def scenario_dual_boot(iso, image, mode, logdir):
         cfg = "/mnt/target/boot/efi/EFI/dracos/grub.cfg"
         run_cmd(guest, chk, "grub.cfg has the dracOS entry",
                 f"grep -q \"menuentry 'dracOS'\" {cfg}")
+        # The pattern is a REGEX (drac-coreutils grep): literal
+        # parens in the title must be escaped, or `(on vda1)`
+        # parses as a group matching "on vda1" without the parens
+        # and the check fails on the correct file (run 12).
         run_cmd(guest, chk, "grub.cfg chainloads Windows (on vda1)",
-                f"grep -q \"menuentry 'Windows (on vda1)'\" {cfg}")
+                f"grep -q \"menuentry 'Windows \\(on vda1\\)'\" {cfg}")
         run_cmd(guest, chk, "grub.cfg Windows entry chainloads bootmgfw.efi",
                 f"grep -q 'chainloader /EFI/Microsoft/Boot/bootmgfw.efi' {cfg}")
         run_cmd(guest, chk, "grub.cfg has NO Ubuntu entry (skipped, as reported)",
