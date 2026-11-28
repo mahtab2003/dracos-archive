@@ -336,7 +336,16 @@ def disk_phase(guest, chk, mode, root_uuid):
         (r"starting \(PID 1\)", "dracinit banner (PID 1)"),
     ]:
         chk.record(name, guest.expect(pat, timeout=120))
-    if not guest.expect(r"boot target=multi-user\.target", timeout=120):
+    # The FIRST "boot target=" line is the initramfs dracinit
+    # announcing its target BEFORE the root switch — matching it
+    # alone passed verify run 6 while the boot had already fallen
+    # to the rescue shell (blkid found no root UUID: no block
+    # nodes in the initramfs /dev). The installed root's dracinit
+    # prints the line a SECOND time after a successful switch, so
+    # require that occurrence: only it proves the installed system
+    # reached multi-user.target.
+    m1 = expect_re(guest, r"boot target=multi-user\.target", timeout=120)
+    if m1 is None:
         # The honest failure: did the installed boot fall to the
         # rescue shell (e.g. no /etc/dracinit/services units were
         # ever installed, so the target cannot start)?
@@ -350,6 +359,20 @@ def disk_phase(guest, chk, mode, root_uuid):
             return False
         chk.record("installed boot target multi-user", False,
                    "neither multi-user.target nor a rescue shell appeared")
+        return False
+    m2 = expect_re(guest, r"boot target=multi-user\.target", timeout=120,
+                   start=m1.end())
+    if m2 is None:
+        if re.search(rb"rescue shell", guest.buf):
+            chk.record("installed boot fell to the rescue shell (no login prompt)",
+                       False, "only the initramfs announcement appeared")
+            guest.send("echo M5-RESCUE-DIAG\n")
+            guest.expect(r"M5-RESCUE-DIAG", timeout=30)
+            guest.send("ls /etc/dracinit/services\n")
+            guest.expect(r"services", timeout=30)
+            return False
+        chk.record("installed boot target multi-user", False,
+                   "only the initramfs announcement appeared — the installed root's dracinit never started")
         return False
     chk.record("installed boot target multi-user", True)
     if not login_as(guest, chk, "drac", password="correct-horse",

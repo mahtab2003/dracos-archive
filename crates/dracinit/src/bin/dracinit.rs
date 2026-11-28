@@ -990,10 +990,26 @@ fn main() -> ExitCode {
 
     mount_or_warn(&early, "proc", "/proc", "proc");
     mount_or_warn(&early, "sysfs", "/sys", "sysfs");
+    // devtmpfs on /dev (Phase 9 M5, run-6 fix): the kernel does NOT
+    // auto-mount devtmpfs for an initramfs boot, so without this the
+    // initramfs /dev holds only the seven static nodes created
+    // below — no block devices at all. The early-boot blkid lookup
+    // for root=UUID=… then finds nothing and the disk boot falls to
+    // the rescue shell (verify run 6: "blkid found no device with
+    // UUID=…" in both BIOS and UEFI, although the same UUID had
+    // just been installed and resolved fine from the live shell —
+    // dracdev's coldplug had created /dev/vda* there). Mounting
+    // devtmpfs makes the kernel populate /dev/vda* itself. It must
+    // come BEFORE the /dev/pts mount below, or the devpts mount is
+    // hidden underneath it. If the mount fails, the static nodes
+    // below are still created and dracdev's coldplug creates the
+    // rest once services start — the boot can still reach the
+    // rescue shell, never a silent hang.
+    mount_or_warn(&early, "devtmpfs", "/dev", "devtmpfs");
     // /dev/pts: devpts for pty allocation (dropbear SSH sessions need
-    // it — Phase 5 M4). /dev is devtmpfs, so the directory must be
-    // created at runtime: it cannot ship in the initramfs, because the
-    // devtmpfs mount hides anything underneath it.
+    // it — Phase 5 M4). /dev is devtmpfs (mounted just above), so the
+    // directory must be created at runtime: it cannot ship in the
+    // initramfs, because the devtmpfs mount hides anything underneath it.
     match std::fs::create_dir_all("/dev/pts") {
         Ok(()) => mount_or_warn(&early, "devpts", "/dev/pts", "devpts"),
         Err(e) => early.error("dracinit", &format!("cannot create /dev/pts: {e}")),

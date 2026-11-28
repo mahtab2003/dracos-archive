@@ -24,14 +24,24 @@
 //! `/usr/bin/blkid`, `/sbin/blkid` and `/usr/bin/dracpkg` while raw
 //! `fork`+`execve` of the same paths exited 0.
 //!
-//! dracinit therefore creates the nodes itself, before the first spawn:
-//! the same seven world-accessible char devices dracdev's coldplug
-//! creates (`dracdev::node_mode`), with the same stale-entry semantics —
-//! an existing node with the right type and `dev_t` is left alone (mode
-//! fixed if wrong); any other entry at that path (the image's regular
-//! `urandom` file, a symlink) is removed first and never followed.
-//! dracdev's later coldplug sees the correct nodes and leaves them alone,
-//! so the two agree by construction.
+//! dracinit therefore mounts devtmpfs on `/dev` itself at startup
+//! (before the `/dev/pts` mount) AND creates the nodes itself,
+//! before the first spawn: the same seven world-accessible char
+//! devices dracdev's coldplug creates (`dracdev::node_mode`), with
+//! the same stale-entry semantics — an existing node with the right
+//! type and `dev_t` is left alone (mode fixed if wrong); any other
+//! entry at that path (the image's regular `urandom` file, a symlink)
+//! is removed first and never followed. The static nodes are the
+//! fallback for a failed devtmpfs mount, and they also fix the mode
+//! devtmpfs gives the well-known nodes (0600) back to the 0666 the
+//! system expects. dracdev's later coldplug sees the correct nodes
+//! and leaves them alone, so the two agree by construction.
+//!
+//! The devtmpfs mount is what the disk boot needs, not just the
+//! static nodes: blkid resolves `root=UUID=…` by probing the block
+//! devices in `/dev`, and no static table can name them — the
+//! kernel populates `/dev/vda*` only once devtmpfs is mounted
+//! (found 2026-11-28, verify run 6).
 
 use crate::sys;
 use draclog::Logger;
