@@ -202,7 +202,13 @@ echo "installed /usr/sbin/cryptsetup 2.8.9; blkid + zstd present" | tee -a "$LOG
 MKFS_SRC=~/dracos/build/phase4/staging/storage
 [ -d "$MKFS_SRC" ] || { echo "M5-MKFS-STAGING-MISSING: $MKFS_SRC (run build/phase9/m5-mkfs-rebuild.sh first)"; exit 1; }
 stage_tool() { # $1 = staging-relative path (e.g. usr/sbin/mke2fs)
-  local rel="$1" src="$MKFS_SRC/$rel" dst="$DST/$rel"
+  # NOTE: bash expands every RHS of ONE `local` statement before
+  # assigning any of them, so `local rel="$1" src="$MKFS_SRC/$rel"`
+  # expands $rel while it is still unbound — under `set -u` that
+  # aborts at the first call ("rel: unbound variable", build run 5).
+  # Keep rel on its own statement.
+  local rel="$1"
+  local src="$MKFS_SRC/$rel" dst="$DST/$rel"
   [ -x "$src" ] || { echo "M5-MKFS-TOOL-MISSING: $src"; exit 1; }
   sudo -n cp "$src" "$dst" || { echo "mkfs copy failed: $rel"; exit 1; }
   sudo -n chmod 755 "$dst"
