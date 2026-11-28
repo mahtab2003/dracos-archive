@@ -1108,11 +1108,11 @@ pub fn apply_layout(
     }
     emit(&cfg.progress, ProgressEvent::Finished(PHASE_MOUNT));
     // --- 9. the install log survives on the target root ---
+    // The copy is fsynced (file + directory): a power cut
+    // mid-install must still leave it behind (M7 run 8 — the
+    // plain copy never reached the disk before the kill).
     let target_log = cfg.target_root.join("var/log/dracinstall.log");
-    if let Some(parent) = target_log.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    match std::fs::copy(log.path(), &target_log) {
+    match crate::log::copy_to_target(log.path(), &target_log) {
         Ok(_) => {
             let _ = log.record(
                 "log-copy",

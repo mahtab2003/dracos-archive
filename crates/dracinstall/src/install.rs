@@ -769,12 +769,12 @@ pub fn install_system(
     }
     let groups = install_packages(plan, target_root, cfg, log)?;
     let cmdline = write_base_config(plan, layout, cfg, log)?;
-    // Refresh the install log inside the target root.
+    // Refresh the install log inside the target root — same
+    // durable copy as apply (fsync file + directory), so a
+    // power cut between here and the bootloader still leaves
+    // the full log behind.
     let target_log = target_root.join("var/log/dracinstall.log");
-    if let Some(parent) = target_log.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    match std::fs::copy(log.path(), &target_log) {
+    match crate::log::copy_to_target(log.path(), &target_log) {
         Ok(_) => {
             let _ = log.record(
                 "log-copy",

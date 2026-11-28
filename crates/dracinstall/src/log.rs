@@ -166,6 +166,39 @@ impl InstallLog {
     }
 }
 
+/// Copy the install log onto the target root and make the
+/// copy durable: fsync the file, then fsync its parent
+/// directory so the directory entry itself survives.
+///
+/// A plain `std::fs::copy` leaves both in the page cache —
+/// a power cut seconds later loses the file entirely (Phase
+/// 9 M7 powercut run 8: the apply-phase copy was made <1 s
+/// before the SIGKILL and never reached the disk, so the
+/// second live boot found no log at all — grep exit 2).
+/// The apply-phase copy exists precisely so a partial
+/// install is diagnosable after a power cut, so it must be
+/// durable at the moment it is made, not at clean poweroff.
+/// Returns the copied byte count.
+pub fn copy_to_target(log_path: &Path, target_log: &Path) -> Result<u64, String> {
+    if let Some(parent) = target_log.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let n = std::fs::copy(log_path, target_log)
+        .map_err(|e| format!("cannot copy log to {}: {e}", target_log.display()))?;
+    // fsync the file, then its directory: journal replay
+    // needs the directory entry to find the file at all.
+    std::fs::File::open(target_log)
+        .and_then(|f| f.sync_all())
+        .map_err(|e| format!("cannot fsync {}: {e}", target_log.display()))?;
+    if let Some(parent) = target_log.parent() {
+        std::fs::File::open(parent)
+            .and_then(|f| f.sync_all())
+            .map_err(|e| format!("cannot fsync {}: {e}", parent.display()))?;
+    }
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +233,35 @@ mod tests {
         );
         assert!(parse_line("garbage line").is_none());
         assert!(parse_line("2026-11-27T18:00:00Z step MAYBE").is_none());
+    }
+
+    #[test]
+    fn copy_to_target_is_durable_and_exact() {
+        // Phase 9 M7 powercut run 8: the apply-phase log copy
+        // never reached the disk before the SIGKILL. The
+        // helper must copy the bytes and fsync file + parent
+        // dir (a real power cut cannot be faked in a unit
+        // test, but every sync call is exercised here — a
+        // bad path fails loudly instead of silently).
+        let dir = std::env::temp_dir().join("dracinstall-log-copy-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = InstallLog::open(&dir).unwrap();
+        log.record("partition-table", true, "vda: GPT, 2 partitions")
+            .unwrap();
+        let target_root = dir.join("target");
+        let target_log = target_root.join(LOG_PATH_IN_ROOT);
+        let n = copy_to_target(log.path(), &target_log).unwrap();
+        assert!(n > 0);
+        let text = std::fs::read_to_string(&target_log).unwrap();
+        assert!(text.contains("partition-table"));
+        assert_eq!(text, std::fs::read_to_string(log.path()).unwrap());
+        // Missing source fails; a file where the parent dir
+        // should be fails too.
+        assert!(copy_to_target(&dir.join("no-such.log"), &target_log).is_err());
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        assert!(copy_to_target(log.path(), &blocker.join("dracinstall.log")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
