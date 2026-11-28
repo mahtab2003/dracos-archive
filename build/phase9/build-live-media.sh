@@ -244,22 +244,26 @@ echo "installed mkfs.ext4 + mkfs.btrfs + mkfs.xfs + e2fsck/fsck.ext4 + resize2fs
 # m5-blkid-rebuild.sh into build/phase4/staging/storage (same model
 # as the mkfs rebuild). Fail here if the staging is gone — never
 # ship an ISO whose installer cannot see filesystem types.
+# PATH NOTE (2026-11-28): util-linux defaults --sbindir to /sbin,
+# NOT /usr/sbin — the staging source is sbin/blkid + sbin/wipefs.
+# (The /usr/bin + /sbin + /usr/sbin paths below on the DST side are
+# the live-rootfs destinations and are correct as written.)
 BLKID_SRC=~/dracos/build/phase4/staging/storage
-for t in usr/sbin/blkid usr/sbin/wipefs; do
+for t in sbin/blkid sbin/wipefs; do
   [ -x "$BLKID_SRC/$t" ] || { echo "M5-BLKID-STAGING-MISSING: $BLKID_SRC/$t (run build/phase9/m5-blkid-rebuild.sh first)"; exit 1; }
 done
 # /usr/bin/blkid is the path dracinit's early-boot code execs
 # (EarlyConfig::live); /sbin/blkid replaces the busybox symlink so
 # PATH-resolved blkid (dracdisk) is the real one too.
-sudo -n cp "$BLKID_SRC/usr/sbin/blkid" "$DST/usr/bin/blkid" || { echo "blkid copy failed"; exit 1; }
+sudo -n cp "$BLKID_SRC/sbin/blkid" "$DST/usr/bin/blkid" || { echo "blkid copy failed"; exit 1; }
 sudo -n chmod 755 "$DST/usr/bin/blkid"
 sudo -n rm -f "$DST/sbin/blkid"
-sudo -n cp "$BLKID_SRC/usr/sbin/blkid" "$DST/sbin/blkid" || { echo "blkid sbin copy failed"; exit 1; }
+sudo -n cp "$BLKID_SRC/sbin/blkid" "$DST/sbin/blkid" || { echo "blkid sbin copy failed"; exit 1; }
 sudo -n chmod 755 "$DST/sbin/blkid"
-sudo -n cp "$BLKID_SRC/usr/sbin/wipefs" "$DST/usr/sbin/wipefs" || { echo "wipefs copy failed"; exit 1; }
+sudo -n cp "$BLKID_SRC/sbin/wipefs" "$DST/usr/sbin/wipefs" || { echo "wipefs copy failed"; exit 1; }
 sudo -n chmod 755 "$DST/usr/sbin/wipefs"
 for f in "$DST/usr/bin/blkid" "$DST/sbin/blkid" "$DST/usr/sbin/wipefs"; do
-  [ "$(sudo -n md5sum "$f" | cut -d' ' -f1)" = "$(md5sum "$BLKID_SRC/usr/sbin/$(basename "$f")" | cut -d' ' -f1)" ] \
+  [ "$(sudo -n md5sum "$f" | cut -d' ' -f1)" = "$(md5sum "$BLKID_SRC/sbin/$(basename "$f")" | cut -d' ' -f1)" ] \
     || { echo "FATAL: staged $(basename "$f") does not match staging"; exit 1; }
 done
 echo "installed real blkid 2.42.4 (/usr/bin + /sbin, was busybox) + wipefs" | tee -a "$LOG"

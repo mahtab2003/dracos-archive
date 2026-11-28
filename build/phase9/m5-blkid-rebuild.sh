@@ -21,6 +21,13 @@
 # `-o value -s TYPE` on an ext4 image prints exactly `ext4`, and on
 # a mkswap image exactly `swap`.
 #
+# PATH GOTCHA (2026-11-28, blkid rebuild run 1): util-linux's
+# configure defaults --sbindir to /sbin (and bin tools to /bin), NOT
+# /usr/sbin — the first version of this driver looked in usr/sbin/
+# and failed every check on binaries that had built fine. The
+# staging paths below are sbin/ + bin/ for that reason; e2fsprogs
+# (mke2fs) really is in usr/sbin/ and stays there.
+#
 # After this driver exits 0, the next step is: the M5 live-media
 # builder (already extended) stages blkid + wipefs into the live
 # rootfs, then re-run the M5 build (run 7) and m5-verify.sh.
@@ -48,21 +55,21 @@ echo "M5-BLKID-UTILLINUX-EXIT=$UTIL_RC" | tee -a "$LOG"
 
 # --- focused verify: blkid + wipefs only ------------------------
 echo "=== staged util-linux tools present ===" | tee -a "$LOG"
-for b in usr/sbin/blkid usr/sbin/wipefs; do
+for b in sbin/blkid sbin/wipefs; do
   if [ -x "$STAGING/$b" ]; then echo "  OK $b" | tee -a "$LOG"; else echo "  MISSING $b" | tee -a "$LOG"; FAIL=1; fi
 done
 echo "=== extra-tree tools (informational; the installer does not need them staged) ===" | tee -a "$LOG"
-for b in usr/sbin/mkswap usr/sbin/blockdev usr/bin/findmnt; do
+for b in sbin/mkswap sbin/blockdev bin/findmnt; do
   if [ -x "$STAGING/$b" ]; then echo "  OK $b" | tee -a "$LOG"; else echo "  absent $b (not required)" | tee -a "$LOG"; fi
 done
 echo "=== max GLIBC version required (must be <= 2.44) ===" | tee -a "$LOG"
-for b in "$STAGING"/usr/sbin/blkid "$STAGING"/usr/sbin/wipefs; do
+for b in "$STAGING"/sbin/blkid "$STAGING"/sbin/wipefs; do
   max=$(readelf -V "$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
   echo "  $(basename "$b"): max ${max:-none}" | tee -a "$LOG"
   case "${max:-GLIBC_2.0}" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44" | tee -a "$LOG"; FAIL=1;; esac
 done
 echo "=== sysroot-only linkage ===" | tee -a "$LOG"
-for b in "$STAGING"/usr/sbin/blkid "$STAGING"/usr/sbin/wipefs; do
+for b in "$STAGING"/sbin/blkid "$STAGING"/sbin/wipefs; do
   "$LOADER" --library-path "$LIBPATH" --list "$b" > /tmp/m5-blkid-ldd.out 2>&1 \
     || { echo "  sysroot-only ldd FAILED for $b" | tee -a "$LOG"; cat /tmp/m5-blkid-ldd.out | tee -a "$LOG"; FAIL=1; continue; }
   if awk -v sysroot="$SYSROOT" '
@@ -75,14 +82,14 @@ for b in "$STAGING"/usr/sbin/blkid "$STAGING"/usr/sbin/wipefs; do
   fi
 done
 echo "=== versions under the sysroot loader ===" | tee -a "$LOG"
-"$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/blkid" --version 2>&1 | head -2 | tee -a "$LOG"
-"$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/wipefs" --version 2>&1 | head -2 | tee -a "$LOG"
+"$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/blkid" --version 2>&1 | head -2 | tee -a "$LOG"
+"$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/wipefs" --version 2>&1 | head -2 | tee -a "$LOG"
 echo "=== functional test: the exact dracdisk call ===" | tee -a "$LOG"
 TESTIMG=/tmp/m5-blkid-test.img
 truncate -s 16M "$TESTIMG"
 "$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/mke2fs" -q -t ext4 -F "$TESTIMG" >> "$LOG" 2>&1 \
   || { echo "  mke2fs on the test image failed" | tee -a "$LOG"; FAIL=1; }
-T=$("$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/blkid" -o value -s TYPE "$TESTIMG" 2>&1)
+T=$("$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/blkid" -o value -s TYPE "$TESTIMG" 2>&1)
 echo "  blkid -o value -s TYPE (ext4 image): '$T'" | tee -a "$LOG"
 [ "$T" = "ext4" ] || { echo "  FAIL: expected exactly 'ext4'" | tee -a "$LOG"; FAIL=1; }
 # The installer calls mkswap, then verifies with the same blkid
@@ -90,13 +97,13 @@ echo "  blkid -o value -s TYPE (ext4 image): '$T'" | tee -a "$LOG"
 # (busybox blkid returned the full line there).
 mkswap "$TESTIMG" >> "$LOG" 2>&1 \
   || { echo "  host mkswap on the test image failed" | tee -a "$LOG"; FAIL=1; }
-T=$("$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/blkid" -o value -s TYPE "$TESTIMG" 2>&1)
+T=$("$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/blkid" -o value -s TYPE "$TESTIMG" 2>&1)
 echo "  blkid -o value -s TYPE (swap image): '$T'" | tee -a "$LOG"
 [ "$T" = "swap" ] || { echo "  FAIL: expected exactly 'swap'" | tee -a "$LOG"; FAIL=1; }
 # And the early-boot call shape: resolve by UUID.
 U=$(blkid -s UUID -o value "$TESTIMG" 2>/dev/null || true)
 if [ -n "$U" ]; then
-  D=$("$LOADER" --library-path "$LIBPATH" "$STAGING/usr/sbin/blkid" -t "UUID=$U" -o device "$TESTIMG" 2>&1)
+  D=$("$LOADER" --library-path "$LIBPATH" "$STAGING/sbin/blkid" -t "UUID=$U" -o device "$TESTIMG" 2>&1)
   echo "  blkid -t UUID=$U -o device: '$D'" | tee -a "$LOG"
   [ "$D" = "$TESTIMG" ] || { echo "  FAIL: UUID resolve did not return the image" | tee -a "$LOG"; FAIL=1; }
 else
@@ -104,7 +111,7 @@ else
 fi
 rm -f "$TESTIMG"
 echo "=== staging manifest (what the live-media builder stages) ===" | tee -a "$LOG"
-for b in usr/sbin/blkid usr/sbin/wipefs; do
+for b in sbin/blkid sbin/wipefs; do
   [ -e "$STAGING/$b" ] && { stat -c "%s %n" "$STAGING/$b" | tee -a "$LOG"; readelf -d "$STAGING/$b" 2>/dev/null | awk '/NEEDED/ {print "    NEEDED " $5}' | tee -a "$LOG"; }
 done
 echo "M5-BLKID-REBUILD-EXIT=$FAIL" | tee -a "$LOG"
