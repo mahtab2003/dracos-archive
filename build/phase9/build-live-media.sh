@@ -533,7 +533,7 @@ mkpkg_glibc() { # the C runtime closure every Core binary links.
   # the sysroot, so the host multiarch dir, the same source the
   # live rootfs uses via copy_lib). Symlinks are dereferenced
   # (cp -L): the package carries real files only.
-  local name="glibc" ver="2.44"
+  local name="glibc" ver="2.44.0" # dracpkg versions are X.Y.Z (version.rs) — "2.44" is rejected
   local dir="$REPO_WORK/src-$name-$ver"
   rm -rf "$dir"; mkdir -p "$dir/lib64" "$dir/usr/lib" "$dir/usr/share/doc/$name"
   {
@@ -575,7 +575,7 @@ CORE_PKGS=""
 # cannot exec anything without it (verify run 7). It joins
 # drac-core, so the installer pulls it with the group.
 mkpkg_glibc || { echo "glibc package build failed"; FAIL=1; }
-cp "$REPO_WORK/glibc_2.44_x86_64.drac" "$REPO/stable/x86_64/pool/" 2>/dev/null \
+cp "$REPO_WORK/glibc_2.44.0_x86_64.drac" "$REPO/stable/x86_64/pool/" 2>/dev/null \
   || { echo "glibc .drac missing after build"; FAIL=1; }
 CORE_PKGS="$CORE_PKGS glibc"
 # dracinit's service units: the package must ship them, or the
@@ -631,6 +631,11 @@ $DRACPKG_RUN verify-groups "$REPO/stable/x86_64/groups.toml" --pubkey "$PUB" \
 REPO_COUNT=$(python3 -c "import json;print(len(json.load(open('$REPO/stable/x86_64/index.json'))['packages']))")
 echo "M5-REPO-PACKAGES=$REPO_COUNT (index signed + verified, groups signed + verified)" | tee -a "$LOG"
 [ "$REPO_COUNT" -eq 21 ] || { echo "M5-REPO-COUNT-FAIL: expected 21 packages, got $REPO_COUNT"; FAIL=1; }
+# Fail fast here: run 11 carried on past a broken repo and pressed
+# an ISO whose on-media repo had no signed index (20 .drac, no
+# glibc) — an ISO that can never install offline. A bad repo must
+# stop the build, not ship inside a green-looking ISO.
+[ "$FAIL" -ne 0 ] && { echo "M5-BUILD-EXIT=$FAIL (repo failed, ISO not built)"; exit "$FAIL"; }
 
 # --- ISO tree: kernel + live initramfs + GRUB trees + repo -----
 mkdir -p "$ISO_ROOT/boot/grub/i386-pc" "$ISO_ROOT/EFI" "$ISO_ROOT/usr/share/dracos/grub"
@@ -725,7 +730,7 @@ echo "M5-ISO-BYTES=$ISO_BYTES ($(du -h "$ISO_OUT" | cut -f1))" | tee -a "$LOG"
 [ "$ISO_BYTES" -gt 0 ] || { echo "M5-ISO-EMPTY"; FAIL=1; }
 [ "$ISO_BYTES" -le 1610612736 ] || { echo "M5-ISO-SIZE-FAIL: over the 1.5 GB budget"; FAIL=1; }
 # ISO structure checks: both El Torito entries present, the boot
-# files + all 20 repo packages readable in the image, GPT hybrid.
+# files + all 21 repo packages readable in the image, GPT hybrid.
 xorriso -indev "$ISO_OUT" -report_el_torito as_mkisofs > /tmp/p9m5-eltorito-report.out 2>&1
 grep -q "eltorito.img" /tmp/p9m5-eltorito-report.out || { echo "M5-ELTORITO-REPORT-FAIL: BIOS boot image not in El Torito catalog"; cat /tmp/p9m5-eltorito-report.out; FAIL=1; }
 grep -q "esp.img" /tmp/p9m5-eltorito-report.out || { echo "M5-ELTORITO-REPORT-FAIL: UEFI boot image not in El Torito catalog"; cat /tmp/p9m5-eltorito-report.out; FAIL=1; }
@@ -736,8 +741,8 @@ echo "M5-ELTORITO-REPORT-OK (BIOS + UEFI boot images in the catalog)" | tee -a "
 # Count the output lines instead (verified live against the run-2
 # ISO: 20).
 ISO_DRAC_COUNT=$(xorriso -indev "$ISO_OUT" -find /repo -name '*.drac' 2>/dev/null | wc -l)
-echo "M5-ISO-DRAC-COUNT=$ISO_DRAC_COUNT (expect 20)" | tee -a "$LOG"
-[ "$ISO_DRAC_COUNT" -eq 20 ] || { echo "M5-ISO-DRAC-FAIL"; FAIL=1; }
+echo "M5-ISO-DRAC-COUNT=$ISO_DRAC_COUNT (expect 21)" | tee -a "$LOG"
+[ "$ISO_DRAC_COUNT" -eq 21 ] || { echo "M5-ISO-DRAC-FAIL"; FAIL=1; }
 # GRUB tree shape (the run-3 lesson): a stale $ISO_ROOT once nested
 # the trees as grub/pc/pc + grub/efi/efi (+102 MB). The wipe above
 # prevents it, but assert the shape here — the El Torito / .drac /
