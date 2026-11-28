@@ -2,10 +2,12 @@
 //!
 //! Boot: mount /proc + /sys + /dev/pts (devpts — Phase 5 M4, for pty
 //! allocation) + tmpfs on /run with /var/run -> /run (Phase 5 M5 —
-//! wpa_supplicant's ctrl_interface lives under /var/run), read the
-//! kernel cmdline, load unit files from `/etc/dracinit/services/`,
-//! start the target's services in dependency order, then supervise
-//! them until a shutdown signal arrives.
+//! wpa_supplicant's ctrl_interface lives under /var/run), create the
+//! essential static `/dev` nodes (Phase 9 M5 — `/dev/null` must exist
+//! before the first `Command` spawn, or every spawn fails ENOENT),
+//! read the kernel cmdline, load unit files from
+//! `/etc/dracinit/services/`, start the target's services in dependency
+//! order, then supervise them until a shutdown signal arrives.
 //!
 //! Runtime control (Phase 8 M7): a root-only Unix socket at
 //! `/run/dracinit.sock` (`dracinit::control`) accepts START / STOP /
@@ -995,6 +997,24 @@ fn main() -> ExitCode {
     match std::fs::create_dir_all("/dev/pts") {
         Ok(()) => mount_or_warn(&early, "devpts", "/dev/pts", "devpts"),
         Err(e) => early.error("dracinit", &format!("cannot create /dev/pts: {e}")),
+    }
+
+    // Essential static /dev nodes (Phase 9 M5): the initramfs ships
+    // almost no /dev entries and the kernel does not auto-mount devtmpfs
+    // for an initramfs boot, so /dev/null does not exist yet — and every
+    // std::process::Command spawn (blkid, cryptsetup, the dracpkg
+    // sysupgrade check) opens /dev/null in the child and fails ENOENT
+    // without it. dracdev's coldplug creates the same nodes later, so
+    // this is best effort: failures are logged, never fatal.
+    let dev_stats = dracinit::devnodes::ensure_essential_nodes(Path::new("/dev"), &early);
+    if !dev_stats.errors.is_empty() {
+        early.error(
+            "dracinit",
+            &format!(
+                "essential /dev nodes incomplete: {} error(s) (dracdev coldplug will retry)",
+                dev_stats.errors.len()
+            ),
+        );
     }
 
     // /run: tmpfs for runtime state (Phase 5 M5 — wpa_supplicant's

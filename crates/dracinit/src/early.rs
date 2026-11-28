@@ -22,6 +22,15 @@
 //! `cryptsetup` + `blkid` (the M5 live-media rootfs builder
 //! adds them); without them an encrypted root fails closed
 //! with a clear error and the rescue shell.
+//!
+//! The spawns below (`Command::output`, `Command::spawn`) open
+//! `/dev/null` in the child before `execve` — so they fail ENOENT
+//! when `/dev/null` does not exist, even though the binary does
+//! (found 2026-11-28: the initramfs ships no `/dev/null` and the
+//! kernel does not auto-mount devtmpfs for an initramfs boot).
+//! dracinit creates the essential static nodes itself at startup
+//! (`dracinit::devnodes`, before the first spawn here), so this
+//! module never has to defend against a missing `/dev/null`.
 
 use std::io::Write;
 use std::os::unix::io::AsRawFd;

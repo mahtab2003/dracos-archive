@@ -14,6 +14,10 @@ pub type pid_t = c_int;
 pub type uid_t = c_uint;
 pub type gid_t = c_uint;
 pub type mode_t = c_uint;
+pub type dev_t = u64;
+
+/// `S_IFCHR` — file-type bits for `mknod(2)` (char device).
+pub const S_IFCHR: mode_t = 0o020_000;
 
 pub const WNOHANG: c_int = 1;
 pub const SIGTERM: c_int = 15;
@@ -138,6 +142,7 @@ extern "C" {
     fn tcgetattr(fd: c_int, termios: *mut Termios) -> c_int;
     fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
     fn chroot(path: *const c_char) -> c_int;
+    fn mknod(path: *const c_char, mode: mode_t, dev: dev_t) -> c_int;
 }
 
 /// Last errno as an `io::Error`.
@@ -155,6 +160,39 @@ pub fn do_mount(source: &str, target: &str, fstype: &str, flags: c_ulong) -> io:
     let f = CString::new(fstype)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mount fstype"))?;
     let r = unsafe { mount(s.as_ptr(), t.as_ptr(), f.as_ptr(), flags, std::ptr::null()) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// glibc `makedev`: pack `(major, minor)` into a `dev_t`.
+/// Encoding (see `sys/sysmacros.h`, same as `dracdev::makedev`):
+/// major bits 0–11 go to bits 8–19, major bits 12+ go to bits 32+,
+/// minor bits 0–7 go to bits 0–7, minor bits 8+ go to bits 12+.
+pub fn makedev(major: u32, minor: u32) -> dev_t {
+    let major = major as u64;
+    let minor = minor as u64;
+    ((major & 0xffff_f000) << 32)
+        | ((major & 0xfff) << 8)
+        | ((minor & 0xffff_ff00) << 12)
+        | (minor & 0xff)
+}
+
+/// Inverse of [`makedev`] — used by tests to verify the encoding.
+pub fn split_dev(dev: dev_t) -> (u32, u32) {
+    let major = (((dev >> 32) & 0xffff_f000) | ((dev >> 8) & 0xfff)) as u32;
+    let minor = (((dev >> 12) & 0xffff_ff00) | (dev & 0xff)) as u32;
+    (major, minor)
+}
+
+/// `mknod(2)` — create a device node. Returns `Ok(())` or the errno.
+pub fn do_mknod(path: &str, mode: mode_t, dev: dev_t) -> io::Result<()> {
+    use std::ffi::CString;
+    let p = CString::new(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in mknod path"))?;
+    let r = unsafe { mknod(p.as_ptr(), mode, dev) };
     if r == 0 {
         Ok(())
     } else {
