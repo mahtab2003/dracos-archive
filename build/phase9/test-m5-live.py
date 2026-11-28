@@ -121,7 +121,12 @@ def run_capture(guest, chk, name, cmd, pattern, timeout=60):
         chk.record(name, False, "pattern not in output")
         return None
     chk.record(name, True)
-    return m.group(1).decode()
+    # The pool-count pattern has no capture group (the match itself
+    # IS the answer); the UUID pattern captures group 1. Returning
+    # group(1) unconditionally crashed the driver the first time a
+    # group-less pattern ever matched (verify run 3: the pool-count
+    # check recorded PASS and then the driver died on IndexError).
+    return (m.group(1) if m.lastindex else m.group(0)).decode()
 
 
 def check_segment(guest, chk, name, start, pattern):
