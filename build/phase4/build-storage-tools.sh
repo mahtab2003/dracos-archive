@@ -501,10 +501,14 @@ step_e2fsprogs() {
   # libext2fs (+ libe2p/libcom_err/libss) are sysroot inputs for later
   # phases; copy them out of staging. (libuuid/libblkid are NOT
   # e2fsprogs' here — disabled above — so this copy cannot clash.)
-  cp -a "$STAGING"/usr/lib64/libext2fs.* "$STAGING"/usr/lib64/libe2p.* \
+  # cp -f (2026-11-28, M5 mkfs rebuild): libtool installs the .a files
+  # mode 444, so a plain re-copy over the Phase 4 sysroot files fails
+  # with EACCES ("Permission denied") — -f unlinks the read-only
+  # destination first. A re-run must not need a manual chmod.
+  cp -af "$STAGING"/usr/lib64/libext2fs.* "$STAGING"/usr/lib64/libe2p.* \
         "$STAGING"/usr/lib64/libcom_err.* "$STAGING"/usr/lib64/libss.* \
         "$SYSROOT/usr/lib64/" || { echo "e2fsprogs lib copy to sysroot failed"; exit 1; }
-  cp -a "$STAGING/usr/include/ext2fs" "$STAGING/usr/include/e2p" \
+  cp -af "$STAGING/usr/include/ext2fs" "$STAGING/usr/include/e2p" \
         "$STAGING/usr/include/et" "$SYSROOT/usr/include/" \
     || { echo "e2fsprogs header copy to sysroot failed"; exit 1; }
   # FIX 2026-11-25 (RESUME4): btrfs-progs configure needs ext2fs via
@@ -512,7 +516,7 @@ step_e2fsprogs() {
   # files were left in staging, so btrfs-progs died with "No package
   # 'ext2fs' found". Copy them to the sysroot too.
   mkdir -p "$SYSROOT/usr/lib64/pkgconfig"
-  cp -a "$STAGING"/usr/lib64/pkgconfig/ext2fs.pc \
+  cp -af "$STAGING"/usr/lib64/pkgconfig/ext2fs.pc \
         "$STAGING"/usr/lib64/pkgconfig/e2p.pc \
         "$STAGING"/usr/lib64/pkgconfig/com_err.pc \
         "$STAGING"/usr/lib64/pkgconfig/ss.pc \
@@ -579,9 +583,10 @@ step_btrfsprogs() {
   [ -x "$STAGING/usr/bin/btrfs" ] || { echo "btrfs not installed in staging"; exit 1; }
   # libbtrfsutil is a sysroot input for later phases (M5 uses the raw
   # ioctl, but the library belongs in the dev sysroot).
-  cp -a "$STAGING"/usr/lib64/libbtrfsutil.* "$SYSROOT/usr/lib64/" \
+  # cp -f: same read-only .a re-copy class as e2fsprogs (2026-11-28).
+  cp -af "$STAGING"/usr/lib64/libbtrfsutil.* "$SYSROOT/usr/lib64/" \
     || { echo "libbtrfsutil copy to sysroot failed"; exit 1; }
-  cp -a "$STAGING/usr/include/btrfsutil.h" "$SYSROOT/usr/include/" \
+  cp -af "$STAGING/usr/include/btrfsutil.h" "$SYSROOT/usr/include/" \
     || { echo "btrfsutil.h copy to sysroot failed"; exit 1; }
   cd ../..
   rm -rf "src/btrfs-progs-v${BTRFS_VER}"
