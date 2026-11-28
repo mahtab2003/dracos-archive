@@ -92,14 +92,28 @@ def run_cmd(guest, chk, name, cmd, timeout=120):
 
 
 def run_capture(guest, chk, name, cmd, pattern, timeout=60):
-    """Run `cmd; echo TAG done` and capture the first group of
+    """Run `cmd; echo TAG done rc=$?` and capture the first group of
     `pattern` in the command's output segment. Returns the text or
-    None."""
+    None.
+
+    The marker carries `rc=$?`, like run_cmd does: the echoed
+    command line contains the literal `$?`, which never matches the
+    `rc=[0-9]+` the real output prints — so expect_re cannot match
+    the terminal echo of the command itself and search the buffer
+    before the command's output has arrived. Verify run 2 proved
+    the old bare `TAG done` marker false-matches its own echo:
+    both run_capture checks failed "pattern not in output" although
+    the guest had printed `20` (M5C8) and the marker was in the
+    serial log — the driver matched the echoed `M5C8 done` and
+    searched too early, and the M5C12 UUID output never reached
+    the log at all because the driver killed QEMU on the false
+    failure. (The run-1 triage's `(?m)^\\s*20\\s*$` pattern change
+    was a red herring: the `20` was in the output all along.)"""
     _cmd_n[0] += 1
     tag = f"M5C{_cmd_n[0]}"
     start = len(guest.buf)
-    guest.send(cmd + f"; echo {tag} done\n")
-    if not expect_re(guest, tag + " done", timeout, start):
+    guest.send(cmd + f"; echo {tag} done rc=$?\n")
+    if not expect_re(guest, tag + r" done rc=[0-9]+", timeout, start):
         chk.record(name, False, "no completion marker")
         return None
     m = re.search(pattern.encode(), guest.buf[start:])
