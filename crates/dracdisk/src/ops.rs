@@ -224,9 +224,23 @@ pub(crate) fn run_tool(
     ok_codes: &[i32],
     cfg: &OpsConfig,
 ) -> Result<String, String> {
+    run_tool_with_env(tool, args, ok_codes, cfg, &[])
+}
+
+/// `run_tool` with extra environment variables for the child
+/// (e.g. `BLKID_FILE` for the blkid cache). The variables are
+/// added to the inherited environment, not replacing it.
+pub(crate) fn run_tool_with_env(
+    tool: &str,
+    args: &[String],
+    ok_codes: &[i32],
+    cfg: &OpsConfig,
+    envs: &[(&str, &str)],
+) -> Result<String, String> {
     let path = find_tool(tool, &cfg.tool_dir)?;
     let out = Command::new(&path)
         .args(args)
+        .envs(envs.iter().copied())
         .output()
         .map_err(|e| format!("run {}: {e}", path.display()))?;
     let code = out.status.code().unwrap_or(-1);
@@ -512,6 +526,71 @@ pub fn blkid_uuid(dev: &Path, cfg: &OpsConfig) -> Result<Option<String>, String>
     )?;
     let uuid = out.trim().to_string();
     Ok(if uuid.is_empty() { None } else { Some(uuid) })
+}
+
+/// Populate a blkid cache file by probing `devices` as root.
+///
+/// WHY THIS EXISTS (Phase 9 M5 verify run 11): block devices are
+/// 0660 root-only by design (`dracdev::node_mode` — the secure
+/// default for disks), and the installed system has no `disk`
+/// group, so an unprivileged `blkid -t UUID=… -o device` cannot
+/// open any block device and prints nothing. That is standard
+/// Unix — and on a real Linux it still resolves UUIDs, because
+/// `blkid` consults the world-readable cache
+/// `/run/blkid/blkid.tab`, which root-populated runs keep filled
+/// (proven with the shipped util-linux 2.42.4: a cache entry
+/// written by root resolves the UUID for uid 1000 with the
+/// device itself 0600). The installed root carries no such cache
+/// — nothing ever ran blkid as root on it — so the installer
+/// writes it: the target root is mounted read-write during the
+/// install, and dracinit never mounts a tmpfs over `/run`, so
+/// the file the installer leaves at `<target>/run/blkid/blkid.tab`
+/// is what the installed system's blkid reads by default
+/// (verified by strace: the default cache path is
+/// `/run/blkid/blkid.tab`; `/etc/blkid.tab` is never consulted).
+///
+/// One `blkid` call probes every device (exit 2 for a device
+/// with no signature is allowed, as in `blkid_uuid`). The cache
+/// file is forced to 0644 so the unprivileged lookup can read
+/// it. The caller must verify the entry it needs is actually in
+/// the file — a silent empty cache is worse than a loud failure.
+///
+/// CAVEAT: a cache entry is only as good as its device number.
+/// Virtio partition nodes (`/dev/vda2`, major 253) are stable
+/// across boots in the same VM, but a device-mapper node
+/// (`/dev/mapper/dracos-root`) gets a fresh number on every boot,
+/// so a LUKS root's filesystem-UUID entry goes stale and will
+/// not resolve until something re-probes it as root. The raw
+/// (LUKS) UUID entry stays valid. Recorded as debt, not a gate
+/// failure: M5 installs unencrypted ext4.
+pub fn populate_blkid_cache(
+    devices: &[&Path],
+    cache_file: &Path,
+    cfg: &OpsConfig,
+) -> Result<(), String> {
+    if let Some(parent) = cache_file.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("blkid cache: create {}: {e}", parent.display()))?;
+    }
+    let args: Vec<String> = devices.iter().map(|d| d.display().to_string()).collect();
+    let cache_arg = cache_file.display().to_string();
+    run_tool_with_env(
+        "blkid",
+        &args,
+        &[0, 2],
+        cfg,
+        &[("BLKID_FILE", cache_arg.as_str())],
+    )?;
+    if !cache_file.is_file() {
+        return Err(format!(
+            "blkid cache: blkid wrote no cache file at {}",
+            cache_file.display()
+        ));
+    }
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(cache_file, fs::Permissions::from_mode(0o644))
+        .map_err(|e| format!("blkid cache: chmod {}: {e}", cache_file.display()))?;
+    Ok(())
 }
 
 /// Ask the kernel to re-read a disk's partition table after the
@@ -881,5 +960,92 @@ mod tests {
             FALLBACK_TOOL_DIRS,
             ["/sbin", "/usr/sbin", "/bin", "/usr/bin"]
         );
+    }
+
+    /// A fake `blkid` for the cache tests: appends one cache line
+    /// per device arg to `$BLKID_FILE`, UUID derived from the
+    /// device basename so the test can predict the entries.
+    fn fake_blkid_tools(exit_code: i32) -> (PathBuf, TempfileDirGuard) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let base =
+            std::env::temp_dir().join(format!("dracdisk-blkid-test-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let tools = base.join("tools");
+        fs::create_dir_all(&tools).unwrap();
+        let script: String = if exit_code == 0 {
+            "#!/bin/sh\nfor dev in \"$@\"; do printf '<device DEVNO=\"0x0803\" TIME=\"1700000000.000000\" UUID=\"TEST-UUID-%s\" TYPE=\"ext4\">%s</device>\\n' \"$(basename \"$dev\")\" \"$dev\" >> \"$BLKID_FILE\"; done\nexit 0\n"
+                .to_string()
+        } else {
+            // A blkid that finds nothing (exit 2) or fails hard
+            // (any other non-zero exit) writes no cache file.
+            format!("#!/bin/sh\nexit {exit_code}\n")
+        };
+        fs::write(tools.join("blkid"), script).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(tools.join("blkid"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        (base.clone(), TempfileDirGuard(base))
+    }
+
+    #[test]
+    fn populate_blkid_cache_writes_world_readable_cache() {
+        use std::os::unix::fs::PermissionsExt;
+        let (base, _g) = fake_blkid_tools(0);
+        let tools = base.join("tools");
+        let cfg = OpsConfig::new(base.join("proc"), base.join("dev"), Some(tools));
+        // Parent dir does not exist yet: populate must create it.
+        let cache = base.join("run/blkid/blkid.tab");
+        populate_blkid_cache(
+            &[Path::new("/dev/vda2"), Path::new("/dev/vda1")],
+            &cache,
+            &cfg,
+        )
+        .expect("cache population must succeed");
+        let text = fs::read_to_string(&cache).unwrap();
+        assert!(
+            text.contains("UUID=\"TEST-UUID-vda2\""),
+            "root entry missing: {text}"
+        );
+        assert!(
+            text.contains("UUID=\"TEST-UUID-vda1\""),
+            "second entry missing: {text}"
+        );
+        assert!(text.contains(">/dev/vda2</device>"), "{text}");
+        // The whole point: an unprivileged blkid must be able to
+        // read the file the installer leaves behind.
+        let mode = fs::metadata(&cache).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644, "cache must be world-readable");
+    }
+
+    #[test]
+    fn populate_blkid_cache_propagates_a_hard_blkid_failure() {
+        // A blkid that fails outright (exit 1) must fail the
+        // population with the tool's own error, not silently
+        // produce an empty cache. (A missing blkid is covered by
+        // find_tool's own tests — `find_tool` falls back to PATH,
+        // so a host blkid would be found here.)
+        let (base, _g) = fake_blkid_tools(1);
+        let tools = base.join("tools");
+        let cfg = OpsConfig::new(base.join("proc"), base.join("dev"), Some(tools));
+        let cache = base.join("run/blkid/blkid.tab");
+        let err = populate_blkid_cache(&[Path::new("/dev/vda2")], &cache, &cfg).unwrap_err();
+        assert!(err.contains("blkid exited 1"), "{err}");
+    }
+
+    #[test]
+    fn populate_blkid_cache_errors_when_nothing_was_cached() {
+        // blkid exit 2 (no signature on any device) writes no
+        // cache file: that is a loud failure, not a silent empty
+        // cache — the caller verifies the entry it needs anyway,
+        // but a missing file must never pass as success.
+        let (base, _g) = fake_blkid_tools(2);
+        let tools = base.join("tools");
+        let cfg = OpsConfig::new(base.join("proc"), base.join("dev"), Some(tools));
+        let cache = base.join("run/blkid/blkid.tab");
+        let err = populate_blkid_cache(&[Path::new("/dev/vda2")], &cache, &cfg).unwrap_err();
+        assert!(err.contains("wrote no cache file"), "{err}");
     }
 }

@@ -8,7 +8,9 @@
 //! keyboard, root password + first user (via `dracaccount`),
 //! `/etc/fstab`, the kernel command line (`/etc/dracos/cmdline`,
 //! which M4's `grub.cfg` generation reads), the repo signing
-//! pubkey, and `/sbin/init` — and copy the install log into the
+//! pubkey, `/sbin/init`, and the blkid cache
+//! (`/run/blkid/blkid.tab`, M5 — the unprivileged UUID lookup
+//! needs it) — and copy the install log into the
 //! target root.
 //!
 //! Packages are installed by running the `dracpkg` binary (the
@@ -27,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use dracaccount::{hash_password, AccountDb, NewUser};
+use dracdisk::ops::{populate_blkid_cache, OpsConfig};
 
 use crate::apply::{AppliedLayout, LUKS_ROOT_NAME};
 use crate::fstab::{entry_for, generate_fstab, swap_entry, FstabEntry};
@@ -69,6 +72,12 @@ pub struct InstallConfig {
     pub channel: String,
     /// Repo architecture (default `x86_64`).
     pub arch: String,
+    /// Directory holding the storage tools (`blkid` for the
+    /// blkid-cache step). `None` means "search `PATH`, then the
+    /// FHS system dirs" — the live installer runs with `None`;
+    /// tests point at a fake. Same override as `apply-layout
+    /// --tool-dir`.
+    pub tool_dir: Option<PathBuf>,
     /// Print the steps without installing or writing anything.
     pub dry_run: bool,
 }
@@ -81,6 +90,7 @@ impl InstallConfig {
             dracpkg_bin: PathBuf::from("/usr/bin/dracpkg"),
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
+            tool_dir: None,
             dry_run: false,
         }
     }
@@ -275,6 +285,89 @@ fn write_file(path: &Path, text: &str, log: &InstallLog, step: &str) -> Result<(
     Ok(())
 }
 
+/// Populate the installed system's blkid cache
+/// (`<target>/run/blkid/blkid.tab`) by probing every layout
+/// partition as root, then verify the root UUID is in it.
+///
+/// WHY (Phase 9 M5 verify run 11): block devices are 0660
+/// root-only by design and the installed system has no `disk`
+/// group, so `blkid -t UUID=… -o device` as the installed user
+/// cannot open any block device and prints nothing — while the
+/// same command works as root. On a real Linux it works for
+/// users too, because `blkid` reads the world-readable cache
+/// `/run/blkid/blkid.tab` that root-populated runs keep filled.
+/// The installer is the only component that runs as root with
+/// the target mounted read-write, so it writes the cache; the
+/// installed root stays read-only and dracinit never mounts a
+/// tmpfs over `/run`, so the file survives boot. Without it the
+/// M5 disk-phase check "blkid resolves installed root UUID"
+/// fails on an otherwise healthy install.
+///
+/// The root UUID comes from the layout (the same UUID the
+/// cmdline and fstab use), so a cache that lacks it is a failed
+/// install, not a warning. When the layout has no root UUID at
+/// all (an unformatted root — the cmdline then names the device
+/// path), the cache is still written for the other partitions
+/// and the verification is skipped, logged, not failed.
+fn write_blkid_cache(
+    layout: &AppliedLayout,
+    tool_dir: &Option<PathBuf>,
+    log: &InstallLog,
+) -> Result<(), String> {
+    let root = &layout.target_root;
+    let cache_file = root.join("run/blkid/blkid.tab");
+    // Both nodes per partition: the raw partition node (whose
+    // UUID the cmdline names for a plain root) and the mount
+    // node (the mapper device for an encrypted root, whose
+    // filesystem UUID the cmdline names there). Identical for
+    // unencrypted layouts; dedup keeps the probe to one call.
+    let mut devices: Vec<&Path> = Vec::new();
+    for p in &layout.partitions {
+        for d in [&p.raw_device, &p.device] {
+            let path = Path::new(d);
+            if !devices.contains(&path) {
+                devices.push(path);
+            }
+        }
+    }
+    let ops_cfg = OpsConfig::new(
+        PathBuf::from("/proc"),
+        PathBuf::from("/dev"),
+        tool_dir.clone(),
+    );
+    populate_blkid_cache(&devices, &cache_file, &ops_cfg)
+        .map_err(|e| format!("config-blkid-cache: {e}"))?;
+    let root_uuid = layout
+        .partitions
+        .iter()
+        .find(|p| p.spec.mountpoint.as_deref() == Some("/"))
+        .and_then(|p| p.uuid.clone());
+    match root_uuid {
+        None => {
+            let _ = log.record(
+                "config-blkid-cache",
+                true,
+                "blkid cache written; layout has no root UUID, so no root entry was verified",
+            );
+        }
+        Some(uuid) => {
+            let cache = std::fs::read_to_string(&cache_file)
+                .map_err(|e| format!("config-blkid-cache: read {}: {e}", cache_file.display()))?;
+            if !cache.contains(&format!("UUID=\"{uuid}\"")) {
+                return Err(format!(
+                    "config-blkid-cache: cache has no entry for the root UUID {uuid}"
+                ));
+            }
+            let _ = log.record(
+                "config-blkid-cache",
+                true,
+                &format!("blkid cache written with root UUID {uuid}"),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Base configuration: hostname, timezone, locale, keyboard,
 /// repo pubkey, `/sbin/init`, users, fstab, kernel cmdline.
 /// Each step is logged; a failure names the file.
@@ -429,6 +522,10 @@ fn write_base_config(
         log,
         "config-cmdline",
     )?;
+    // --- blkid cache (M5): an unprivileged blkid on the
+    // installed system can only resolve UUIDs through the
+    // root-populated cache — see write_blkid_cache.
+    write_blkid_cache(layout, &cfg.tool_dir, log)?;
     Ok(cmdline)
 }
 
@@ -673,6 +770,30 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("p9m3-install-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// A fake `blkid` for the install tests: appends one cache
+    /// line per device arg to `$BLKID_FILE`, UUID looked up from
+    /// the `blkid-map` file next to the script (lines `device
+    /// uuid`). The test layouts all use `/dev/vda3` with root
+    /// UUID `ROOT-UUID`, so the map has exactly that line.
+    /// Returns the tool dir to pass as `InstallConfig::tool_dir`.
+    fn fake_tools_with_blkid(dir: &Path) -> PathBuf {
+        let tools = dir.join("tools");
+        std::fs::create_dir_all(&tools).unwrap();
+        std::fs::write(
+            tools.join("blkid"),
+            "#!/bin/sh\ndir=$(dirname \"$0\")\nfor dev in \"$@\"; do uuid=$(grep \"^$dev \" \"$dir/blkid-map\" 2>/dev/null | cut -d' ' -f2); if [ -n \"$uuid\" ]; then printf '<device DEVNO=\"0x0803\" TIME=\"1700000000.000000\" UUID=\"%s\" TYPE=\"ext4\">%s</device>\\n' \"$uuid\" \"$dev\" >> \"$BLKID_FILE\"; fi; done\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::write(tools.join("blkid-map"), "/dev/vda3 ROOT-UUID\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(tools.join("blkid"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+        tools
     }
 
     // TEMP-DIAG (remove after the flake is root-caused): scan
@@ -923,6 +1044,7 @@ mod tests {
             dracpkg_bin: fake,
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
+            tool_dir: None,
             dry_run: true,
         };
         let installed = install_system(&plan, &layout, &cfg, &log).unwrap();
@@ -974,12 +1096,14 @@ mod tests {
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let tools = fake_tools_with_blkid(&dir);
         let cfg = InstallConfig {
             repo: "file:///repo".to_string(),
             pubkey: None,
             dracpkg_bin: fake.clone(),
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
+            tool_dir: Some(tools),
             dry_run: false,
         };
         let installed = match install_system(&plan, &layout, &cfg, &log) {
@@ -1042,6 +1166,25 @@ mod tests {
             std::fs::read_to_string(target.join("etc/dracos/cmdline")).unwrap(),
             "root=UUID=ROOT-UUID ro\n"
         );
+        // The blkid cache (M5 verify run 11): the installer probes
+        // the layout devices as root and leaves a world-readable
+        // cache so the installed user can resolve the root UUID
+        // without opening the 0660 block device.
+        let cache = std::fs::read_to_string(target.join("run/blkid/blkid.tab")).unwrap();
+        assert!(cache.contains("UUID=\"ROOT-UUID\""), "{cache}");
+        assert!(cache.contains(">/dev/vda3</device>"), "{cache}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(target.join("run/blkid/blkid.tab"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o644
+            );
+        }
         // The first user exists and the password verifies; root
         // is locked (root_password_set is false by default).
         let db = match AccountDb::open(&target) {
@@ -1098,12 +1241,14 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        let tools = fake_tools_with_blkid(&dir);
         let cfg = InstallConfig {
             repo: "file:///repo".to_string(),
             pubkey: None,
             dracpkg_bin: fake.clone(),
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
+            tool_dir: Some(tools),
             dry_run: false,
         };
         install_system(&plan, &layout, &cfg, &log).expect("install_system failed");
@@ -1147,12 +1292,14 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        let tools = fake_tools_with_blkid(&dir);
         let cfg = InstallConfig {
             repo: "file:///repo".to_string(),
             pubkey: None,
             dracpkg_bin: fake.clone(),
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
+            tool_dir: Some(tools),
             dry_run: false,
         };
         if let Err(e) = install_system(&plan, &layout, &cfg, &log) {
@@ -1205,12 +1352,14 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        let tools = fake_tools_with_blkid(&dir);
         let cfg = InstallConfig {
             repo: "file:///repo".to_string(),
             pubkey: None,
             dracpkg_bin: fake,
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
+            tool_dir: Some(tools),
             dry_run: false,
         };
         let err = install_system(&plan, &layout, &cfg, &log).unwrap_err();

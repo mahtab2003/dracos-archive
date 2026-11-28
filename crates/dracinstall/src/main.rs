@@ -16,7 +16,7 @@
 //!   dracinstall install --plan FILE --layout FILE --repo URL
 //!       [--passphrase-file FILE] [--root-password-file FILE]
 //!       [--pubkey FILE] [--dracpkg-bin PATH] [--channel NAME] [--arch ARCH]
-//!       [--log PATH] [--dry-run]
+//!       [--tool-dir DIR] [--log PATH] [--dry-run]
 //!   dracinstall bootloader --plan FILE --layout FILE
 //!       [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--timeout N]
 //!       [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...
@@ -45,7 +45,7 @@ fn print_usage() {
     eprintln!("  dracinstall install --plan FILE --layout FILE --repo URL");
     eprintln!("      [--passphrase-file FILE] [--root-password-file FILE]");
     eprintln!("      [--pubkey FILE] [--dracpkg-bin PATH] [--channel NAME] [--arch ARCH]");
-    eprintln!("      [--log PATH] [--dry-run]");
+    eprintln!("      [--tool-dir DIR] [--log PATH] [--dry-run]");
     eprintln!("  dracinstall bootloader --plan FILE --layout FILE");
     eprintln!("      [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--timeout N]");
     eprintln!("      [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...");
@@ -262,6 +262,7 @@ fn cmd_install(args: &[String]) {
             .unwrap_or_else(|| PathBuf::from("/usr/bin/dracpkg")),
         channel: flag_value(args, "--channel").unwrap_or_else(|| "stable".to_string()),
         arch: flag_value(args, "--arch").unwrap_or_else(|| "x86_64".to_string()),
+        tool_dir: flag_value(args, "--tool-dir").map(PathBuf::from),
         dry_run,
     };
     match install_system(&plan, &layout, &cfg, &log) {

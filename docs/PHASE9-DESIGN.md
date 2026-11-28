@@ -397,6 +397,60 @@ the disk.
     /bin/dracsh and logs exec failures instead of exiting
     silently. (5) The driver guards the rescue diagnosis against
     a powered-off guest. ISO rebuild run 11 + verify run 8 next.
+    VERIFY RUN 8 (2026-11-28, M5-VERIFY-EXIT=1): live phase
+    fully green; the disk boot panicked: `dracinit: error while
+    loading shared libraries: libcrypt.so.1` — the file was
+    installed at /usr/lib, but the glibc loader searches only
+    /lib64 and /usr/lib64 and the installed root has no
+    ld.so.cache. FIX: mkpkg_glibc copies libcrypt.so.1 into the
+    package's lib64. VERIFY RUN 9 (M5-VERIFY-EXIT=1): the disk
+    boot reached a shell, but `login uid=1000(drac)` failed —
+    `dracsh: id: command not found`: the drac-coreutils package
+    shipped only the bare multicall binary, no applet symlinks.
+    FIX: mkpkg_coreutils installs usr/bin/<applet> ->
+    drac-coreutils for every applet the binary lists. Also found
+    (debt): dracdod.service failed exit 127 (unit ExecStart
+    /sbin/dracdod vs package at /usr/sbin/dracdod — fixed by
+    moving the package dest to sbin) and zram.service failed
+    (no mkswap/swapon/swapoff on the installed root — no
+    util-linux package in Core). VERIFY RUN 10
+    (M5-VERIFY-EXIT=1): live phase green; the disk boot failed
+    one check, "blkid resolves installed root UUID": the guest
+    answered `dracsh: blkid: command not found` — the packaging
+    gap behind the zram debt. FIX: new mkpkg_util_linux() —
+    util-linux 2.42.4 (blkid, wipefs, mkswap, swapon, swapoff,
+    blockdev, findmnt, lsblk) + library closure; repo 21 → 22.
+    Also fixed in the same run: the installer wrote
+    /etc/hostname but nothing called sethostname(2), so the
+    kernel hostname stayed "(none)" while the driver's hostname
+    check false-passed on the shell prompt — dracinit now sets
+    the hostname from /etc/hostname after the root switch, and
+    the driver anchors the check to the command's own output
+    line. UEFI disk timeouts 120 → 240 s (transient 10x-slow
+    TCG guest, proven by direct repro). VERIFY RUN 11
+    (M5-VERIFY-EXIT=1): 48/49 BIOS, 49/50 UEFI — the SAME
+    single check failed in both: "blkid resolves installed root
+    UUID". blkid now EXISTS on the installed root but prints
+    nothing: a probe booting the kept image proved /dev/vda2 is
+    `brw-rw---- root:root` (0660 by design, no disk group), so
+    blkid as uid 1000 cannot open any block device, and the
+    installed root carries no blkid cache for it to read instead
+    (proven with the shipped util-linux 2.42.4: a root-written
+    cache entry resolves the UUID for uid 1000 with the device
+    0600; strace shows the default cache path is
+    /run/blkid/blkid.tab, never /etc/blkid.tab). FIX (this run):
+    the installer populates `<target>/run/blkid/blkid.tab` at
+    install time (`dracdisk::ops::populate_blkid_cache`, one
+    blkid call with BLKID_FILE set, file forced 0644) and
+    verifies the root UUID is in it — the installer is the only
+    component that runs as root with the target mounted
+    read-write, and dracinit never mounts a tmpfs over /run, so
+    the file survives boot. New `install --tool-dir` (same
+    override as apply-layout) so the step is testable with a
+    fake blkid. Debt: a LUKS root's filesystem-UUID cache entry
+    goes stale (mapper DEVNO changes every boot); the raw LUKS
+    UUID entry stays valid. ISO rebuild run 17 + verify run 12
+    next.
 - **M6 — TUI installer front-end.** `dracinstall tui`
   on `dractui`: welcome → disk → layout (erase/alongside/
   manual) → encryption → user/timezone → edition →
