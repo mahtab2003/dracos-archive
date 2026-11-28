@@ -1,0 +1,2456 @@
+=== P9-GATE STEP: fmt ===
+P9-GATE-STEP fmt EXIT=0
+=== P9-GATE STEP: workspace ===
+   Compiling dracinstall v0.1.0 (/home/ubuntu/dracos/crates/dracinstall)
+warning: unnecessary `unsafe` block
+   --> crates/dracdo/src/sys.rs:646:22
+    |
+646 |             let rc = unsafe { libc_pipe(fds.as_mut_ptr()) };
+    |                      ^^^^^^ unnecessary `unsafe` block
+    |
+    = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+   --> crates/dracdo/src/sys.rs:659:18
+    |
+659 | ...   let wn = unsafe { libc_write(w, msg.as_ptr() as *const c_void, ms...
+    |                ^^^^^^ unnecessary `unsafe` block
+
+warning: unnecessary `unsafe` block
+   --> crates/dracdo/src/sys.rs:662:18
+    |
+662 | ...   let rn = unsafe { libc_read(fds[0], rbuf.as_mut_ptr() as *mut c_v...
+    |                ^^^^^^ unnecessary `unsafe` block
+
+warning: unnecessary `unsafe` block
+   --> crates/dracdo/src/sys.rs:689:30
+    |
+689 |         assert_eq!(cred.uid, unsafe { libc_getuid() });
+    |                              ^^^^^^ unnecessary `unsafe` block
+
+warning: `dracdo` (lib test) generated 4 warnings
+warning: unnecessary `unsafe` block
+   --> crates/dracinit/src/sys.rs:677:30
+    |
+677 |         assert_eq!(cred.uid, unsafe { libc_getuid() });
+    |                              ^^^^^^ unnecessary `unsafe` block
+    |
+    = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+   --> crates/dracinit/src/sys.rs:679:30
+    |
+679 |         assert_eq!(cred.uid, unsafe { libc_getuid() });
+    |                              ^^^^^^ unnecessary `unsafe` block
+
+warning: `dracinit` (lib test) generated 2 warnings
+warning: constant `GOOD` is never used
+   --> crates/dracpol/src/lib.rs:298:11
+    |
+298 |     const GOOD: &str = "reboot %wheel auth\nshutdown %wheel auth\npower...
+    |           ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `dracpol` (lib test) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 54.10s
+     Running unittests src/lib.rs (target/release/build/drac-coreutils/20b9648de821b847/out/drac_coreutils-20b9648de821b847)
+
+running 19 tests
+test file::tests::days_from_civil_matches_epoch ... ok
+test file::tests::parse_date_epoch_and_iso ... ok
+test file::tests::parse_touch_time_forms ... ok
+test grep::tests::fixed_matcher_case_insensitive ... ok
+test grep::tests::fold_pattern_letters_and_ranges ... ok
+test hash::tests::md5_vectors ... ok
+test hash::tests::sha256_vectors ... ok
+test hash::tests::sum_line_parses ... ok
+test misc::tests::sleep_durations ... ok
+test misc::tests::printf_float_formats ... ok
+test system::tests::human_sizes ... ok
+test path::tests::strip_slashes ... ok
+test system::tests::relative_paths ... ok
+test text::tests::leading_number_parses ... ok
+test text::tests::key_spec_parse ... ok
+test text::tests::ranges_parse ... ok
+test text::tests::tr_set_expands ... ok
+test text::tests::wc_counts_lines_words_bytes ... ok
+test text::tests::wc_max_line ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/drac-coreutils.rs (target/release/build/drac-coreutils/7bb166462f4f5ee8/out/drac_coreutils-7bb166462f4f5ee8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/coreutils_tests.rs (target/release/build/drac-coreutils/3661c951ae5ba317/out/coreutils_tests-3661c951ae5ba317)
+
+running 28 tests
+test cat_numbers_and_squeezes ... ok
+test basename_dirname ... ok
+test cut_fields_and_chars ... ok
+test chmod_octal_symbolic_reference ... ok
+test date_formats_and_parse ... ok
+test df_du_free_smoke ... ok
+test env_printenv_sleep_yes ... ok
+test file_ops_roundtrip ... ok
+test grep_modes ... ok
+test head_tail_wc ... ok
+test hostname_prints ... ok
+test grep_word_and_only_matching ... ok
+test id_basics ... ok
+test ls_blocks_and_basename_zero ... ok
+test ls_lists_and_longs ... ok
+test mktemp_creates ... ok
+test readlink_realpath ... ok
+test seq_forms ... ok
+test sort_numeric_unique_and_keys ... ok
+test sums_and_check ... ok
+test ps_lists_processes ... ok
+test tee_writes_file_and_stdout ... ok
+test tr_translate_delete_squeeze ... ok
+test uname_fields ... ok
+test uniq_counts_and_filters ... ok
+test unknown_applet_fails ... ok
+test yes_stops_on_broken_pipe ... ok
+test sync_clear_tty ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.93s
+
+     Running unittests src/lib.rs (target/release/build/dracaccount/e39fd83b0cced7db/out/dracaccount-e39fd83b0cced7db)
+
+running 16 tests
+test tests::db_add_user_and_save_round_trip ... ok
+test tests::db_add_user_rejections ... ok
+test tests::crypt_round_trip ... ok
+test tests::db_groups ... ok
+test tests::db_lock_is_exclusive ... ok
+test tests::db_remove_user_cleans_up ... ok
+test tests::db_rename_user ... ok
+test tests::group_parses_and_renders ... ok
+test tests::names_validated ... ok
+test tests::passwd_malformed_rejected ... ok
+test tests::passwd_parses_and_renders ... ok
+test tests::password_policy ... ok
+test tests::password_policy_custom_minlen ... ok
+test tests::shadow_malformed_rejected ... ok
+test tests::shadow_parses_and_renders ... ok
+test tests::db_lock_and_unlock ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/fuzz_parsers.rs (target/release/build/dracaccount/a8c86229c00bd552/out/fuzz_parsers-a8c86229c00bd552)
+
+running 4 tests
+test fuzz_name_and_policy ... ok
+test fuzz_group_parser ... ok
+test fuzz_passwd_parser ... ok
+test fuzz_shadow_parser ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (target/release/build/dracbox/02250cad38ae6cec/out/dracbox-02250cad38ae6cec)
+
+running 12 tests
+test seccomp::tests::all_ret_instructions_return_the_immediate ... ok
+test seccomp::tests::allowlist_covers_the_basics ... ok
+test seccomp::tests::allowlist_has_no_denied_syscall ... ok
+test seccomp::tests::clone_block_checks_namespace_bits ... ok
+test seccomp::tests::filter_ends_with_default_deny ... ok
+test seccomp::tests::filter_starts_with_arch_check ... ok
+test tests::audit_detail_never_contains_argv ... ok
+test tests::outcome_exit_status ... ok
+test tests::run_rejects_empty_command ... ok
+test tests::run_ro_root_and_net_none ... ignored
+test tests::run_sees_inner_root_and_pid_one ... ignored
+test tests::seccomp_filter_live_in_forked_child ... ok
+
+test result: ok. 10 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.71s
+
+     Running unittests src/main.rs (target/release/build/dracbox/26a86d7ab9c7dc04/out/dracbox-26a86d7ab9c7dc04)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/dracbuild/ce51489c4be6c955/out/dracbuild-ce51489c4be6c955)
+
+running 1 test
+test tests::targets_cover_all_five_plan_targets ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/dracdev/be64b3a07b3f0507/out/dracdev-be64b3a07b3f0507)
+
+running 13 tests
+test tests::coldplug_missing_sys_root_is_error_not_panic ... ok
+test tests::devname_validation ... ok
+test tests::makedev_split_dev_round_trip ... ok
+test tests::node_mode_world_accessible_devices ... ok
+test tests::coldplug_skips_malformed_entries_without_mknod ... ok
+test tests::parse_action_from_first_field_when_key_missing ... ok
+test tests::parse_add_uevent ... ok
+test tests::parse_char_uevent_subsystem_not_block ... ok
+test tests::parse_malformed_rejected ... ok
+test tests::parse_remove_and_change ... ok
+test tests::standard_links_created_and_idempotent ... ok
+test tests::standard_links_replace_stale_entries ... ok
+test tests::uevent_file_shape ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/dracdev/efdca30b24ccd81c/out/dracdev-efdca30b24ccd81c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/live.rs (target/release/build/dracdev/bc0c1b30aa70be69/out/live-bc0c1b30aa70be69)
+
+running 3 tests
+test coldplug_creates_real_nodes ... ignored
+test coldplug_node_modes ... ignored
+test uevent_listener_add_remove ... ignored
+
+test result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/dracdisk/110f81d3d1eb68ea/out/dracdisk-110f81d3d1eb68ea)
+
+running 76 tests
+test gpt::tests::gpt_write_4096_sectors ... ok
+test gpt::tests::gpt_write_rejects_bad_entries ... ok
+test gpt::tests::gpt_write_round_trip ... ok
+test json::tests::rejects_bad_input ... ok
+test json::tests::scalars_and_containers ... ok
+test json::tests::string_or_number_u64 ... ok
+test luks::tests::key_file_mode_check ... ok
+test luks::tests::mapper_name_validation ... ok
+test luks::tests::parse_valid_header ... ok
+test luks::tests::rejects_bad_json ... ok
+test luks::tests::rejects_bad_magic ... ok
+test luks::tests::rejects_bad_version ... ok
+test luks::tests::rejects_checksum_mismatch ... ok
+test luks::tests::rejects_nonzero_hdr_offset ... ok
+test luks::tests::rejects_secondary_magic ... ok
+test luks::tests::rejects_truncated_header ... ok
+test mbr::tests::chs_vectors ... ok
+test mbr::tests::mbr_rejects_overlap_and_too_many ... ok
+test mbr::tests::mbr_round_trip ... ok
+test mbr::tests::protective_mbr_shape ... ok
+test ops::tests::check_device_path_allows_dev_root_itself ... ok
+test ops::tests::fallback_tool_dirs_are_the_fhs_system_dirs ... ok
+test ops::tests::find_tool_searches_given_dirs_in_order ... ok
+test gpt::tests::gpt_write_random_entries_round_trip ... ok
+test ops::tests::fsck_rejects_repair_on_mounted ... ok
+test ops::tests::guard_accepts_unmounted_regular_file_under_test_dev_root ... ok
+test ops::tests::guard_rejects_dotdot_escape ... ok
+test ops::tests::guard_rejects_non_block_under_real_dev_root ... ok
+test ops::tests::guard_rejects_outside_dev_root ... ok
+test ops::tests::guard_rejects_mounted_device ... ok
+test ops::tests::guard_rejects_relative_path ... ok
+test ops::tests::mkfs_rejects_unknown_type ... ok
+test ops::tests::mkfs_requires_force ... ok
+test ops::tests::mount_for_device_finds_exact_match ... ok
+test ops::tests::populate_blkid_cache_errors_when_nothing_was_cached ... ok
+test ops::tests::populate_blkid_cache_propagates_a_hard_blkid_failure ... ok
+test ops::tests::umount_rejects_not_mounted ... ok
+test quota::tests::dqblk_layout_matches_uapi ... ok
+test quota::tests::dqinfo_layout_matches_uapi ... ok
+test quota::tests::fs_quota_stat_layout_matches_uapi ... ok
+test quota::tests::grace_to_set_repairs_zero_grace_only ... ok
+test quota::tests::mount_has_option_matches_exact ... ok
+test quota::tests::parse_quota_type_accepts_forms ... ok
+test quota::tests::parse_quota_types_defaults_to_both ... ok
+test quota::tests::qcmd_encoding_matches_kernel ... ok
+test quota::tests::quota_is_on_needs_option_and_enfd ... ok
+test quota::tests::quota_state_reads_fabricated_mounts ... ok
+test quota::tests::resolve_id_numeric_and_names ... ok
+test quota::tests::v2_initial_file_matches_kernel ... ok
+test quota::tests::xgetqstat_encoding_matches_kernel ... ok
+test ops::tests::populate_blkid_cache_writes_world_readable_cache ... ok
+test snapshot::tests::get_subvol_info_layout ... ok
+test snapshot::tests::get_subvol_info_rejects_non_btrfs ... ok
+test snapshot::tests::ioctl_failed_convention ... ok
+test snapshot::tests::ioctl_numbers_match_kernel_encoding ... ok
+test snapshot::tests::mounted_subvol_guard_reads_subvolid ... ok
+test snapshot::tests::snapshot_name_validation ... ok
+test snapshot::tests::split_dest_validation ... ok
+test snapshot::tests::statfs_layout ... ok
+test snapshot::tests::uuid_string_format ... ok
+test snapshot::tests::vol_args_v2_layout ... ok
+test snapshot::tests::vol_args_v2_name_round_trip ... ok
+test tui::tests::dev_row_labels_show_size_and_partitions ... ok
+test tui::tests::format_name_matches_is_exact_after_trim ... ok
+test tui::tests::mountpoint_default_is_under_mnt ... ok
+test sha256::tests::vectors ... ok
+test tui::tests::privilege_refusal_matches_uid ... ok
+test tui::tests::snapshot_row_shows_gen_and_flags ... ok
+test tui::tests::valid_fstype_accepts_only_known_types ... ok
+test tui::tests::wrap_line_wraps_on_words_and_splits_long_words ... ok
+test tui::tests::zram_view_lines_cover_status_and_quotas ... ok
+test zram::tests::in_swaps_matches_device_forms ... ok
+test zram::tests::mem_total_parses_meminfo ... ok
+test zram::tests::parse_size_percent_uses_mem_total ... ok
+test zram::tests::parse_size_plain_and_suffixes ... ok
+test zram::tests::status_data_reads_fabricated_sysfs ... ok
+
+test result: ok. 76 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running unittests src/main.rs (target/release/build/dracdisk/964f575b4adce1ae/out/dracdisk-964f575b4adce1ae)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/disk_tests.rs (target/release/build/dracdisk/c260396dc84d0773/out/disk_tests-c260396dc84d0773)
+
+running 10 tests
+test crc32_known_vector_and_reference_agree ... ok
+test detect_table_routes_mbr_and_gpt ... ok
+test gpt_parses_crafted_image ... ok
+test gpt_rejects_corruption ... ok
+test guid_round_trip ... ok
+test human_size_formats ... ok
+test mbr_parses_crafted_sector ... ok
+test mounts_and_filesystems_parse ... ok
+test sysfs_lists_fabricated_tree ... ok
+test cli_end_to_end_on_crafted_files ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/fuzz_parsers.rs (target/release/build/dracdisk/30667ca0cd2514d6/out/fuzz_parsers-30667ca0cd2514d6)
+
+running 5 tests
+test fuzz_gpt_never_panics ... ok
+test fuzz_json_never_panics ... ok
+test fuzz_luks2_never_panics ... ok
+test fuzz_mbr_never_panics ... ok
+test fuzz_detect_table_never_panics ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.59s
+
+     Running tests/gpt_write_tests.rs (target/release/build/dracdisk/f8719aa3bc64cfbd/out/gpt_write_tests-f8719aa3bc64cfbd)
+
+running 2 tests
+test mbr_writer_matches_sfdisk ... ok
+test gpt_writer_matches_sgdisk_byte_for_byte ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+
+     Running tests/luks_tests.rs (target/release/build/dracdisk/30093d05b56a710a/out/luks_tests-30093d05b56a710a)
+
+running 14 tests
+test close_rejects_missing_mapper ... ok
+test close_rejects_mounted_mapper ... ok
+test dump_parses_crafted_image ... ok
+test dump_rejects_non_luks_file ... ok
+test dump_rejects_truncated_file ... ok
+test close_argv ... ok
+test format_rejects_mounted_device ... ok
+test format_rejects_outside_dev_root ... ok
+test format_argv_and_is_luks_check ... ok
+test format_rejects_world_readable_key_file ... ok
+test format_requires_force ... ok
+test open_rejects_bad_names ... ok
+test open_rejects_existing_mapper ... ok
+test open_argv ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/ops_tests.rs (target/release/build/dracdisk/ae275acb36503a0d/out/ops_tests-ae275acb36503a0d)
+
+running 20 tests
+test detect_no_signature_still_reports_no_signature ... ok
+test detect_ambiguous_signatures_names_both_types ... ok
+test fsck_readonly_allowed_on_mounted ... ok
+test fsck_detects_type_via_blkid ... ok
+test fsck_repair_on_mounted_refuses ... ok
+test fsck_readonly_and_repair_argv ... ok
+test mkfs_ext4_force_with_label_calls_tool ... ok
+test mkfs_all_types_argv ... ok
+test mkfs_on_mounted_device_refuses ... ok
+test mkfs_outside_dev_root_refuses ... ok
+test mkfs_without_force_refuses_and_does_not_call_tool ... ok
+test mkfs_tool_failure_propagates ... ok
+test mount_already_mounted_refuses ... ok
+test mount_missing_mountpoint_refuses ... ok
+test mount_with_type_and_options_calls_tool ... ok
+test resize_btrfs_needs_mount_and_uses_mountpoint ... ok
+test resize_ext4_offline_calls_resize2fs ... ok
+test resize_xfs_uses_mountpoint ... ok
+test umount_not_mounted_refuses ... ok
+test umount_by_device_and_by_dir ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/quota_tests.rs (target/release/build/dracdisk/d4d8e1b15054d719/out/quota_tests-d4d8e1b15054d719)
+
+running 10 tests
+test quota_on_refuses_non_ext4 ... ok
+test quota_off_refuses_non_ext4 ... ok
+test quota_on_refuses_unmounted_device ... ok
+test quota_on_unknown_type_errors ... ok
+test quota_report_on_host_root_when_ext4 ... ok
+test quota_report_refuses_unmounted_device ... ok
+test quota_report_unknown_user_errors ... ok
+test quota_set_refuses_when_quotas_not_on ... ok
+test quota_set_rejects_non_numeric_limits ... ok
+test quota_set_rejects_unknown_type ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/snapshot_tests.rs (target/release/build/dracdisk/252f9112aab3272e/out/snapshot_tests-252f9112aab3272e)
+
+running 9 tests
+test create_checks_source_before_dest ... ok
+test create_rejects_non_btrfs_source ... ok
+test create_rejects_relative_paths ... ok
+test delete_rejects_non_btrfs_with_force ... ok
+test list_rejects_non_btrfs_dir ... ok
+test delete_requires_force ... ok
+test rollback_rejects_non_btrfs_with_force ... ok
+test rollback_requires_force ... ok
+test unknown_snapshot_subcommand ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/zram_tests.rs (target/release/build/dracdisk/9ad6f1c93d6e58c2/out/zram_tests-9ad6f1c93d6e58c2)
+
+running 9 tests
+test zram_missing_device_errors ... ok
+test zram_bad_size_errors ... ok
+test zram_off_without_active_swap_skips_swapoff ... ok
+test zram_off_swaps_off_and_resets ... ok
+test zram_refuses_when_already_configured ... ok
+test zram_percent_uses_mem_total ... ok
+test zram_size_writes_disksize_and_enables_swap ... ok
+test zram_status_reports_attrs ... ok
+test zram_status_when_off ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running unittests src/lib.rs (target/release/build/dracdo/ce2d95bc9965eeeb/out/dracdo-ce2d95bc9965eeeb)
+
+running 11 tests
+test sys::tests::cmsg_arithmetic ... ok
+test sys::tests::socketpair_fd_passing_round_trip ... ok
+test tests::args_match_rules ... ok
+test tests::default_policy_parses_and_denies ... ok
+test tests::env_scrub ... ok
+test sys::tests::frame_round_trip ... ok
+test tests::glob_match_basics ... ok
+test tests::parse_policy ... ok
+test tests::parse_policy_rejects_malformed ... ok
+test tests::password_round_trip ... ok
+test tests::request_round_trip ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/bin/dracdo.rs (target/release/build/dracdo/f118e07e9d24f342/out/dracdo-f118e07e9d24f342)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dracdod.rs (target/release/build/dracdo/76c784ca42dba859/out/dracdod-76c784ca42dba859)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_policy.rs (target/release/build/dracdo/ff8a9fecb9324fe8/out/fuzz_policy-ff8a9fecb9324fe8)
+
+running 3 tests
+test fuzz_password_decoder ... ok
+test fuzz_policy_parser ... ok
+test fuzz_request_decoder ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/dracedit/f98f6d2cda989515/out/dracedit-f98f6d2cda989515)
+
+running 12 tests
+test tests::binary_refused ... ok
+test tests::cursor_movement_clamps ... ok
+test tests::editing_ops_and_undo ... ok
+test tests::changed_on_disk_refuses_save ... ok
+test tests::empty_and_new_file ... ok
+test tests::read_only_refuses_save_and_edits ... ok
+test tests::save_as_moves_buffer_and_preserves_mode ... ok
+test tests::save_as_to_read_only_target_refused ... ok
+test tests::search_forward_backward_wraps ... ok
+test tests::load_and_save_round_trip ... ok
+test tests::undo_is_bounded ... ok
+test tests::trailing_newline_and_crlf_normalised ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/bin/dracedit.rs (target/release/build/dracedit/7fcc8e69475f95dd/out/dracedit-7fcc8e69475f95dd)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/dracfm-tui/90d392eb4cc3f68f/out/dracfm_tui-90d392eb4cc3f68f)
+
+running 7 tests
+test tests::format_helpers ... ok
+test tests::copy_dir_into_itself_refused ... ok
+test tests::list_sorts_name_dirs_first_and_hides_dotfiles ... ok
+test tests::list_sorts_size_and_time ... ok
+test tests::ops_round_trip ... ok
+test tests::text_detection_and_preview ... ok
+test tests::symlink_loop_detected_and_never_followed ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dracfm-tui.rs (target/release/build/dracfm-tui/3b783abe947d6bb0/out/dracfm_tui-3b783abe947d6bb0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/dracinit/afecefead7e8cb76/out/dracinit-afecefead7e8cb76)
+
+running 36 tests
+test cmdline::tests::defaults_for_empty ... ok
+test cmdline::tests::root_and_crypt_root ... ok
+test cmdline::tests::unknown_keys_ignored ... ok
+test cmdline::tests::target_and_rescue ... ok
+test control::tests::garbage_request_gets_err_not_a_dispatch ... ok
+test control::tests::client_server_round_trip ... ok
+test control::tests::missing_socket_reports_clearly ... ok
+test control::tests::non_root_peer_is_refused_without_dispatch ... ok
+test control::tests::parse_rejects_bad_input ... ok
+test control::tests::parse_valid_commands ... ok
+test control::tests::render_command_round_trip ... ok
+test control::tests::reply_round_trips_through_parse ... ok
+test devnodes::tests::ensure_fixes_wrong_mode ... ok
+test devnodes::tests::ensure_in_temp_dir ... ok
+test devnodes::tests::ensure_replaces_stale_regular_file ... ok
+test devnodes::tests::makedev_round_trip ... ok
+test devnodes::tests::table_matches_kernel_defaults ... ok
+test early::tests::cryptdevice_forms ... ok
+test early::tests::cryptdevice_rejects_bad_specs ... ok
+test early::tests::read_passphrase_from_a_file ... ok
+test early::tests::resolve_root_rejects_bare_names ... ok
+test early::tests::setup_root_without_root_is_an_error ... ok
+test early::tests::resolve_root_uuid_uses_blkid_output ... ok
+test sys::tests::bring_up_loopback_live ... ignored
+test sys::tests::ifreq_layout_name_and_flags ... ok
+test sys::tests::peer_cred_reports_our_uid ... ok
+test unit::tests::boot_order_cycle_is_fatal ... ok
+test unit::tests::boot_order_missing_requires_is_fatal ... ok
+test unit::tests::boot_order_missing_wants_is_warning ... ok
+test unit::tests::boot_order_respects_after ... ok
+test unit::tests::parse_errors ... ok
+test unit::tests::parse_full_service ... ok
+test early::tests::unlock_with_fake_cryptsetup_and_console ... ok
+test unit::tests::split_words_quoting ... ok
+test unit::tests::unknown_key_is_warning_not_error ... ok
+test unit::tests::shipped_unit_files_parse ... ok
+
+test result: ok. 35 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/bin/dracgetty.rs (target/release/build/dracinit/820178e0651b22da/out/dracgetty-820178e0651b22da)
+
+running 5 tests
+test tests::exec_mode_keeps_program_and_args ... ok
+test tests::exec_without_a_program_is_an_error ... ok
+test tests::no_args_is_an_error ... ok
+test tests::tty_only_is_login_mode ... ok
+test tests::unknown_argument_is_an_error ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dracinit.rs (target/release/build/dracinit/c397b1db32659024/out/dracinit-c397b1db32659024)
+
+running 5 tests
+test tests::hostname_file_parsing ... ok
+test tests::ensure_var_run_link_cases ... ok
+test tests::status_description ... ok
+test tests::sysupgrade_hook_reports_failure ... ok
+test tests::sysupgrade_hook_runs_fake_binary ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/draclogin.rs (target/release/build/dracinit/31500c466f569ba2/out/draclogin-31500c466f569ba2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_cmdline.rs (target/release/build/dracinit/aa3e1c2ecd4dbdb7/out/fuzz_cmdline-aa3e1c2ecd4dbdb7)
+
+running 2 tests
+test fuzz_cmdline_never_panics ... ok
+test fuzz_cryptdevice_never_panics ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/dracinstall/f56fdbb1ca46c869/out/dracinstall-f56fdbb1ca46c869)
+
+running 112 tests
+test apply::tests::alongside_partition_offset_counts_existing_entries ... ok
+test apply::tests::layout_alongside_uses_free_region_and_keeps_table ... ok
+test apply::tests::layout_bios_mbr_4gib ... ok
+test apply::tests::layout_rejects_region_too_small_after_alignment ... ok
+test apply::tests::layout_json_round_trip ... ok
+test apply::tests::layout_uefi_ext4_8gib_exact_sectors ... ok
+test apply::tests::layout_uefi_encrypted_btrfs ... ok
+test apply::tests::mount_order_parents_before_children ... ok
+test apply::tests::partition_device_names ... ok
+test apply::tests::type_guid_and_mbr_type_mapping ... ok
+test bootloader::tests::bios_grub_install_args_point_at_the_given_pc_tree ... ok
+test bootloader::tests::cfg_os_without_efi_evidence_is_skipped_not_guessed ... ok
+test bootloader::tests::cfg_plain_root_uses_boot_prefix_and_root_uuid ... ok
+test bootloader::tests::cfg_rejects_cmdline_with_newline_or_comment ... ok
+test apply::tests::mounted_check_distinguishes_loop1_from_loop10 ... ok
+test bootloader::tests::cfg_rejects_unsafe_kernel_path ... ok
+test bootloader::tests::cfg_rejects_missing_boot_uuid ... ok
+test bootloader::tests::cfg_separate_boot_uses_bare_kernel_path_and_boot_uuid ... ok
+test bootloader::tests::cfg_windows_and_vendor_entries_chainload ... ok
+test bootloader::tests::find_kernel_picks_newest_and_matching_initrd ... ok
+test bootloader::tests::find_kernel_without_initrd_reports_kernel_only ... ok
+test bootloader::tests::find_kernel_without_kernel_is_an_error ... ok
+test bootloader::tests::install_bios_refuses_missing_pc_modules ... ok
+test bootloader::tests::install_dry_run_writes_nothing ... ok
+test bootloader::tests::install_refuses_encrypted_root_without_initrd ... ok
+test bootloader::tests::install_refuses_plan_layout_firmware_mismatch ... ok
+test bootloader::tests::install_uefi_refuses_missing_efi_modules ... ok
+test bootloader::tests::read_first_sector_reads_only_512_bytes_of_a_4gib_image ... ok
+test bootloader::tests::read_first_sector_rejects_short_and_missing_files ... ok
+test bootloader::tests::stage_kernel_copies_the_newest_pair ... ok
+test bootloader::tests::stage_kernel_missing_dir_is_an_error ... ok
+test bootloader::tests::stage_kernel_without_initrd_is_an_error ... ok
+test bootloader::tests::stage_kernel_without_kernel_is_an_error ... ok
+test dualboot::tests::dracos_detected_from_root ... ok
+test dualboot::tests::linux_vendor_detected_from_efi_listing ... ok
+test bootloader::tests::install_uefi_with_fake_mkimage_writes_efi_and_cfg ... ok
+test dualboot::tests::mounted_esp_detection_roundtrip ... ok
+test dualboot::tests::no_os_release_is_no_detection ... ok
+test dualboot::tests::os_release_ignores_malformed_lines ... ok
+test dualboot::tests::os_release_parses_quoted_and_comments ... ok
+test dualboot::tests::mounted_root_detection_roundtrip ... ok
+test dualboot::tests::os_release_unescapes_double_quotes ... ok
+test dualboot::tests::windows_detected_from_efi_listing ... ok
+test dualboot::tests::os_release_without_boot_is_unknown_not_linux ... ok
+test fstab::tests::bad_inputs_rejected ... ok
+test fstab::tests::device_fallback_without_uuid ... ok
+test fstab::tests::full_fstab_renders_and_validates ... ok
+test fstab::tests::efi_and_swap_lines ... ok
+test fstab::tests::root_entry_defaults ... ok
+test fstab::tests::validation_catches_missing_root_and_duplicates ... ok
+test install::tests::cmdline_encrypted_root_names_mapper_and_luks_uuid ... ok
+test install::tests::cmdline_encrypted_root_without_luks_uuid_is_an_error ... ok
+test install::tests::cmdline_plain_root_uses_fs_uuid ... ok
+test install::tests::cmdline_plain_root_falls_back_to_device_without_uuid ... ok
+test install::tests::fstab_entries_use_mapper_for_encrypted_root ... ok
+test install::tests::install_dry_run_writes_nothing_but_reports_the_plan ... ok
+test install::tests::install_links_init_and_sh_when_binaries_present ... ok
+test install::tests::install_refuses_dry_run_layout ... ok
+test install::tests::install_refuses_existing_user_and_hand_edited_fstab ... ok
+test install::tests::install_with_fake_dracpkg_writes_config_and_users ... ok
+test log::tests::copy_to_target_is_durable_and_exact ... ok
+test log::tests::log_appends_to_file ... ok
+test log::tests::render_and_parse_roundtrip ... ok
+test log::tests::timestamp_known_values ... ok
+test plan::tests::alongside_too_small_is_rejected ... ok
+test plan::tests::disk_name_rejects_partitions_and_paths ... ok
+test plan::tests::efi_without_efi_partition_is_rejected ... ok
+test plan::tests::encryption_needs_matching_passphrase ... ok
+test plan::tests::guided_defaults_validate ... ok
+test plan::tests::guided_layout_shape_bios_plain ... ok
+test plan::tests::guided_layout_shape_uefi_encrypted ... ok
+test plan::tests::hostname_rules ... ok
+test plan::tests::manual_layout_must_have_root_and_one_fill ... ok
+test plan::tests::reserved_username_and_bad_user_password ... ok
+test plan::tests::root_password_set_without_password_is_layout_valid_but_not_install_valid ... ok
+test plan::tests::small_disk_rejected ... ok
+test plan::tests::timezone_and_locale_rules ... ok
+test plan_json::tests::alongside_and_manual_layouts_parse ... ok
+test plan_json::tests::bad_plan_fields_are_rejected ... ok
+test plan_json::tests::full_plan_round_trips ... ok
+test plan_json::tests::minimal_plan_loads_with_defaults ... ok
+test probe::tests::list_and_probe_fixture ... ok
+test probe::tests::list_disks_skips_pseudo_devices ... ok
+test tui::tests::ctrl_c_quits_from_any_step ... ok
+test tui::tests::disk_enter_empty_refuses_with_message ... ok
+test tui::tests::disk_enter_with_disk_advances_and_esc_returns ... ok
+test tui::tests::disk_selection_clamps ... ok
+test tui::tests::edition_toggle_and_summary_lines ... ok
+test tui::tests::encryption_toggles_and_advances ... ok
+test tui::tests::esc_during_running_install_is_refused ... ok
+test tui::tests::every_step_draws_without_panic_and_shows_its_title ... ok
+test tui::tests::install_refused_returns_to_summary_with_message ... ok
+test tui::tests::install_refused_sets_last_error_for_the_exit_line ... ok
+test tui::tests::layout_cycles_and_advances ... ok
+test tui::tests::layout_fs_defaults_to_ext4 ... ok
+test tui::tests::layout_fs_xfs_in_summary_and_plan ... ok
+test tui::tests::layout_step_draws_both_lists ... ok
+test tui::tests::layout_tab_moves_focus_and_selects_btrfs ... ok
+test tui::tests::progress_events_drive_phases_and_done_moves_to_done_step ... ok
+test tui::tests::progress_failure_shows_error_and_esc_returns_to_summary ... ok
+test tui::tests::q_does_not_quit_mid_flow ... ok
+test tui::tests::summary_enter_requests_install_only_for_erase ... ok
+test tui::tests::summary_to_progress_and_back ... ok
+test tui::tests::to_plan_builds_erase_plan_from_state ... ok
+test tui::tests::to_plan_refuses_alongside_and_short_password ... ok
+test tui::tests::user_backspace_edits_active_field ... ok
+test tui::tests::user_requires_both_fields_then_advances ... ok
+test tui::tests::welcome_draw_shows_intro_and_no_disk_written_warning ... ok
+test tui::tests::welcome_enter_advances_to_disk ... ok
+test tui::tests::welcome_q_and_esc_quit ... ok
+test tui::tests::welcome_unknown_key_ignored ... ok
+test install::tests::install_with_root_password_sets_it ... ok
+
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running unittests src/main.rs (target/release/build/dracinstall/2bc0dc69d9a8ebb7/out/dracinstall-2bc0dc69d9a8ebb7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli_help.rs (target/release/build/dracinstall/8a89d8e5bb58aaa5/out/cli_help-8a89d8e5bb58aaa5)
+
+running 4 tests
+test bare_bootloader_still_refuses_with_exit_two ... ok
+test bootloader_help_exits_zero_and_shows_plan_flag ... ok
+test bootloader_short_help_flag_also_exits_zero ... ok
+test top_level_help_exits_zero_and_lists_bootloader ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/fuzz_parsers.rs (target/release/build/dracinstall/51c4ab6d1ce0585c/out/fuzz_parsers-51c4ab6d1ce0585c)
+
+running 6 tests
+test fuzz_grub_cfg_never_panics_and_never_injects ... ok
+test fuzz_fstab_inputs_never_panics ... ok
+test fuzz_layout_json_never_panics ... ok
+test fuzz_log_lines_never_panics ... ok
+test fuzz_os_release_never_panics ... ok
+test fuzz_plan_json_never_panics ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs (target/release/build/drackey/85de5160c7b3256f/out/drackey-85de5160c7b3256f)
+
+running 14 tests
+test crypto::tests::aead_rfc8439_282 ... ok
+test crypto::tests::aead_roundtrip_random_lengths ... ok
+test crypto::tests::chacha20_rfc8439_242 ... ok
+test crypto::tests::hmac_sha256_rfc4231 ... ok
+test crypto::tests::poly1305_rfc8439_252 ... ok
+test crypto::tests::sha256_vectors ... ok
+test tests::derive_key_matches_pbkdf2 ... ok
+test tests::entries_empty_and_unicode ... ok
+test tests::entries_parse_rejects ... ok
+test tests::entries_roundtrip_sorted ... ok
+test crypto::tests::pbkdf2_sha256_vectors ... ok
+test tests::key_file_roundtrip_in_tempdir ... ok
+test tests::vault_roundtrip_and_tamper ... ok
+test tests::reencrypt_keeps_vault_openable_from_password ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+
+     Running unittests src/bin/drackey.rs (target/release/build/drackey/fa967a57152e30b7/out/drackey-fa967a57152e30b7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_vault.rs (target/release/build/drackey/5cb24a860b2d67eb/out/fuzz_vault-5cb24a860b2d67eb)
+
+running 2 tests
+test fuzz_entry_store_bytes ... ok
+test fuzz_vault_bytes ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/draclog/1c83e568abbb1032/out/draclog-1c83e568abbb1032)
+
+running 18 tests
+test audit::tests::append_refuses_to_extend_corrupt_tail ... ok
+test audit::tests::detail_escaping_round_trips ... ok
+test audit::tests::entry_round_trip_with_escapes ... ok
+test audit::tests::field_validation_rejects_bad_input ... ok
+test audit::tests::second_entry_chains_to_first ... ok
+test audit::tests::split_fields_respects_escaped_pipes ... ok
+test audit::tests::append_verify_round_trip ... ok
+test audit::tests::verify_flags_wrong_mode ... ok
+test sha256::tests::sha256_long_input_matches_chunked ... ok
+test sha256::tests::sha256_vectors ... ok
+test tests::civil_date_known_values ... ok
+test tests::level_parse_case_insensitive ... ok
+test tests::logger_writes_and_reads_back ... ok
+test tests::malformed_lines_rejected ... ok
+test tests::message_with_brackets_and_colons_survives ... ok
+test tests::render_parse_round_trip ... ok
+test tests::ring_trim_keeps_newest_half ... ok
+test audit::tests::verify_catches_tamper_delete_and_gap ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/main.rs (target/release/build/draclog/3df05f8f04d1f348/out/draclog-3df05f8f04d1f348)
+
+running 8 tests
+test tests::bad_args_rejected ... ok
+test tests::filter_by_unit_and_level ... ok
+test view::tests::filter_by_source ... ok
+test view::tests::build_lines_joins_journal_then_audit ... ok
+test view::tests::level_filter_applies_to_journal_only ... ok
+test view::tests::level_filter_cycles ... ok
+test view::tests::source_cycles ... ok
+test view::tests::text_filter_is_case_insensitive ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/dracmon-tui/b289fbd7cc309c14/out/dracmon_tui-b289fbd7cc309c14)
+
+running 7 tests
+test tests::busy_pct_math ... ok
+test tests::kill_refusals_and_real_kill ... ok
+test tests::processes_parse_with_tricky_comm ... ok
+test tests::rss_display_and_row_format ... ok
+test tests::sorting_orders ... ok
+test tests::stat_and_meminfo_parse ... ok
+test tests::cpu_pct_from_snapshot_delta ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+
+     Running unittests src/bin/dracmon-tui.rs (target/release/build/dracmon-tui/f5d9fce59e010dd2/out/dracmon_tui-f5d9fce59e010dd2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/dracnet/381368dfafb27c9c/out/dracnet-381368dfafb27c9c)
+
+running 125 tests
+test crypto::tests::hmac_sha1_rfc2202_vectors ... ok
+test crypto::tests::pbkdf2_rfc6070_vectors ... ok
+test crypto::tests::sha1_vectors ... ok
+test dhcp::tests::bind_to_device_root_or_eperm ... ok
+test dhcp::tests::discover_round_trips ... ok
+test dhcp::tests::exchange_against_fake_server ... ok
+test dhcp::tests::exchange_bound_to_device ... ok
+test dhcp::tests::exchange_nak_is_error ... ok
+test crypto::tests::pbkdf2_wpa2_psk_vectors ... ok
+test dhcp::tests::lease_keeps_only_whole_dns_addresses ... ok
+test dhcp::tests::lease_rejects_wrong_type_xid_and_nak ... ok
+test dhcp::tests::offer_parses_to_lease ... ok
+test dhcp::tests::parse_rejects_malformed_packets ... ok
+test dhcp::tests::parse_tolerates_pads_and_unknown_options ... ok
+test dhcp::tests::request_round_trips ... ok
+test dns::tests::build_query_rejects_bad_names ... ok
+test dns::tests::decode_name_uncompressed_and_pointer ... ok
+test dns::tests::encode_name_rules ... ok
+test dns::tests::first_nameserver_skips_comments_and_blank_lines ... ok
+test dns::tests::query_encodes_example_com ... ok
+test dhcp::tests::exchange_times_out_without_server ... ok
+test dns::tests::resolve_rejects_wrong_id ... ok
+test dns::tests::resolve_times_out_without_server ... ok
+test dns::tests::response_aaaa_and_skipped_types ... ok
+test dns::tests::response_rejects_malformed_packets ... ok
+test dns::tests::response_with_compression_parses ... ok
+test netlink::tests::align4_rounds_up ... ok
+test netlink::tests::append_attr_keeps_first_attr_type ... ok
+test netlink::tests::attr_string_stops_at_nul ... ok
+test netlink::tests::build_link_add_wireguard_shape ... ok
+test netlink::tests::build_mutation_request_always_sets_request_and_ack ... ok
+test netlink::tests::build_request_header_fields ... ok
+test netlink::tests::ifaddrmsg_round_trip ... ok
+test netlink::tests::ifinfomsg_round_trip ... ok
+test netlink::tests::parse_attrs_rejects_bad_lengths ... ok
+test netlink::tests::parse_error_ack_and_errno ... ok
+test netlink::tests::parse_header_rejects_truncated ... ok
+test netlink::tests::parse_messages_multipart ... ok
+test netlink::tests::push_attr_round_trip ... ok
+test netlink::tests::rtmsg_round_trip ... ok
+test portal::tests::classify_cases ... ok
+test portal::tests::parse_url ... ok
+test portal::tests::probe_live_fake_servers ... ok
+test profile::tests::load_dir_missing_is_empty ... ok
+test profile::tests::load_dir_reports_bad_file_without_hiding_good_ones ... ok
+test profile::tests::mode_defaults_to_dhcp ... ok
+test profile::tests::mode_off ... ok
+test profile::tests::mutated_profiles_never_panic ... ok
+test profile::tests::parse_dhcp ... ok
+test profile::tests::parse_static_wifi ... ok
+test profile::tests::profile_path_rejects_traversal ... ok
+test profile::tests::reject_bad_cidr_and_prefix ... ok
+test profile::tests::reject_bad_dns ... ok
+test profile::tests::reject_bad_ifname ... ok
+test profile::tests::reject_bad_mtu ... ok
+test profile::tests::reject_dhcp_with_address ... ok
+test profile::tests::reject_duplicate_key ... ok
+test profile::tests::reject_empty_value ... ok
+test profile::tests::reject_family_mismatch ... ok
+test profile::tests::reject_missing_interface ... ok
+test profile::tests::reject_no_equals ... ok
+test profile::tests::reject_off_with_gateway ... ok
+test profile::tests::reject_short_psk_and_long_ssid ... ok
+test profile::tests::reject_static_without_address ... ok
+test profile::tests::reject_unknown_key ... ok
+test profile::tests::resolv_conf_render ... ok
+test tests::link_flag_string_loopback ... ok
+test tests::live_dump_addrs_has_loopback ... ok
+test tests::live_dump_links_has_loopback ... ok
+test tests::parse_addr_canned_v4 ... ok
+test tests::parse_addr_canned_v6 ... ok
+test tests::parse_addr_rejects_short_ip ... ok
+test tests::parse_cidr_valid_and_invalid ... ok
+test tests::parse_link_canned ... ok
+test tests::parse_link_requires_name ... ok
+test tests::parse_route_canned_default ... ok
+test tests::parse_route_canned_subnet ... ok
+test time::tests::live_query_pool ... ok
+test time::tests::ntp_epoch_round_trip ... ok
+test time::tests::parse_canned_offset_and_delay ... ok
+test time::tests::parse_rejects_bad_packets ... ok
+test time::tests::request_shape ... ok
+test tui::tests::firewall_state_word_covers_all_states ... ok
+test tui::tests::hwaddr_string_formats_colon_hex ... ok
+test tui::tests::interface_detail_lines_cover_addrs_and_routes ... ok
+test tui::tests::link_row_shows_name_flags_mtu_hwaddr ... ok
+test tui::tests::parse_nameservers_reads_only_nameserver_lines ... ok
+test tui::tests::privilege_refusal_matches_uid ... ok
+test tui::tests::profile_row_shows_mode_and_address ... ok
+test tui::tests::wrap_line_wraps_on_words_and_splits_long_words ... ok
+test vpn::tests::base64_decode_vectors ... ok
+test vpn::tests::describe_hides_private_key ... ok
+test vpn::tests::list_interfaces_via_fake_wg ... ok
+test vpn::tests::parse_rejects ... ok
+test vpn::tests::parse_sample ... ok
+test vpn::tests::render_setconf_shape ... ok
+test vpn::tests::render_without_keepalive ... ok
+test vpn::tests::valid_keys ... ok
+test wall::tests::apply_with_false_nft_fails_cleanly ... ok
+test wall::tests::apply_with_stub_nft_runs_check_flush_then_apply ... ok
+test wall::tests::custom_ports_render ... ok
+test wall::tests::default_render_is_default_deny ... ok
+test wall::tests::dhcp_replies_accepted_in_every_config ... ok
+test wall::tests::empty_config_renders ... ok
+test wall::tests::new_sorts_and_dedups ... ok
+test wall::tests::remove_with_missing_nft_binary_is_an_error ... ok
+test wall::tests::remove_with_stub_nft_deletes_the_table ... ok
+test wall::tests::remove_with_stub_nft_missing_table_is_ok ... ok
+test wall::tests::remove_with_stub_nft_other_failure_is_an_error ... ok
+test wall::tests::validate_rejects_bad_scripts ... ok
+test wifi::tests::connect_adds_only_when_ssid_absent ... ok
+test wifi::tests::control_interface_round_trip_against_fake_daemon ... ok
+test wifi::tests::control_interface_timeout_when_nobody_listens ... ok
+test wifi::tests::from_profile_open_and_psk ... ok
+test wifi::tests::parse_list_networks_canned ... ok
+test wifi::tests::parse_scan_results_canned ... ok
+test wifi::tests::parse_status_canned ... ok
+test wifi::tests::quote_escapes_quotes_and_backslashes ... ok
+test wifi::tests::render_eap ... ok
+test wifi::tests::render_full_conf ... ok
+test wifi::tests::render_open_and_psk ... ok
+test wifi::tests::render_rejects_bad_ssid_and_passphrase ... ok
+test wifi::tests::render_rejects_unrenderable_security ... ok
+test wifi::tests::scan_security_flags ... ok
+test dns::tests::resolve_against_fake_server ... ok
+
+test result: ok. 125 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.62s
+
+     Running unittests src/main.rs (target/release/build/dracnet/3d9d607c1ea77580/out/dracnet-3d9d607c1ea77580)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_parsers.rs (target/release/build/dracnet/528ee543534197f8/out/fuzz_parsers-528ee543534197f8)
+
+running 2 tests
+test fuzz_dns_parsers ... ok
+test fuzz_dhcp_parsers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/fuzz_parsers_m7.rs (target/release/build/dracnet/d574b310597ae945/out/fuzz_parsers_m7-d574b310597ae945)
+
+running 7 tests
+test fuzz_portal_url ... ok
+test fuzz_profile_parser ... ok
+test fuzz_portal_classify ... ok
+test fuzz_sntp_parser ... ok
+test fuzz_vpn_profile_parser ... ok
+test fuzz_wifi_parsers ... ok
+test fuzz_wall_validate ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running unittests src/lib.rs (target/release/build/dracpam/c5cb2e5084540c67/out/dracpam-c5cb2e5084540c67)
+
+running 11 tests
+test tests::change_password_flow ... ok
+test tests::change_password_minlen_from_config ... ok
+test tests::default_config_parses ... ok
+test tests::malformed_config_file_fails_closed ... ok
+test tests::control_semantics ... ok
+test tests::pam_drackey_session_hook ... ok
+test tests::missing_config_file_uses_builtin_default ... ok
+test tests::pam_nologin_blocks_non_root ... ok
+test tests::pam_unix_account ... ok
+test tests::parse_rejects_malformed ... ok
+test tests::pam_unix_auth ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/fuzz_config.rs (target/release/build/dracpam/2a6dc586f99f9f08/out/fuzz_config-2a6dc586f99f9f08)
+
+running 2 tests
+test fuzz_config_stack_lookup ... ok
+test fuzz_config_parser ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/release/build/dracpkg/dc6e1aa1f057082f/out/dracpkg-dc6e1aa1f057082f)
+
+running 89 tests
+test client::tests::client_update_rejects_bad_signature_and_keeps_cache ... ok
+test client::tests::client_download_rejects_tampered_pool ... ok
+test client::tests::config_resolution ... ok
+test client::tests::http_fetch_404_is_error ... ok
+test client::tests::http_fetch_live ... ok
+test client::tests::http_fetch_redirect_and_chunked ... ok
+test client::tests::redirect_resolution ... ok
+test client::tests::response_chunked ... ok
+test client::tests::response_content_length ... ok
+test client::tests::url_parsing ... ok
+test crypto::tests::sha256_vectors ... ok
+test crypto::tests::sha512_vectors ... ok
+test ed25519::tests::field_arithmetic_spot_checks ... ok
+test ed25519::tests::phase0_repo_index_signature ... ok
+test ed25519::tests::rfc8032_test1_empty_message ... ok
+test ed25519::tests::rfc8032_test2_and_openssl_vectors ... ok
+test client::tests::client_update_search_show_download ... ok
+test ed25519::tests::tampering_is_rejected ... ok
+test groups::tests::parses_and_roundtrips ... ok
+test groups::tests::rejections ... ok
+test groups::tests::sig_path ... ok
+test groups::tests::sign_and_verify_roundtrip ... ok
+test install::tests::db_rejections ... ok
+test install::tests::db_roundtrip_and_escapes ... ok
+test ed25519::tests::sign_verify_roundtrip_randomish ... ok
+test install::tests::e2e_install_upgrade_remove_verify ... ok
+test install::tests::e2e_remove_refused_with_dependent_and_conflict ... ok
+test install::tests::install_packages_already_installed_is_empty_report ... ok
+test install::tests::install_packages_missing_dep_fails_closed ... ok
+test install::tests::local_install_allows_upgrading_the_blocker_itself ... ok
+test install::tests::local_install_refuses_breaking_installed_dependent ... ok
+test install::tests::plan_allows_install_once_blocker_is_gone ... ok
+test install::tests::plan_allows_upgrade_when_dependent_also_upgraded ... ok
+test install::tests::plan_refuses_install_breaking_installed_dependent ... ok
+test install::tests::plan_refuses_upgrade_breaking_installed_dependent ... ok
+test install::tests::e2e_symlink_payload_and_hooks ... ok
+test install::tests::solver_backtracks_to_lower_version ... ok
+test install::tests::solver_conflict_missing_cycle ... ok
+test install::tests::solver_installed_and_downgrade ... ok
+test install::tests::solver_simple_and_chain ... ok
+test keyfile::tests::base64_vectors ... ok
+test keyfile::tests::pkcs8_parses_rfc1_seed ... ok
+test keyfile::tests::spki_roundtrip ... ok
+test manifest::tests::full_manifest_with_lists ... ok
+test manifest::tests::names ... ok
+test manifest::tests::parses_and_roundtrips ... ok
+test manifest::tests::rejections ... ok
+test install::tests::remove_group_orders_and_blocks ... ok
+test package::tests::key_permission_check ... ok
+test package::tests::build_verify_roundtrip ... ok
+test package::tests::phase0_dummy_still_reads ... ok
+test package::tests::tampered_package_fails ... ok
+test package::tests::zstd_roundtrip_large_output ... ok
+test repo::tests::build_and_verify_index_roundtrip ... ok
+test repo::tests::civil_from_days_known_dates ... ok
+test repo::tests::json_parser_rejects_garbage ... ok
+test repo::tests::parse_index_rejects_bad_entries ... ok
+test repo::tests::pool_filenames ... ok
+test repo::tests::render_matches_phase0_bytes ... ok
+test repo::tests::scan_pool_rejects_mismatched_identity ... ok
+test sysupgrade::tests::boot_check_fails_closed_on_torn_backup_newdb ... ok
+test package::tests::resign_roundtrip_and_new_key ... ok
+test sysupgrade::tests::boot_check_rolls_back_incomplete ... ok
+test sysupgrade::tests::boot_check_unconfirmed_rolls_back_after_limit ... ok
+test sysupgrade::tests::load_marker_rejects_snapshot_outside_snapshots_dir ... ok
+test sysupgrade::tests::marker_rejections ... ok
+test sysupgrade::tests::marker_roundtrip ... ok
+test sysupgrade::tests::plan_empty_when_absent_from_index ... ok
+test sysupgrade::tests::plan_empty_when_current ... ok
+test sysupgrade::tests::plan_picks_newer_only ... ok
+test sysupgrade::tests::plan_refuses_breaking_dependent ... ok
+test sysupgrade::tests::rollback_without_marker_errors ... ok
+test sysupgrade::tests::confirm_boot_refuses_incomplete ... ok
+test sysupgrade::tests::sysupgrade_failed_apply_rolls_back ... ok
+test sysupgrade::tests::sysupgrade_failed_new_dep_rolls_back ... ok
+test sysupgrade::tests::sysupgrade_refuses_when_pending ... ok
+test sysupgrade::tests::sysupgrade_rollback_restores_old ... ok
+test sysupgrade::tests::write_atomic_round_trips_and_leaves_no_temp ... ok
+test tar::tests::long_paths_and_longname ... ok
+test sysupgrade::tests::sysupgrade_upgrades_and_confirms ... ok
+test tar::tests::rejections ... ok
+test tar::tests::roundtrip ... ok
+test tui::tests::filter_matches_name_substring_case_insensitively ... ok
+test tui::tests::privilege_probe_accepts_writable_and_refuses_proc ... ok
+test tui::tests::render_install_report_lines ... ok
+test tui::tests::wrap_line_wraps_on_words_and_splits_long_words ... ok
+test version::tests::constraints ... ok
+test version::tests::parse_and_order ... ok
+test tar::tests::many_entries_parse ... ok
+
+test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.89s
+
+     Running unittests src/main.rs (target/release/build/dracpkg/9150b52e9811542a/out/dracpkg-9150b52e9811542a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_http.rs (target/release/build/dracpkg/b294fd97645b9fac/out/fuzz_http-b294fd97645b9fac)
+
+running 2 tests
+test fuzz_url_parser ... ok
+test fuzz_http_response_parser ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_install.rs (target/release/build/dracpkg/4d83770b7ad172b2/out/fuzz_install-4d83770b7ad172b2)
+
+running 2 tests
+test fuzz_db_escapes ... ok
+test fuzz_db_parser ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/fuzz_parsers.rs (target/release/build/dracpkg/1a88406e5cbd5075/out/fuzz_parsers-1a88406e5cbd5075)
+
+running 5 tests
+test fuzz_groups_toml ... ok
+test fuzz_manifest_parser ... ok
+test fuzz_tar_reader ... ok
+test fuzz_index_json ... ok
+test fuzz_version_and_constraints ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/fuzz_sysupgrade.rs (target/release/build/dracpkg/56e6dcb4988f4047/out/fuzz_sysupgrade-56e6dcb4988f4047)
+
+running 1 test
+test fuzz_marker_parser ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/release/build/dracpol/62468d1a79ce7b93/out/dracpol-62468d1a79ce7b93)
+
+running 7 tests
+test tests::action_wildcard_matches_any ... ok
+test tests::default_policy_decides ... ok
+test tests::empty_policy_denies_all ... ok
+test tests::first_match_wins ... ok
+test tests::no_match_denies ... ok
+test tests::group_and_user_subjects ... ok
+test tests::parse_rejects_malformed ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dracpol.rs (target/release/build/dracpol/1076a742bd54ecf7/out/dracpol-1076a742bd54ecf7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_config.rs (target/release/build/dracpol/4c3ccedbb79b442e/out/fuzz_config-4c3ccedbb79b442e)
+
+running 2 tests
+test fuzz_config_long_input ... ok
+test fuzz_config_parse_and_decide ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/lib.rs (target/release/build/dracsettings-tui/b9cf73f9a7ea9af5/out/dracsettings_tui-b9cf73f9a7ea9af5)
+
+running 5 tests
+test tests::hostname_roundtrip_and_validation ... ok
+test tests::keychain_status_reports ... ok
+test tests::timezone_list_and_set ... ok
+test tests::units_list_enable_disable ... ok
+test tests::users_add_remove_and_groups ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running unittests src/bin/dracsettings-tui.rs (target/release/build/dracsettings-tui/684ee87f3f84497c/out/dracsettings_tui-684ee87f3f84497c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/dracsh/3dc9e4513c1cf0f3/out/dracsh-3dc9e4513c1cf0f3)
+
+running 54 tests
+test arith::tests::division_by_zero_errors ... ok
+test brace::tests::alternatives ... ok
+test brace::tests::ranges ... ok
+test arith::tests::arithmetic_basics ... ok
+test expand::tests::braced_forms ... ok
+test expand::tests::nounset_errors ... ok
+test expand::tests::special_params ... ok
+test expand::tests::substring_expansion ... ok
+test expand::tests::var_and_quoting ... ok
+test glob::tests::basic_matching ... ok
+test lexer::tests::bang_and_braces ... ok
+test glob::tests::expand_in_temp_dir ... ok
+test lexer::tests::cmdsubst_and_arith ... ok
+test lexer::tests::comments_only_at_word_boundary ... ok
+test lexer::tests::heredoc_body_lexing ... ok
+test lexer::tests::heredoc_quoted_delimiter_and_strip_tabs ... ok
+test lexer::tests::heredoc_tokens_and_body ... ok
+test lexer::tests::heredoc_two_on_one_line_in_order ... ok
+test lexer::tests::herestring_token ... ok
+test lexer::tests::heredoc_unterminated_is_incomplete_not_error ... ok
+test lexer::tests::io_number_and_redirects ... ok
+test lexer::tests::quotes_and_vars ... ok
+test lexer::tests::simple_words_and_operators ... ok
+test lexer::tests::unterminated_quote_is_terminated_error ... ok
+test lineedit::tests::editor_ctrl_w_deletes_word ... ok
+test lineedit::tests::editor_history_recall ... ok
+test lineedit::tests::editor_edits_and_cursor ... ok
+test lineedit::tests::key_parser_basics ... ok
+test lineedit::tests::keys_after_first_enter_survive_for_next_read ... ok
+test parser::tests::alias_expansion_at_parse_time ... ok
+test parser::tests::assignments_and_redirects ... ok
+test parser::tests::case_arms ... ok
+test parser::tests::control_flow_syntax_errors ... ok
+test parser::tests::for_while_until ... ok
+test parser::tests::function_defs ... ok
+test parser::tests::heredoc_redirect_parses ... ok
+test parser::tests::herestring_redirect_parses ... ok
+test parser::tests::if_elif_else ... ok
+test parser::tests::negation ... ok
+test parser::tests::pipeline_and_logic ... ok
+test parser::tests::select_parses ... ok
+test parser::tests::subshell_and_group ... ok
+test parser::tests::syntax_errors ... ok
+test parser::tests::test2_parsing ... ok
+test regex::tests::bad_patterns_error ... ok
+test regex::tests::literals_and_anchors ... ok
+test regex::tests::quantifiers_and_classes ... ok
+test test2::tests::regex_match ... ok
+test test2::tests::string_ops_and_patterns ... ok
+test test2::tests::unary_and_logic ... ok
+test testexpr::tests::test_primaries ... ok
+test trap::tests::pending_bitmask_drains_in_order ... ok
+test trap::tests::signal_names_round_trip ... ok
+test regex::tests::catastrophic_input_stays_fast ... ok
+
+test result: ok. 54 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/bin/dracsh.rs (target/release/build/dracsh/c75474a2f454863b/out/dracsh-c75474a2f454863b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/shell_tests.rs (target/release/build/dracsh/060fbae5bf48834c/out/shell_tests-060fbae5bf48834c)
+
+running 25 tests
+test alias_builtin_and_expansion ... ok
+test cd_pwd_export_env ... ok
+test command_hash_getopts ... ok
+test control_flow_if_for_while_case ... ok
+test echo_and_status ... ok
+test eval_and_source ... ok
+test fatal_expansion_errors_and_function_break ... ok
+test functions_and_return ... ok
+test globbing ... ok
+test heredoc_basic_and_expansion ... ok
+test herestring ... ok
+test history_builtin ... ok
+test pipelines_and_redirects ... ok
+test background_jobs_and_wait ... ok
+test read_and_group_pipeline ... ok
+test printf_umask_type ... ok
+test script_args_and_positionals ... ok
+test select_builtin ... ok
+test subshell_group_and_assignments ... ok
+test set_options_and_braces ... ok
+test test2_conditional ... ok
+test test_builtin_and_brackets ... ok
+test unknown_command_and_syntax_error ... ok
+test trap_builtin ... ok
+test variables_quoting_and_expansion ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+
+     Running unittests src/lib.rs (target/release/build/dractui/403ae245bbb9eac4/out/dractui-403ae245bbb9eac4)
+
+running 32 tests
+test input::tests::alt_char ... ok
+test input::tests::arrows_home_end_pgup_pgdn ... ok
+test input::tests::function_keys ... ok
+test input::tests::modifiers_ignored_but_key_survives ... ok
+test input::tests::lone_esc_becomes_escape_on_flush ... ok
+test input::tests::multiple_keys_in_one_feed ... ok
+test input::tests::printable_and_control ... ok
+test input::tests::split_sequence_across_feeds ... ok
+test input::tests::unknown_sequence_swallowed ... ok
+test input::tests::utf8_multibyte_and_invalid ... ok
+test screen::tests::identical_buffers_render_nothing ... ok
+test screen::tests::no_color_emits_no_sgr ... ok
+test screen::tests::set_out_of_bounds_is_a_noop ... ok
+test screen::tests::single_changed_cell_emits_move_and_char ... ok
+test screen::tests::style_change_emits_sgr_then_reset ... ok
+test screen::tests::write_str_trunc_adds_ellipsis ... ok
+test theme::tests::ansi16_cube_red_is_bright_red ... ok
+test term::tests::term_lists_cover_common_terms ... ok
+test theme::tests::ansi16_passthrough_and_grey ... ok
+test theme::tests::rgb_quantises_to_cube ... ok
+test theme::tests::theme_from_env_unknown_falls_back_to_dark ... ok
+test widgets::tests::border_on_tiny_rect_is_noop ... ok
+test widgets::tests::dialog_returns_inner_rect ... ok
+test widgets::tests::list_ensure_visible_scrolls ... ok
+test widgets::tests::list_navigation_clamps ... ok
+test widgets::tests::masked_field_renders_stars_not_text ... ok
+test widgets::tests::progress_bar_clamps ... ok
+test widgets::tests::rect_centred ... ok
+test widgets::tests::rect_inset_saturates ... ok
+test widgets::tests::render_list_marks_selection ... ok
+test widgets::tests::text_field_editing ... ok
+test widgets::tests::widgets_survive_zero_rects ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dractui-demo.rs (target/release/build/dractui/5d0d88fd69c94e2f/out/dractui_demo-5d0d88fd69c94e2f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_parsers.rs (target/release/build/dractui/cf686642f097b516/out/fuzz_parsers-cf686642f097b516)
+
+running 3 tests
+test fuzz_text_field_random_edits ... ok
+test fuzz_input_parser ... ok
+test fuzz_widget_geometry ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+   Doc-tests drac_coreutils
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracaccount
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracbox
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracdev
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracdisk
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracdo
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracedit
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracfm_tui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracinit
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracinstall
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests drackey
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draclog
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracmon_tui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracnet
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracpam
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracpkg
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracpol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracsettings_tui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracsh
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dractui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P9-GATE-STEP workspace EXIT=0
+=== P9-GATE STEP: fuzz-dracinstall ===
+    Finished `release` profile [optimized] target(s) in 0.21s
+     Running tests/fuzz_parsers.rs (target/release/build/dracinstall/51c4ab6d1ce0585c/out/fuzz_parsers-51c4ab6d1ce0585c)
+
+running 6 tests
+test fuzz_grub_cfg_never_panics_and_never_injects ... ok
+test fuzz_fstab_inputs_never_panics ... ok
+test fuzz_layout_json_never_panics ... ok
+test fuzz_log_lines_never_panics ... ok
+test fuzz_os_release_never_panics ... ok
+test fuzz_plan_json_never_panics ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+P9-GATE-STEP fuzz-dracinstall EXIT=0
+=== P9-GATE STEP: debug-build ===
+   Compiling dracinstall v0.1.0 (/home/ubuntu/dracos/crates/dracinstall)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.79s
+P9-GATE-STEP debug-build EXIT=0
+=== P9-GATE STEP: m1-verify ===
+M1-VERIFY-START 2026-11-28T18:40:10Z
+FMT-EXIT=0
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+M1-LIB-EXIT=0
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+M1-FUZZ-EXIT=0
+M1-CLIPPY-SKIPPED (cargo-clippy is not installed on the VPS toolchain; local run is the arbiter)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.69s
+WORKSPACE-CHECK-EXIT=0
+    Finished `release` profile [optimized] target(s) in 0.09s
+M1-BUILD-EXIT=0
+vda2: DracOs dracOS 0.1.0
+  evidence: os-release ID=dracos
+  evidence: boot files present
+M1-CLI-DETECT-EXIT=0
+sda — 46.6G — no table — 3 partitions
+M1-CLI-PROBE-EXIT=0
+M1-CLI-PROBE-SDA-EXIT=0
+M1-VERIFY-EXIT=0
+P9-GATE-STEP m1-verify EXIT=0
+=== P9-GATE STEP: m2-verify ===
+M2-VERIFY-START 2026-11-28T18:40:21Z
+FMT-EXIT=0
+test result: ok. 76 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+M2-DRACDISK-LIB-EXIT=0
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s
+M2-DRACDISK-FUZZ-EXIT=0
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/gpt_write_tests.rs (target/release/build/dracdisk/f8719aa3bc64cfbd/out/gpt_write_tests-f8719aa3bc64cfbd)
+
+running 2 tests
+test mbr_writer_matches_sfdisk ... ok
+test gpt_writer_matches_sgdisk_byte_for_byte ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+
+M2-GPT-WRITE-EXIT=0
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+M2-DRACINSTALL-LIB-EXIT=0
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+M2-DRACINSTALL-FUZZ-EXIT=0
+M2-CLIPPY-SKIPPED (cargo-clippy is not installed on the VPS toolchain; local run is the arbiter)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.02s
+WORKSPACE-CHECK-EXIT=0
+    Finished `release` profile [optimized] target(s) in 0.03s
+M2-BUILD-EXIT=0
+sda — 46.6G — no table — 3 partitions
+M2-CLI-PROBE-EXIT=0
+M2-CLI-PROBE-SDA-EXIT=0
+M2-CASE-A-LOOP=/dev/loop1
+M2-DRYRUN-EXIT=0
+M2-DRYRUN-CLEAN-OK
+M2-APPLY-A-EXIT=0
+mkfs vfat on /dev/loop1p1: done
+mkswap on /dev/loop1p2: done
+mkfs ext4 on /dev/loop1p3: done
+mounted /dev/loop1p3 on /tmp/p9m2-target-a
+mounted /dev/loop1p1 on /tmp/p9m2-target-a/boot/efi
+APPLIED gpt /dev/loop1 -> /tmp/p9m2-target-a
+PART /dev/loop1p1 uuid=020A-A8BE part-uuid=FE214D8C-5AC3-B543-BF4D-326940B9A672 2048..1050623 vfat /boot/efi
+PART /dev/loop1p2 uuid=d7498a52-0ff3-4a81-a514-906169b6c182 part-uuid=8FA2BAB7-FCEE-6047-B301-7733C748817D 1050624..3147775 swap (swap)
+PART /dev/loop1p3 uuid=c04f1157-ae53-4dcc-a0d5-df2bccbc0c27 part-uuid=DF32482C-CB15-D34E-9910-2F3148AA96FA 3147776..12582878 ext4 /
+M2-APPLY-A-UUID-EXIT=0
+M2-SGDISK-A-EXIT=0
+M2-SGDISK-A-NAMES-EXIT=0
+M2-BLKID-A-EFI-EXIT=0
+M2-BLKID-A-SWAP-EXIT=0
+M2-BLKID-A-ROOT-EXIT=0
+M2-MARKER-A-EXIT=0
+M2-CASE-B-LOOP=/dev/loop1
+M2-APPLY-B-EXIT=0
+mkfs vfat on /dev/loop1p1: done
+mkfs ext4 on /dev/loop1p2: done
+mkswap on /dev/loop1p3: done
+luksFormat LUKS2 on /dev/loop1p4: done
+luksOpen /dev/loop1p4 as /dev/mapper/dracos-root: done
+mkfs ext4 on /dev/mapper/dracos-root: done
+mounted /dev/mapper/dracos-root on /tmp/p9m2-target-b
+mounted /dev/loop1p2 on /tmp/p9m2-target-b/boot
+mounted /dev/loop1p1 on /tmp/p9m2-target-b/boot/efi
+APPLIED gpt /dev/loop1 -> /tmp/p9m2-target-b
+PART /dev/loop1p1 uuid=0244-A137 part-uuid=F9B67DC1-E333-B649-B91A-9DECFC8E8EFF 2048..1050623 vfat /boot/efi
+PART /dev/loop1p2 uuid=4768c31c-683f-467e-8e72-2a999b650d34 part-uuid=CBE855E9-B699-DC4B-9801-EA7702B09C7E 1050624..3147775 ext4 /boot
+PART /dev/loop1p3 uuid=826cfbb2-e959-49d2-aa6a-b4612ffc4e81 part-uuid=F1424BC5-14D4-7A4A-AF60-147197482555 3147776..5244927 swap (swap)
+PART /dev/mapper/dracos-root uuid=cb576f2d-a946-404e-b632-b3f8ddc2e877 part-uuid=FFD4D3F3-F040-9541-996D-B9FCF833956E 5244928..12582878 ext4 /
+M2-ISLUKS-B-EXIT=0
+M2-MAPPER-B-EXIT=0
+M2-BLKID-B-ROOT-EXIT=0
+M2-BLKID-B-BOOT-EXIT=0
+M2-MARKER-B-EXIT=0
+M2-CASE-C-LOOP=/dev/loop1
+M2-APPLY-C-EXIT=0
+mkswap on /dev/loop1p1: done
+mkfs btrfs on /dev/loop1p2: done
+mounted /dev/loop1p2 on /tmp/p9m2-target-c
+APPLIED mbr /dev/loop1 -> /tmp/p9m2-target-c
+PART /dev/loop1p1 uuid=841242eb-2726-469d-8845-d30a0fe8e4fb part-uuid=- 2048..2099199 swap (swap)
+PART /dev/loop1p2 uuid=004a4780-2295-4b34-b1f0-8a5aee7b43b7 part-uuid=- 2099200..12582911 btrfs /
+/dev/loop1:
+No errors detected.
+M2-SFDISK-C-EXIT=0
+M2-SFDISK-C-SIG-EXIT=0
+M2-BLKID-C-SWAP-EXIT=0
+M2-BLKID-C-ROOT-EXIT=0
+M2-MARKER-C-EXIT=0
+M2-VERIFY-EXIT=0
+P9-GATE-STEP m2-verify EXIT=0
+=== P9-GATE STEP: m3-verify ===
+M3-VERIFY-START 2026-11-28T18:40:51Z
+FMT-EXIT=0
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+M3-DRACINSTALL-LIB-EXIT=0
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+M3-DRACINSTALL-FUZZ-EXIT=0
+test result: ok. 35 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s
+M3-DRACINIT-LIB-EXIT=0
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+M3-DRACINIT-FUZZ-EXIT=0
+M3-CLIPPY-SKIPPED (cargo-clippy is not installed on the VPS toolchain; local run is the arbiter)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.02s
+WORKSPACE-CHECK-EXIT=0
+    Finished `release` profile [optimized] target(s) in 0.03s
+M3-BUILD-EXIT=0
+sda — 46.6G — no table — 3 partitions
+M3-CLI-PROBE-EXIT=0
+M3-CLI-PROBE-SDA-EXIT=0
+dracmon-tui: 660952 bytes
+dracsettings-tui: 937048 bytes
+SYSROOT BUILD DONE
+M3-SYSROOT-BUILD-EXIT=0
+=== dracinit ctl smoke (sysroot loader) ===
+dracinit ctl --help + no-server refusal under sysroot loader: OK
+=== SYSROOT VERIFY DONE ===
+M3-SYSROOT-VERIFY-EXIT=0
+M3-SMOKE-INSTALL-HELP-EXIT=0/0/2/0
+M3-SMOKE-INIT-HELP-EXIT=0/0
+built dracinit 0.1.0: 358434 bytes
+built dracgetty 0.1.0: 210107 bytes
+built draclogin 0.1.0: 310706 bytes
+built dracdev 0.1.0: 230989 bytes
+built dracsh 0.1.0: 541232 bytes
+built drac-coreutils 0.1.0: 620510 bytes
+built dracpkg 0.1.0: 650412 bytes
+built dracnet 0.1.0: 479873 bytes
+built dracdisk 0.1.0: 476790 bytes
+built draclog 0.1.0: 272576 bytes
+built dracbuild 0.1.0: 196562 bytes
+built drackey 0.1.0: 283455 bytes
+built dracpol 0.1.0: 304008 bytes
+built dracbox 0.1.0: 238718 bytes
+built dracdo 0.1.0: 211595 bytes
+built dracdod 0.1.0: 331829 bytes
+built dracfm-tui 0.1.0: 319868 bytes
+built dracedit 0.1.0: 249163 bytes
+built dracmon-tui 0.1.0: 289995 bytes
+built dracsettings-tui 0.1.0: 393845 bytes
+CORE:  dracinit dracgetty draclogin dracdev dracsh drac-coreutils dracpkg dracnet dracdisk draclog dracbuild drackey dracpol dracbox dracdo dracdod
+TUI:  dracfm-tui dracedit dracmon-tui dracsettings-tui
+M3-REPO-PACKAGES=20 (index signed + verified, groups signed + verified)
+M3-CASE-A-LOOP=/dev/loop1
+M3-APPLY-A-EXIT=0
+M3-DRYRUN-INSTALL-A-EXIT=0
+M3-DRYRUN-CALLS-OK (no dracpkg call)
+M3-INSTALL-A-EXIT=0
+INSTALLED drac-core+drac-tui -> /tmp/p9m3-target-a
+CMDLINE root=UUID=a18e28bc-802d-44a2-94b1-a36251c37fa4 ro
+M3-CHECK: target /tmp/p9m3-target-a (edition tui)
+M3-CHECK-A-EXIT=0
+M3-CASE-B-LOOP=/dev/loop1
+M3-APPLY-B-EXIT=0
+M3-ISLUKS-B-EXIT=0
+M3-INSTALL-B-EXIT=0
+INSTALLED drac-core+drac-tui -> /tmp/p9m3-target-b
+CMDLINE root=/dev/mapper/dracos-root dracos.root=UUID=2e19a76e-87cc-4396-ab83-7d5d4d57cfa1 ro
+M3-CHECK: target /tmp/p9m3-target-b (edition tui)
+M3-CHECK-B-EXIT=0
+M3-CASE-C-LOOP=/dev/loop1
+M3-APPLY-C-EXIT=0
+M3-INSTALL-C-EXIT=0
+INSTALLED drac-core -> /tmp/p9m3-target-c
+CMDLINE root=UUID=872fdcb7-1b63-4b21-be4e-064769403a1c ro
+M3-CHECK: target /tmp/p9m3-target-c (edition core)
+M3-CHECK-C-EXIT=0
+M3-VERIFY-EXIT=0
+P9-GATE-STEP m3-verify EXIT=0
+=== P9-GATE STEP: m4-verify ===
+M4-VERIFY-START 2026-11-28T18:41:37Z
+FMT-EXIT=0
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+M4-DRACINSTALL-LIB-EXIT=0
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+M4-DRACINSTALL-FUZZ-EXIT=0
+M4-CLIPPY-SKIPPED (cargo-clippy is not installed on the VPS toolchain; local run is the arbiter)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.12s
+WORKSPACE-CHECK-EXIT=0
+    Finished `release` profile [optimized] target(s) in 0.06s
+M4-BUILD-EXIT=0
+sda — 46.6G — no table — 3 partitions
+M4-CLI-PROBE-EXIT=0
+M4-CLI-PROBE-SDA-EXIT=0
+/home/ubuntu/dracos/build/phase9/grub/pc/sbin/grub-install (GRUB) 2.14
+M4-GRUB-PC-EXIT=0
+/home/ubuntu/dracos/build/phase9/grub/efi/bin/grub-mkimage (GRUB) 2.14
+M4-GRUB-EFI-EXIT=0
+M4-GRUB-MODULES pc=294 efi=293
+dracmon-tui: 660952 bytes
+dracsettings-tui: 937048 bytes
+SYSROOT BUILD DONE
+M4-SYSROOT-BUILD-EXIT=0
+=== dracinit ctl smoke (sysroot loader) ===
+dracinit ctl --help + no-server refusal under sysroot loader: OK
+=== SYSROOT VERIFY DONE ===
+M4-SYSROOT-VERIFY-EXIT=0
+M4-SMOKE-BOOTLOADER-HELP-EXIT=0/0/2/0
+built dracinit 0.1.0: 358432 bytes
+built dracgetty 0.1.0: 210108 bytes
+built draclogin 0.1.0: 310710 bytes
+built dracdev 0.1.0: 230992 bytes
+built dracsh 0.1.0: 541231 bytes
+built drac-coreutils 0.1.0: 620516 bytes
+built dracpkg 0.1.0: 650413 bytes
+built dracnet 0.1.0: 479872 bytes
+built dracdisk 0.1.0: 476795 bytes
+built draclog 0.1.0: 272572 bytes
+built dracbuild 0.1.0: 196559 bytes
+built drackey 0.1.0: 283450 bytes
+built dracpol 0.1.0: 304006 bytes
+built dracbox 0.1.0: 238710 bytes
+built dracdo 0.1.0: 211596 bytes
+built dracdod 0.1.0: 331834 bytes
+CORE:  dracinit dracgetty draclogin dracdev dracsh drac-coreutils dracpkg dracnet dracdisk draclog dracbuild drackey dracpol dracbox dracdo dracdod
+M4-REPO-PACKAGES=16 (index signed + verified, groups signed + verified)
+M4-CASE-A-LOOP=/dev/loop1
+M4-APPLY-A-EXIT=0
+M4-INSTALL-A-EXIT=0
+M4-STAGE-A-EXIT=0
+M4-DRYRUN-BOOTLOADER-A-EXIT=0
+M4-BOOTLOADER-A-EXIT=0
+BOOTLOADER uefi -> /tmp/p9m4-target-a/boot/efi/EFI/dracos/grub.cfg
+KERNEL vmlinuz-6.18.65-dracos initrd initrd.img-6.18.65-dracos
+ENTRIES 1
+M4-UEFI-MZ-EXIT=0
+M4-CFG-A-EXIT=0
+M4-CASE-A-WIN-LOOP=/dev/loop3
+M4-DUALBOOT-A-EXIT=0
+DETECTED loop9: Unknown Ubuntu
+DETECTED loop3: Windows Windows
+BOOTLOADER uefi -> /tmp/p9m4-target-a/boot/efi/EFI/dracos/grub.cfg
+KERNEL vmlinuz-6.18.65-dracos initrd initrd.img-6.18.65-dracos
+ENTRIES 2
+SKIPPED Ubuntu on loop9: no bootable EFI file in its evidence
+M4-CFG-A2-EXIT=0 (dracOS still first after dual-boot re-run)
+CHECK QEMU started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target multi-user: PASS
+CHECK issue banner on console: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK cmdline carries root= + console=ttyS0 (from grub.cfg): PASS
+CHECK installed disk visible as /dev/vda: PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+SUMMARY: 13/13 checks passed
+M4-BOOT-UEFI-EXIT=0
+M4-QEMU-UEFI-A-EXIT=0
+M4-CASE-B-LOOP=/dev/loop1
+M4-APPLY-B-EXIT=0
+M4-INSTALL-B-EXIT=0
+M4-STAGE-B-EXIT=0
+M4-BOOTLOADER-B-EXIT=0
+BOOTLOADER bios -> /tmp/p9m4-target-b/boot/grub/grub.cfg
+KERNEL vmlinuz-6.18.65-dracos initrd initrd.img-6.18.65-dracos
+ENTRIES 1
+M4-BIOS-MBR-EXIT=0 (MBR boot code non-zero)
+M4-CFG-B-EXIT=0
+M4-MISMATCH-EXIT=1/0 (expect 1/0)
+CHECK QEMU started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target multi-user: PASS
+CHECK issue banner on console: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK cmdline carries root= + console=ttyS0 (from grub.cfg): PASS
+CHECK installed disk visible as /dev/vda: PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+SUMMARY: 13/13 checks passed
+M4-BOOT-BIOS-EXIT=0
+M4-QEMU-BIOS-B-EXIT=0
+M4-CASE-C-LOOP=/dev/loop1
+M4-APPLY-C-EXIT=0
+M4-LUKS-NOINITRD-EXIT=1/0 (expect 1/0)
+M4-LEFTOVER-MOUNT-OK
+M4-LEFTOVER-LOOP-OK
+M4-WIREGUARD-OK (UDP 51820/51821 listening)
+M4-VERIFY-EXIT=0
+P9-GATE-STEP m4-verify EXIT=0
+=== P9-GATE STEP: m5-verify ===
+M5-VERIFY-START 2026-11-28T18:44:40Z
+FMT-EXIT=0
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+M5-DRACINSTALL-LIB-EXIT=0
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+M5-DRACINSTALL-FUZZ-EXIT=0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s
+WORKSPACE-CHECK-EXIT=0
+M5-ISO-BYTES=269854720 (258M)
+M5-ISO-SIZE-NOTE: not the run-6 size 257499136 (a rebuild landed?)
+M5-PRECONDITIONS-OK
+CHECK installer wrote blkid.conf pointing at /etc/blkid.tab: PASS — exit 0
+CHECK installer wrote /etc/dracos/cmdline: PASS — exit 0
+CHECK stage kernel + live initramfs into target /boot: PASS — exit 0
+CHECK cmdline: root=UUID + console=ttyS0: PASS — exit 0
+CHECK bootloader install (GRUB from the ISO trees): PASS — exit 0
+CHECK bootloader mode bios: PASS
+CHECK bootloader ENTRIES 1: PASS
+CHECK grub.cfg has the dracOS entry: PASS — exit 0
+CHECK grub.cfg linux line carries root=UUID + console=ttyS0: PASS — exit 0
+CHECK grub.cfg has exactly one linux line: PASS — exit 0
+CHECK unmount target root: PASS — exit 0
+CHECK unmount cdrom + sync: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK installed boot target multi-user: PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK shell for drac: PASS
+CHECK login uid=1000(drac): PASS
+CHECK hostname dracos: PASS
+CHECK cmdline carries root=UUID + console=ttyS0 (from grub.cfg): PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK installed system has dracpkg + dracinit + util-linux: PASS — exit 0
+CHECK sync before host-side stop: PASS — exit 0
+CHECK QEMU stopped from the host (installed root is locked; no clean poweroff path from the drac shell): PASS
+SUMMARY: 51/51 checks passed
+M5-LIVE-BIOS-EXIT=0
+M5-LIVE-BIOS-EXIT=0
+CHECK installer wrote /etc/dracos/cmdline: PASS — exit 0
+CHECK stage kernel + live initramfs into target /boot: PASS — exit 0
+CHECK cmdline: root=UUID + console=ttyS0: PASS — exit 0
+CHECK bootloader install (GRUB from the ISO trees): PASS — exit 0
+CHECK bootloader mode uefi: PASS
+CHECK bootloader ENTRIES 1: PASS
+CHECK grub.cfg has the dracOS entry: PASS — exit 0
+CHECK grub.cfg linux line carries root=UUID + console=ttyS0: PASS — exit 0
+CHECK grub.cfg has exactly one linux line: PASS — exit 0
+CHECK unmount target /boot/efi: PASS — exit 0
+CHECK unmount target root: PASS — exit 0
+CHECK unmount cdrom + sync: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK installed boot target multi-user: PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK shell for drac: PASS
+CHECK login uid=1000(drac): PASS
+CHECK hostname dracos: PASS
+CHECK cmdline carries root=UUID + console=ttyS0 (from grub.cfg): PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK installed system has dracpkg + dracinit + util-linux: PASS — exit 0
+CHECK sync before host-side stop: PASS — exit 0
+CHECK QEMU stopped from the host (installed root is locked; no clean poweroff path from the drac shell): PASS
+SUMMARY: 52/52 checks passed
+M5-LIVE-UEFI-EXIT=0
+M5-LIVE-UEFI-EXIT=0
+M5-LEFTOVER-MOUNT-OK
+M5-LEFTOVER-IMAGE-OK
+M5-WIREGUARD-OK (UDP 51820/51821 listening)
+M5-VERIFY-EXIT=0
+P9-GATE-STEP m5-verify EXIT=0
+=== P9-GATE STEP: m6-verify ===
+M6-VERIFY-START 2026-11-28T18:54:28Z
+FMT-EXIT=0
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+M6-DRACINSTALL-LIB-EXIT=0
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+M6-DRACINSTALL-FUZZ-EXIT=0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.25s
+WORKSPACE-CHECK-EXIT=0
+M6-ISO-BYTES=269854720 (258M)
+M6-ISO-SIZE-NOTE: not the run-19 size 269850624 (a rebuild landed?)
+M6-PRECONDITIONS-OK
+CHECK engine formats the target disk: PASS
+CHECK engine installs drac-core: PASS
+CHECK engine installs drac-tui: PASS
+CHECK install reaches the Done screen: PASS
+CHECK Done -> INSTALL-COMPLETE on exit: PASS
+CHECK exit line names the Done step: PASS
+CHECK shell back after the TUI quits: PASS
+CHECK root UUID from the installed cmdline: PASS
+CHECK installer wrote blkid cache with root UUID: PASS — exit 0
+CHECK installer wrote blkid.conf pointing at /etc/blkid.tab: PASS — exit 0
+CHECK installer wrote /etc/dracos/cmdline: PASS — exit 0
+CHECK install log exists and is non-empty: PASS — exit 0
+CHECK install log records the drac-tui group landing: PASS — exit 0
+CHECK engine staged kernel + live initramfs into target /boot: PASS — exit 0
+CHECK grub.cfg has the dracOS entry (as the engine wrote it): PASS — exit 0
+CHECK grub.cfg linux line carries root=UUID + ro (as the engine wrote it): PASS — exit 0
+CHECK HARNESS: cmdline rewritten with console=ttyS0 (serial visibility only): PASS — exit 0
+CHECK HARNESS: grub.cfg linux line patched with console=ttyS0: PASS — exit 0
+CHECK grub.cfg has exactly one linux line: PASS — exit 0
+CHECK unmount target root: PASS — exit 0
+CHECK unmount cdrom + sync: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK installed boot target multi-user: PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK shell for drac: PASS
+CHECK login uid=1000(drac): PASS
+CHECK hostname dracos: PASS
+CHECK cmdline carries root=UUID + console=ttyS0 (from grub.cfg): PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK installed system has dracpkg + dracinit + util-linux: PASS — exit 0
+CHECK sync before host-side stop: PASS — exit 0
+CHECK QEMU stopped from the host (installed root is locked; no clean poweroff path from the drac shell): PASS
+CHECK TUI edition installed (dracfm-tui/dracedit/dracmon-tui/dracsettings-tui): PASS — exit 0
+SUMMARY: 73/73 checks passed
+M6-LIVE-BIOS-EXIT=0
+M6-LIVE-BIOS-EXIT=0
+CHECK engine installs drac-core: PASS
+CHECK engine installs drac-tui: PASS
+CHECK install reaches the Done screen: PASS
+CHECK Done -> INSTALL-COMPLETE on exit: PASS
+CHECK exit line names the Done step: PASS
+CHECK shell back after the TUI quits: PASS
+CHECK root UUID from the installed cmdline: PASS
+CHECK installer wrote blkid cache with root UUID: PASS — exit 0
+CHECK installer wrote blkid.conf pointing at /etc/blkid.tab: PASS — exit 0
+CHECK installer wrote /etc/dracos/cmdline: PASS — exit 0
+CHECK install log exists and is non-empty: PASS — exit 0
+CHECK install log records the drac-tui group landing: PASS — exit 0
+CHECK engine staged kernel + live initramfs into target /boot: PASS — exit 0
+CHECK grub.cfg has the dracOS entry (as the engine wrote it): PASS — exit 0
+CHECK grub.cfg linux line carries root=UUID + ro (as the engine wrote it): PASS — exit 0
+CHECK HARNESS: cmdline rewritten with console=ttyS0 (serial visibility only): PASS — exit 0
+CHECK HARNESS: grub.cfg linux line patched with console=ttyS0: PASS — exit 0
+CHECK grub.cfg has exactly one linux line: PASS — exit 0
+CHECK unmount target /boot/efi: PASS — exit 0
+CHECK unmount target root: PASS — exit 0
+CHECK unmount cdrom + sync: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK installed boot target multi-user: PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK shell for drac: PASS
+CHECK login uid=1000(drac): PASS
+CHECK hostname dracos: PASS
+CHECK cmdline carries root=UUID + console=ttyS0 (from grub.cfg): PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK installed system has dracpkg + dracinit + util-linux: PASS — exit 0
+CHECK sync before host-side stop: PASS — exit 0
+CHECK QEMU stopped from the host (installed root is locked; no clean poweroff path from the drac shell): PASS
+CHECK TUI edition installed (dracfm-tui/dracedit/dracmon-tui/dracsettings-tui): PASS — exit 0
+SUMMARY: 74/74 checks passed
+M6-LIVE-UEFI-EXIT=0
+M6-LIVE-UEFI-EXIT=0
+M6-LEFTOVER-MOUNT-OK
+M6-LEFTOVER-IMAGE-OK
+M6-WIREGUARD-OK (UDP 51820/51821 listening)
+M6-VERIFY-EXIT=0
+P9-GATE-STEP m6-verify EXIT=0
+P9-BUDGET-ISO-BYTES=269854720 (design budget 1610612736 = 1.5 GiB)
+P9-BUDGET-ISO-OK
+=== P9-GATE STEP: matrix-powercut ===
+CHECK QEMU started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target live.target: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK PATH includes /usr/sbin: PASS — exit 0
+CHECK live marker /etc/dracos-live: PASS — exit 0
+CHECK target disk + cdrom visible: PASS — exit 0
+CHECK dracinstall --help: PASS — exit 0
+CHECK mkfs.ext4 1.47.4 in the live rootfs: PASS — exit 0
+CHECK mount the ISO cdrom: PASS — exit 0
+CHECK on-media repo index present: PASS — exit 0
+CHECK on-media repo has 22 packages: PASS
+CHECK GRUB trees on the ISO: PASS — exit 0
+CHECK user password file written (drac / correct-horse): PASS — exit 0
+CHECK serial console sized 80x24 + TERM set: PASS — exit 0
+CHECK TUI welcome renders: PASS
+CHECK Welcome -> Disk: PASS
+CHECK vda selected on the Disk step: PASS — after 0 Down presses (first in the list)
+CHECK Disk -> Layout: PASS
+CHECK layout offers Erase (default): PASS
+CHECK Layout -> Encryption: PASS
+CHECK encryption off by default: PASS
+CHECK Encryption -> User: PASS
+CHECK User -> Edition (fields accepted): PASS
+CHECK edition offers Core + TUI (default): PASS
+CHECK Edition -> Summary: PASS
+CHECK summary shows the plan: PASS
+CHECK summary names the disk: PASS
+CHECK summary names the ext4 filesystem: PASS
+CHECK summary names the user: PASS
+CHECK summary names the hostname: PASS
+CHECK summary names the TUI edition: PASS
+CHECK Summary -> Progress (engine starts): PASS
+CHECK engine formats the target disk: PASS
+CHECK engine starts installing drac-core (mid-install point): PASS
+CHECK QEMU died on SIGKILL (power cut): PASS
+CHECK serial proves the engine reached the package phase before the kill: PASS
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target live.target: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK PATH includes /usr/sbin: PASS — exit 0
+CHECK live marker /etc/dracos-live: PASS — exit 0
+CHECK target disk + cdrom visible: PASS — exit 0
+CHECK dracinstall --help: PASS — exit 0
+CHECK mkfs.ext4 1.47.4 in the live rootfs: PASS — exit 0
+CHECK mount the ISO cdrom: PASS — exit 0
+CHECK on-media repo index present: PASS — exit 0
+CHECK on-media repo has 22 packages: PASS
+CHECK GRUB trees on the ISO: PASS — exit 0
+CHECK user password file written (drac / correct-horse): PASS — exit 0
+CHECK serial console sized 80x24 + TERM set: PASS — exit 0
+CHECK partial layout survived the kill (vda1 swap + vda2 root): PASS — exit 0
+CHECK partial root mounts (journal replay): PASS — exit 0
+CHECK partial install detected: no grub.cfg (bootloader never ran): PASS — exit 0
+CHECK partial install detected: no cmdline (base config never ran): PASS — exit 0
+CHECK partial install detected: no fstab (base config never ran): PASS — exit 0
+CHECK apply-phase install log copied to the target before the kill: PASS — exit 0
+CHECK unmount partial target before the re-install (apply guards a mounted disk): PASS — exit 0
+CHECK TUI welcome renders: PASS
+CHECK Welcome -> Disk: PASS
+CHECK vda selected on the Disk step: PASS — after 0 Down presses (first in the list)
+CHECK Disk -> Layout: PASS
+CHECK layout offers Erase (default): PASS
+CHECK Layout -> Encryption: PASS
+CHECK encryption off by default: PASS
+CHECK Encryption -> User: PASS
+CHECK User -> Edition (fields accepted): PASS
+CHECK edition offers Core + TUI (default): PASS
+CHECK Edition -> Summary: PASS
+CHECK summary shows the plan: PASS
+CHECK re-install summary names the disk: PASS
+CHECK re-install summary names the ext4 filesystem: PASS
+CHECK re-install summary names the user: PASS
+CHECK re-install summary names the hostname: PASS
+CHECK re-install summary names the TUI edition: PASS
+CHECK Summary -> Progress (re-install starts): PASS
+CHECK re-install formats the target disk: PASS
+CHECK re-install installs drac-core: PASS
+CHECK re-install installs drac-tui: PASS
+CHECK re-install reaches the Done screen: PASS
+CHECK Done -> INSTALL-COMPLETE on exit: PASS
+CHECK exit line names the Done step: PASS
+CHECK shell back after the TUI quits: PASS
+CHECK root UUID from the installed cmdline: PASS
+CHECK installer wrote blkid cache with root UUID: PASS — exit 0
+CHECK installer wrote blkid.conf pointing at /etc/blkid.tab: PASS — exit 0
+CHECK install log exists and is non-empty: PASS — exit 0
+CHECK install log records the drac-tui group landing: PASS — exit 0
+CHECK engine staged kernel + live initramfs into target /boot: PASS — exit 0
+CHECK root partition vda2 is ext4 (blkid TYPE): PASS — exit 0
+CHECK mounted target root is ext4: PASS — exit 0
+CHECK fstab mounts the root by UUID: PASS — exit 0
+CHECK grub.cfg has the dracOS entry (as the engine wrote it): PASS — exit 0
+CHECK grub.cfg linux line carries root=UUID + ro (as the engine wrote it): PASS — exit 0
+CHECK HARNESS: cmdline rewritten with console=ttyS0 (serial visibility only): PASS — exit 0
+CHECK HARNESS: grub.cfg linux line patched with console=ttyS0: PASS — exit 0
+CHECK grub.cfg has exactly one linux line: PASS — exit 0
+CHECK unmount target root: PASS — exit 0
+CHECK unmount cdrom + sync: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK installed boot target multi-user: PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK shell for drac: PASS
+CHECK login uid=1000(drac): PASS
+CHECK hostname dracos: PASS
+CHECK cmdline carries root=UUID + console=ttyS0 (from grub.cfg): PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK installed system has dracpkg + dracinit + util-linux: PASS — exit 0
+CHECK sync before host-side stop: PASS — exit 0
+CHECK QEMU stopped from the host (installed root is locked; no clean poweroff path from the drac shell): PASS
+CHECK TUI edition installed (dracfm-tui/dracedit/dracmon-tui/dracsettings-tui): PASS — exit 0
+SUMMARY: 123/123 checks passed
+M7-POWERCUT-BIOS-EXIT=0
+P9-GATE-STEP matrix-powercut EXIT=0
+=== P9-GATE STEP: matrix-corrupt-index ===
+CHECK QEMU started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target live.target: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK PATH includes /usr/sbin: PASS — exit 0
+CHECK live marker /etc/dracos-live: PASS — exit 0
+CHECK target disk + cdrom visible: PASS — exit 0
+CHECK dracinstall --help: PASS — exit 0
+CHECK mkfs.ext4 1.47.4 in the live rootfs: PASS — exit 0
+CHECK mount the ISO cdrom: PASS — exit 0
+CHECK on-media repo index present: PASS — exit 0
+CHECK on-media repo has 22 packages: PASS
+CHECK GRUB trees on the ISO: PASS — exit 0
+CHECK user password file written (drac / correct-horse): PASS — exit 0
+CHECK serial console sized 80x24 + TERM set: PASS — exit 0
+CHECK tampered repo dir staged (index + signature only): PASS — exit 0
+CHECK index.json tampered (one trailing byte): PASS — exit 0
+CHECK tampered index differs from the signed one: PASS — exit 0
+CHECK TUI welcome renders: PASS
+CHECK Welcome -> Disk: PASS
+CHECK vda selected on the Disk step: PASS — after 0 Down presses (first in the list)
+CHECK Disk -> Layout: PASS
+CHECK layout offers Erase (default): PASS
+CHECK Layout -> Encryption: PASS
+CHECK encryption off by default: PASS
+CHECK Encryption -> User: PASS
+CHECK User -> Edition (fields accepted): PASS
+CHECK edition offers Core + TUI (default): PASS
+CHECK Edition -> Summary: PASS
+CHECK summary shows the plan: PASS
+CHECK engine reports Install failed: PASS
+CHECK exit line names the Summary step: PASS
+CHECK exit line reports INSTALL-FAILED: PASS
+CHECK exit line reports INSTALL-FAILED (index signature verification failed): PASS
+CHECK shell back after the TUI quits: PASS
+CHECK install log records the signature failure: PASS — exit 0
+CHECK no package group ever installed (dracfm-tui absent from the log): PASS — exit 0
+CHECK apply ran first (root partition exists despite the install failure): PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+SUMMARY: 43/43 checks passed
+M7-CORRUPT-INDEX-BIOS-EXIT=0
+P9-GATE-STEP matrix-corrupt-index EXIT=0
+=== P9-GATE STEP: matrix-full-disk ===
+CHECK QEMU started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target live.target: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK PATH includes /usr/sbin: PASS — exit 0
+CHECK live marker /etc/dracos-live: PASS — exit 0
+CHECK target disk + cdrom visible: PASS — exit 0
+CHECK dracinstall --help: PASS — exit 0
+CHECK mkfs.ext4 1.47.4 in the live rootfs: PASS — exit 0
+CHECK mount the ISO cdrom: PASS — exit 0
+CHECK on-media repo index present: PASS — exit 0
+CHECK on-media repo has 22 packages: PASS
+CHECK GRUB trees on the ISO: PASS — exit 0
+CHECK user password file written (drac / correct-horse): PASS — exit 0
+CHECK serial console sized 80x24 + TERM set: PASS — exit 0
+CHECK TUI welcome renders: PASS
+CHECK Welcome -> Disk: PASS
+CHECK vda selected on the Disk step: PASS — after 0 Down presses (first in the list)
+CHECK Disk -> Layout: PASS
+CHECK layout offers Erase (default): PASS
+CHECK Layout -> Encryption: PASS
+CHECK encryption off by default: PASS
+CHECK Encryption -> User: PASS
+CHECK User -> Edition (fields accepted): PASS
+CHECK edition offers Core + TUI (default): PASS
+CHECK Edition -> Summary: PASS
+CHECK summary shows the plan: PASS
+CHECK refusal names the 2048 MiB disk: PASS
+CHECK refusal names the 2560 MiB minimum: PASS
+CHECK no engine started (no Installing after Summary): PASS
+CHECK exit line names the Summary step: PASS
+CHECK exit line reports INSTALL-FAILED: PASS
+CHECK exit line reports INSTALL-FAILED (disk is 2048 MiB): PASS
+CHECK shell back after the TUI quits: PASS
+CHECK no partition was created (no /dev/vda1): PASS — exit 0
+CHECK no install log was opened: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+SUMMARY: 41/41 checks passed
+M7-FULL-DISK-BIOS-EXIT=0
+P9-GATE-STEP matrix-full-disk EXIT=0
+=== P9-GATE STEP: matrix-luks ===
+CHECK QEMU started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target live.target: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK PATH includes /usr/sbin: PASS — exit 0
+CHECK live marker /etc/dracos-live: PASS — exit 0
+CHECK target disk + cdrom visible: PASS — exit 0
+CHECK dracinstall --help: PASS — exit 0
+CHECK mkfs.ext4 1.47.4 in the live rootfs: PASS — exit 0
+CHECK mount the ISO cdrom: PASS — exit 0
+CHECK on-media repo index present: PASS — exit 0
+CHECK on-media repo has 22 packages: PASS
+CHECK GRUB trees on the ISO: PASS — exit 0
+CHECK user password file written (drac / correct-horse): PASS — exit 0
+CHECK serial console sized 80x24 + TERM set: PASS — exit 0
+CHECK LUKS passphrase file written (correct-horse-luks): PASS — exit 0
+CHECK TUI welcome renders: PASS
+CHECK Welcome -> Disk: PASS
+CHECK vda selected on the Disk step: PASS — after 0 Down presses (first in the list)
+CHECK Disk -> Layout: PASS
+CHECK layout offers Erase (default): PASS
+CHECK Layout -> Encryption: PASS
+CHECK encryption off by default: PASS
+CHECK Encryption -> User: PASS
+CHECK User -> Edition (fields accepted): PASS
+CHECK edition offers Core + TUI (default): PASS
+CHECK Edition -> Summary: PASS
+CHECK summary shows the plan: PASS
+CHECK summary names the disk: PASS
+CHECK summary names the ext4 filesystem: PASS
+CHECK summary names LUKS2 encryption: PASS
+CHECK summary names the user: PASS
+CHECK summary names the hostname: PASS
+CHECK summary names the TUI edition: PASS
+CHECK Summary -> Progress (engine starts): PASS
+CHECK engine formats the target disk: PASS
+CHECK engine installs drac-core: PASS
+CHECK engine installs drac-tui: PASS
+CHECK install reaches the Done screen: PASS
+CHECK Done -> INSTALL-COMPLETE on exit: PASS
+CHECK exit line names the Done step: PASS
+CHECK shell back after the TUI quits: PASS
+CHECK LUKS UUID from the installed cmdline: PASS
+CHECK installed cmdline names the mapper as root: PASS — exit 0
+CHECK filesystem UUID from the mapper: PASS
+CHECK installer wrote blkid cache with LUKS UUID: PASS — exit 0
+CHECK installer wrote blkid cache with filesystem UUID: PASS — exit 0
+CHECK installer wrote blkid.conf pointing at /etc/blkid.tab: PASS — exit 0
+CHECK install log exists and is non-empty: PASS — exit 0
+CHECK install log records the drac-tui group landing: PASS — exit 0
+CHECK engine staged kernel + live initramfs into target /boot: PASS — exit 0
+CHECK root partition vda3 is LUKS (blkid TYPE): PASS — exit 0
+CHECK mapper device exists (volume is open): PASS — exit 0
+CHECK mounted target root is the mapper: PASS — exit 0
+CHECK install log records the LUKS2 format of vda3: PASS — exit 0
+CHECK install log records the mapper open: PASS — exit 0
+CHECK install log records the ext4 format on the mapper: PASS — exit 0
+CHECK fstab mounts the root by filesystem UUID: PASS — exit 0
+CHECK grub.cfg has the dracOS entry (as the engine wrote it): PASS — exit 0
+CHECK grub.cfg linux line carries mapper root + dracos.root (as the engine wrote it): PASS — exit 0
+CHECK HARNESS: cmdline rewritten with console=ttyS0 (serial visibility only): PASS — exit 0
+CHECK HARNESS: grub.cfg linux line patched with console=ttyS0: PASS — exit 0
+CHECK grub.cfg has exactly one linux line: PASS — exit 0
+CHECK unmount target /boot: PASS — exit 0
+CHECK unmount target root: PASS — exit 0
+CHECK unmount cdrom + sync: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK dracinit asks for the unlock passphrase: PASS
+CHECK installed boot target multi-user (after unlock): PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK shell for drac: PASS
+CHECK login uid=1000(drac): PASS
+CHECK hostname dracos: PASS
+CHECK cmdline carries mapper root + dracos.root + console=ttyS0 (from grub.cfg): PASS
+CHECK blkid resolves the LUKS UUID to vda3: PASS
+CHECK blkid resolves the filesystem UUID to the mapper: PASS
+CHECK installed root is mounted from the mapper (findmnt /): PASS — exit 0
+CHECK installed system has dracpkg + dracinit + util-linux: PASS — exit 0
+CHECK sync before host-side stop: PASS — exit 0
+CHECK QEMU stopped from the host (installed root is locked; no clean poweroff path from the drac shell): PASS
+CHECK installed root is on the mapper (/proc/mounts): PASS — exit 0
+CHECK TUI edition installed (dracfm-tui/dracedit/dracmon-tui/dracsettings-tui): PASS — exit 0
+SUMMARY: 90/90 checks passed
+M7-LUKS-BIOS-EXIT=0
+P9-GATE-STEP matrix-luks EXIT=0
+=== P9-GATE STEP: matrix-dual-boot ===
+CHECK host seeded the dual-boot disk (GPT + ESP + Ubuntu root + free space): PASS
+CHECK QEMU started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target live.target: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK PATH includes /usr/sbin: PASS — exit 0
+CHECK live marker /etc/dracos-live: PASS — exit 0
+CHECK target disk + cdrom visible: PASS — exit 0
+CHECK dracinstall --help: PASS — exit 0
+CHECK mkfs.ext4 1.47.4 in the live rootfs: PASS — exit 0
+CHECK mount the ISO cdrom: PASS — exit 0
+CHECK on-media repo index present: PASS — exit 0
+CHECK on-media repo has 22 packages: PASS
+CHECK GRUB trees on the ISO: PASS — exit 0
+CHECK user password file written (drac / correct-horse): PASS — exit 0
+CHECK serial console sized 80x24 + TERM set: PASS — exit 0
+CHECK seeded partitions visible (vda1 ESP + vda2 Ubuntu root): PASS — exit 0
+CHECK seeded ESP is FAT32 (blkid TYPE): PASS — exit 0
+CHECK seeded Ubuntu root is ext4 (blkid TYPE): PASS — exit 0
+CHECK seeded ESP holds bootmgfw.efi (read-only mount): PASS — exit 0
+CHECK seeded Ubuntu root holds os-release + boot files (read-only mount): PASS — exit 0
+CHECK unmount the seed mounts (installer must see a clean disk): PASS — exit 0
+CHECK alongside plan written (free region 5244928 + 7333951 sectors): PASS — exit 0
+CHECK apply-layout (partition + format + mount): PASS — exit 0
+CHECK applied layout names the new EFI vda3: PASS — exit 0
+CHECK applied layout names the new swap vda4: PASS — exit 0
+CHECK applied layout names the new root vda5: PASS — exit 0
+CHECK applied layout has exactly 3 new partitions: PASS — exit 0
+CHECK applied layout names NO seeded partition (vda1/vda2 untouched): PASS — exit 0
+CHECK seeded ESP still FAT32 after apply: PASS — exit 0
+CHECK seeded Ubuntu root still ext4 after apply: PASS — exit 0
+CHECK new EFI vda3 is FAT32 after apply: PASS — exit 0
+CHECK new swap vda4 is swap after apply: PASS — exit 0
+CHECK new root vda5 is ext4 after apply: PASS — exit 0
+CHECK seeded ESP marker files intact after apply: PASS — exit 0
+CHECK seeded Ubuntu root marker files intact after apply: PASS — exit 0
+CHECK install Core+TUI from the on-media repo (offline): PASS — exit 0
+CHECK installed system has /sbin/init + dracpkg + install log: PASS — exit 0
+CHECK installed user drac in /etc/passwd: PASS — exit 0
+CHECK install log records the drac-tui group landing: PASS — exit 0
+CHECK root UUID from vda5 (scoped by device): PASS
+CHECK installer wrote blkid cache with root UUID: PASS — exit 0
+CHECK installer wrote blkid.conf pointing at /etc/blkid.tab: PASS — exit 0
+CHECK fstab mounts the root by UUID: PASS — exit 0
+CHECK seeded ESP marker files intact after install: PASS — exit 0
+CHECK seeded Ubuntu root marker files intact after install: PASS — exit 0
+CHECK stage kernel + live initramfs into target /boot: PASS — exit 0
+CHECK cmdline: root=UUID + console=ttyS0: PASS — exit 0
+CHECK mount the seeded ESP + Ubuntu root read-only for detection: PASS — exit 0
+CHECK detect names the Ubuntu root (vda2: Linux Ubuntu 22.04): PASS
+CHECK bootloader install (GRUB from the ISO trees, --other-esp + --other): PASS — exit 0
+CHECK bootloader detected Windows on the ESP: PASS
+CHECK bootloader detected Ubuntu from its root: PASS
+CHECK bootloader mode uefi: PASS
+CHECK bootloader ENTRIES 2 (dracOS + Windows): PASS
+CHECK bootloader SKIPPED Ubuntu (no .efi in root evidence, by design): PASS
+CHECK grub.cfg has the dracOS entry: PASS — exit 0
+CHECK grub.cfg chainloads Windows (on vda1): PASS — exit 0
+CHECK grub.cfg Windows entry chainloads bootmgfw.efi: PASS — exit 0
+CHECK grub.cfg has NO Ubuntu entry (skipped, as reported): PASS — exit 0
+CHECK grub.cfg linux line carries root=UUID + console=ttyS0: PASS — exit 0
+CHECK grub.cfg has exactly one linux line: PASS — exit 0
+CHECK new ESP holds dracOS grubx64.efi + fallback BOOTX64.EFI: PASS — exit 0
+CHECK unmount target /boot/efi: PASS — exit 0
+CHECK unmount target root: PASS — exit 0
+CHECK unmount detection mounts + cdrom + sync: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK installed boot target multi-user: PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK shell for drac: PASS
+CHECK login uid=1000(drac): PASS
+CHECK hostname dracos: PASS
+CHECK cmdline carries root=UUID + console=ttyS0 (from grub.cfg): PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK installed system has dracpkg + dracinit + util-linux: PASS — exit 0
+CHECK sync before host-side stop: PASS — exit 0
+CHECK QEMU stopped from the host (installed root is locked; no clean poweroff path from the drac shell): PASS
+CHECK TUI edition installed (dracfm-tui/dracedit/dracmon-tui/dracsettings-tui): PASS — exit 0
+SUMMARY: 86/86 checks passed
+M7-DUAL-BOOT-UEFI-EXIT=0
+P9-GATE-STEP matrix-dual-boot EXIT=0
+=== P9-GATE STEP: matrix-btrfs ===
+CHECK QEMU started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target live.target: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK PATH includes /usr/sbin: PASS — exit 0
+CHECK live marker /etc/dracos-live: PASS — exit 0
+CHECK target disk + cdrom visible: PASS — exit 0
+CHECK dracinstall --help: PASS — exit 0
+CHECK mkfs.ext4 1.47.4 in the live rootfs: PASS — exit 0
+CHECK mount the ISO cdrom: PASS — exit 0
+CHECK on-media repo index present: PASS — exit 0
+CHECK on-media repo has 22 packages: PASS
+CHECK GRUB trees on the ISO: PASS — exit 0
+CHECK user password file written (drac / correct-horse): PASS — exit 0
+CHECK serial console sized 80x24 + TERM set: PASS — exit 0
+CHECK TUI welcome renders: PASS
+CHECK Welcome -> Disk: PASS
+CHECK vda selected on the Disk step: PASS — after 0 Down presses (first in the list)
+CHECK Disk -> Layout: PASS
+CHECK layout offers Erase (default): PASS
+CHECK Layout -> Encryption: PASS
+CHECK encryption off by default: PASS
+CHECK Encryption -> User: PASS
+CHECK User -> Edition (fields accepted): PASS
+CHECK edition offers Core + TUI (default): PASS
+CHECK Edition -> Summary: PASS
+CHECK summary shows the plan: PASS
+CHECK summary names the disk: PASS
+CHECK summary names the btrfs filesystem: PASS
+CHECK summary names the user: PASS
+CHECK summary names the hostname: PASS
+CHECK summary names the TUI edition: PASS
+CHECK Summary -> Progress (engine starts): PASS
+CHECK engine formats the target disk: PASS
+CHECK engine installs drac-core: PASS
+CHECK engine installs drac-tui: PASS
+CHECK install reaches the Done screen: PASS
+CHECK Done -> INSTALL-COMPLETE on exit: PASS
+CHECK exit line names the Done step: PASS
+CHECK shell back after the TUI quits: PASS
+CHECK root UUID from the installed cmdline: PASS
+CHECK installer wrote blkid cache with root UUID: PASS — exit 0
+CHECK installer wrote blkid.conf pointing at /etc/blkid.tab: PASS — exit 0
+CHECK install log exists and is non-empty: PASS — exit 0
+CHECK install log records the drac-tui group landing: PASS — exit 0
+CHECK engine staged kernel + live initramfs into target /boot: PASS — exit 0
+CHECK root partition vda2 is btrfs (blkid TYPE): PASS — exit 0
+CHECK mounted target root is btrfs: PASS — exit 0
+CHECK install log records the btrfs format of vda2: PASS — exit 0
+CHECK fstab mounts the root btrfs with compress=zstd: PASS — exit 0
+CHECK grub.cfg has the dracOS entry (as the engine wrote it): PASS — exit 0
+CHECK grub.cfg linux line carries root=UUID + ro (as the engine wrote it): PASS — exit 0
+CHECK HARNESS: cmdline rewritten with console=ttyS0 (serial visibility only): PASS — exit 0
+CHECK HARNESS: grub.cfg linux line patched with console=ttyS0: PASS — exit 0
+CHECK grub.cfg has exactly one linux line: PASS — exit 0
+CHECK unmount target root: PASS — exit 0
+CHECK unmount cdrom + sync: PASS — exit 0
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+CHECK QEMU reboot started (serial socket up): PASS
+CHECK kernel banner (GRUB loaded the kernel): PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK installed boot target multi-user: PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK shell for drac: PASS
+CHECK login uid=1000(drac): PASS
+CHECK hostname dracos: PASS
+CHECK cmdline carries root=UUID + console=ttyS0 (from grub.cfg): PASS
+CHECK blkid resolves installed root UUID: PASS
+CHECK installed system has dracpkg + dracinit + util-linux: PASS — exit 0
+CHECK sync before host-side stop: PASS — exit 0
+CHECK QEMU stopped from the host (installed root is locked; no clean poweroff path from the drac shell): PASS
+CHECK installed root is btrfs (/proc/mounts): PASS — exit 0
+CHECK installed root is btrfs (findmnt /): PASS — exit 0
+CHECK TUI edition installed (dracfm-tui/dracedit/dracmon-tui/dracsettings-tui): PASS — exit 0
+SUMMARY: 79/79 checks passed
+M7-BTRFS-BIOS-EXIT=0
+P9-GATE-STEP matrix-btrfs EXIT=0
+P9-GATE-EXIT=0
