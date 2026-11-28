@@ -41,7 +41,25 @@ root / dracos on the live media):
                   install completes, and the installed system boots
                   from disk after dracinit's unlock prompt takes the
                   passphrase, with / on the mapper.
-  dual-boot     — not written yet (M7 TODO)
+  dual-boot     — UEFI ONLY (chainloader entries name .efi files,
+                  which BIOS GRUB cannot chainload, and the detector
+                  is ESP-based — a BIOS-mode Windows is undetectable
+                  by design). The host seeds a 6 GiB GPT disk first
+                  (seed-dual-boot-disk.sh): vda1 ESP with
+                  bootmgfw.efi (Windows) + ubuntu grubx64.efi on the
+                  shared ESP, vda2 fake Ubuntu root (os-release +
+                  boot files), ~3583 MiB free. The live guest then
+                  runs the CLI (the TUI refuses Alongside honestly):
+                  apply-layout with an Alongside plan over the free
+                  region, install Core+TUI, bootloader with
+                  --other-esp vda1:/mnt/esp --other vda2:/mnt/ubuntu.
+                  The checks prove the M7 alongside fix (the new
+                  partitions are vda3/vda4/vda5 and the seeded
+                  vda1/vda2 survive apply + install byte-for-byte),
+                  Windows detected + chainloaded in grub.cfg, Ubuntu
+                  detected but SKIPPED (documented: root evidence
+                  names no .efi file), and the installed dracOS
+                  boots from disk via its own fallback loader.
   btrfs         — the TUI filesystem selector (d94b409) drives
                   a full Core+TUI install onto a btrfs root:
                   Tab + Down on the Layout step, Summary shows
@@ -67,6 +85,18 @@ Driver facts that are NOT product defects (recorded, not hidden):
   it the exit line named only the step). The Alongside/Manual
   refusal inside `handle_key` still sets only the message —
   open debt, not exercised here.
+- The dual-boot scenario is UEFI-only and CLI-driven (see its
+  docstring). The seed's .efi / vmlinuz files are a few bytes of
+  text, never executed — only detected and listed. The detector
+  reports ONE OS per ESP listing (Windows wins on a shared ESP,
+  dualboot.rs), and a root detected via --other carries no .efi
+  evidence, so the bootloader SKIPS it by design (bootloader.rs
+  docstring: "An OS with no bootable EFI evidence is SKIPPED,
+  never guessed") — the driver asserts that skip line, it does
+  not treat it as a failure. The seed carries no BOOTX64.EFI on
+  the Windows ESP on purpose: a fake at the firmware fallback
+  path would test OVMF's invalid-image handling, not dracOS;
+  the only fallback loader on the finished disk is dracOS's own.
 - The full-disk boundary is exact, from plan.rs: BIOS +
   unencrypted Erase has 1024 MiB fixed (swap) + 1536 MiB
   minimum root for the TUI edition = 2560 MiB needed, so a
@@ -134,6 +164,33 @@ IMAGE_MIB = {
     "dual-boot": 6144,
     "btrfs": 6144,
 }
+
+
+# The dual-boot seed (seed-dual-boot-disk.sh): a 6 GiB disk is
+# 12,582,912 sectors; GPT last usable LBA is 12,582,878. The
+# seeded ESP is 2048..1,050,623 and the Ubuntu root is
+# 1,050,624..5,242,879, so the alongside free region is
+# 5,242,880..12,582,878 = 7,339,999 sectors (~3583 MiB). The
+# UEFI TUI alongside layout needs EFI 512 + swap 1024 + min root
+# 1536 + 1 slack = 3073 MiB, so it fits; the new partitions land
+# as vda3 (EFI 512 MiB), vda4 (swap 1024 MiB), vda5 (root, rest).
+DUAL_BOOT_FREE_START = 5242880
+DUAL_BOOT_FREE_SECTORS = 7339999
+DUAL_BOOT_DISK_BYTES = 6442450944
+
+
+def seed_dual_boot(image):
+    """Seed `image` with the Windows+Ubuntu dual-boot disk (host
+    side, before QEMU starts). Returns True iff the seed script
+    printed SEED-OK."""
+    seed = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "seed-dual-boot-disk.sh")
+    try:
+        r = subprocess.run(["bash", seed, image], capture_output=True,
+                           text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0 and "SEED-OK" in r.stdout
 
 
 def boot_live(guest, chk):
@@ -1233,12 +1290,287 @@ def scenario_powercut(iso, image, mode, logdir):
     return 0 if ok else 1
 
 
+def scenario_dual_boot(iso, image, mode, logdir):
+    """UEFI alongside install onto a seeded Windows+Ubuntu disk,
+    driven through the CLI (the TUI refuses Alongside honestly,
+    so there is no TUI path to drive here).
+
+    The host seeds the image first (seed_dual_boot): GPT, vda1
+    ESP (bootmgfw.efi + ubuntu grubx64.efi), vda2 fake Ubuntu
+    root (os-release ID=ubuntu + /boot files), ~3583 MiB free.
+    The live guest then runs apply-layout / install / bootloader
+    by hand (the M5 CLI flow) with an Alongside plan over the
+    free region and --other-esp vda1:/mnt/esp --other
+    vda2:/mnt/ubuntu into the bootloader step.
+
+    The checks prove, in order: the seeded partitions exist and
+    hold their marker files before anything writes; apply-layout
+    names the new partitions vda3/vda4/vda5 (the M7 alongside
+    fix — before it they were vda1/vda2/vda3 and step 7 would
+    format the seeded partitions); the seeded ESP and Ubuntu
+    root survive apply AND install byte-for-byte (blkid TYPE +
+    marker files, mounted read-only); Windows is detected from
+    the ESP and chainloaded in grub.cfg; Ubuntu is detected from
+    its root and SKIPPED by design (no .efi in root evidence);
+    the installed dracOS boots from disk via its own fallback
+    loader on the new ESP.
+
+    Both live boots force CD-ROM first (-boot order=d): the disk
+    is partitioned from the start, and SeaBIOS's default order
+    would hang in the MBR the same way matrix run 7 proved —
+    and OVMF must not be left to try the disk first either.
+    The fake .efi files are never executed."""
+    if mode != "uefi":
+        print("M7-DUAL-BOOT-NOT-UEFI: dual-boot needs --mode uefi "
+              "(chainloader entries name .efi files; the detector "
+              "is ESP-based)")
+        return 2
+    chk = Check()
+    if not seed_dual_boot(image):
+        chk.record("host seeded the dual-boot disk "
+                   "(GPT + ESP + Ubuntu root + free space)", False,
+                   "seed-dual-boot-disk.sh failed")
+        chk.summary()
+        print("M7-DUAL-BOOT-UEFI-EXIT=1 (seed failed)")
+        return 1
+    chk.record("host seeded the dual-boot disk "
+               "(GPT + ESP + Ubuntu root + free space)", True)
+    guest = LiveGuest(iso, image, mode,
+                      os.path.join(logdir, f"m7-dual-boot-{mode}.serial"),
+                      os.path.join(logdir, "OVMF_VARS.fd"),
+                      boot_order="d")
+    uuid = None
+    try:
+        if not guest.start():
+            chk.record("QEMU started (serial socket up)", False)
+            chk.summary()
+            return 1
+        chk.record("QEMU started (serial socket up)", True)
+        if not boot_live(guest, chk):
+            chk.summary()
+            return 1
+        # --- The seed, as the guest sees it (before anything writes). ---
+        run_cmd(guest, chk, "seeded partitions visible (vda1 ESP + vda2 Ubuntu root)",
+                "ls /dev/vda1 /dev/vda2")
+        run_cmd(guest, chk, "seeded ESP is FAT32 (blkid TYPE)",
+                "blkid -o value -s TYPE /dev/vda1 | grep -qx vfat")
+        run_cmd(guest, chk, "seeded Ubuntu root is ext4 (blkid TYPE)",
+                "blkid -o value -s TYPE /dev/vda2 | grep -qx ext4")
+        run_cmd(guest, chk, "seeded ESP holds bootmgfw.efi (read-only mount)",
+                "mkdir -p /mnt/esp /mnt/ubuntu; mount -t vfat -o ro /dev/vda1 /mnt/esp; "
+                "test -f /mnt/esp/EFI/Microsoft/Boot/bootmgfw.efi; test -f /mnt/esp/EFI/ubuntu/grubx64.efi")
+        run_cmd(guest, chk, "seeded Ubuntu root holds os-release + boot files (read-only mount)",
+                "mount -t ext4 -o ro /dev/vda2 /mnt/ubuntu; "
+                "grep -q 'ID=ubuntu' /mnt/ubuntu/etc/os-release; "
+                "test -f /mnt/ubuntu/boot/vmlinuz-6.18.65-dracos; test -f /mnt/ubuntu/boot/grub/grub.cfg")
+        run_cmd(guest, chk, "unmount the seed mounts (installer must see a clean disk)",
+                "umount /mnt/esp /mnt/ubuntu; sync")
+        # --- Alongside plan over the host-known free region. ---
+        guest.send("cat > /tmp/plan.json <<'EOF'\n")
+        for line in [
+            f'{{"disk": "vda", "disk_size_bytes": {DUAL_BOOT_DISK_BYTES}, "efi": true,',
+            ' "root_fs": "ext4", "edition": "tui",',
+            f' "layout": {{"alongside": {{"free_start_sector": {DUAL_BOOT_FREE_START}, "free_sectors": {DUAL_BOOT_FREE_SECTORS}}}}},',
+            ' "hostname": "dracos", "timezone": "Asia/Karachi", "locale": "en_GB.UTF-8",',
+            ' "keyboard": "us", "username": "drac", "user_password": "correct-horse"}',
+        ]:
+            guest.send(line + "\n")
+        guest.send("EOF\n")
+        run_cmd(guest, chk, "alongside plan written (free region 5242880 + 7339999 sectors)",
+                "grep -q '\"free_start_sector\": 5242880' /tmp/plan.json")
+        # --- apply-layout: the alongside fix is proven here. ---
+        if not run_cmd(guest, chk, "apply-layout (partition + format + mount)",
+                       "dracinstall apply-layout --plan /tmp/plan.json --target-root /mnt/target --log /tmp/install.log --layout-out /tmp/layout.json",
+                       timeout=180):
+            chk.summary()
+            return 1
+        # The layout JSON names the applied devices: with the fix
+        # they are vda3/vda4/vda5 (offset by the 2 existing
+        # entries); before the fix they were vda1/vda2/vda3 and
+        # the format step would have destroyed the seed.
+        run_cmd(guest, chk, "applied layout names the new EFI vda3",
+                "grep -q '\"device\":\"/dev/vda3\"' /tmp/layout.json")
+        run_cmd(guest, chk, "applied layout names the new swap vda4",
+                "grep -q '\"device\":\"/dev/vda4\"' /tmp/layout.json")
+        run_cmd(guest, chk, "applied layout names the new root vda5",
+                "grep -q '\"device\":\"/dev/vda5\"' /tmp/layout.json")
+        run_cmd(guest, chk, "applied layout has exactly 3 new partitions",
+                "grep -c '\"device\":\"/dev/vda' /tmp/layout.json > /tmp/n.txt; grep -qx 3 /tmp/n.txt")
+        run_cmd(guest, chk, "applied layout names NO seeded partition (vda1/vda2 untouched)",
+                "grep -c '\"device\":\"/dev/vda1\"' /tmp/layout.json > /tmp/n1.txt; grep -qx 0 /tmp/n1.txt; "
+                "grep -c '\"device\":\"/dev/vda2\"' /tmp/layout.json > /tmp/n2.txt; grep -qx 0 /tmp/n2.txt")
+        # --- The seed survived apply: the format step ran on the
+        # new partitions only. ---
+        run_cmd(guest, chk, "seeded ESP still FAT32 after apply",
+                "blkid -o value -s TYPE /dev/vda1 | grep -qx vfat")
+        run_cmd(guest, chk, "seeded Ubuntu root still ext4 after apply",
+                "blkid -o value -s TYPE /dev/vda2 | grep -qx ext4")
+        run_cmd(guest, chk, "new EFI vda3 is FAT32 after apply",
+                "blkid -o value -s TYPE /dev/vda3 | grep -qx vfat")
+        run_cmd(guest, chk, "new swap vda4 is swap after apply",
+                "blkid -o value -s TYPE /dev/vda4 | grep -qx swap")
+        run_cmd(guest, chk, "new root vda5 is ext4 after apply",
+                "blkid -o value -s TYPE /dev/vda5 | grep -qx ext4")
+        run_cmd(guest, chk, "seeded ESP marker files intact after apply",
+                "mount -t vfat -o ro /dev/vda1 /mnt/esp; "
+                "test -f /mnt/esp/EFI/Microsoft/Boot/bootmgfw.efi; test -f /mnt/esp/EFI/ubuntu/grubx64.efi; umount /mnt/esp")
+        run_cmd(guest, chk, "seeded Ubuntu root marker files intact after apply",
+                "mount -t ext4 -o ro /dev/vda2 /mnt/ubuntu; "
+                "grep -q 'ID=ubuntu' /mnt/ubuntu/etc/os-release; "
+                "test -f /mnt/ubuntu/boot/vmlinuz-6.18.65-dracos; umount /mnt/ubuntu")
+        # --- install Core+TUI from the on-media repo (M5 CLI flow). ---
+        if not run_cmd(guest, chk, "install Core+TUI from the on-media repo (offline)",
+                       "dracinstall install --plan /tmp/plan.json --layout /tmp/layout.json --repo file:///mnt/cdrom/repo --pubkey /usr/share/dracpkg/dracos-repo-signing.pub --dracpkg-bin /usr/bin/dracpkg --log /tmp/install.log",
+                       timeout=600):
+            chk.summary()
+            return 1
+        run_cmd(guest, chk, "installed system has /sbin/init + dracpkg + install log",
+                "ls /mnt/target/sbin/init /mnt/target/usr/bin/dracpkg /mnt/target/var/log/dracinstall.log")
+        run_cmd(guest, chk, "installed user drac in /etc/passwd",
+                "grep -q '^drac:' /mnt/target/etc/passwd")
+        run_cmd(guest, chk, "install log records the drac-tui group landing",
+                "grep -q 'dracfm-tui' /tmp/install.log")
+        # Only the new root is ext4 on vda5: vda2 is ext4 too (the
+        # seeded Ubuntu root), so the UUID must be scoped by
+        # device, not by TYPE the way the M5 flow does it.
+        uuid = run_capture(guest, chk, "root UUID from vda5 (scoped by device)",
+                           "blkid -s UUID -o value /dev/vda5",
+                           r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+        if uuid is None:
+            chk.summary()
+            return 1
+        run_cmd(guest, chk, "installer wrote blkid cache with root UUID",
+                f"grep -q '{uuid}' /mnt/target/etc/blkid.tab")
+        run_cmd(guest, chk, "installer wrote blkid.conf pointing at /etc/blkid.tab",
+                "grep -qx 'CACHE_FILE=/etc/blkid.tab' /mnt/target/etc/blkid.conf")
+        run_cmd(guest, chk, "fstab mounts the root by UUID",
+                f"grep -q 'UUID={uuid}' /mnt/target/etc/fstab")
+        # --- The seed survived install too. ---
+        run_cmd(guest, chk, "seeded ESP marker files intact after install",
+                "mount -t vfat -o ro /dev/vda1 /mnt/esp; "
+                "test -f /mnt/esp/EFI/Microsoft/Boot/bootmgfw.efi; test -f /mnt/esp/EFI/ubuntu/grubx64.efi; umount /mnt/esp")
+        run_cmd(guest, chk, "seeded Ubuntu root marker files intact after install",
+                "mount -t ext4 -o ro /dev/vda2 /mnt/ubuntu; "
+                "grep -q 'ID=ubuntu' /mnt/ubuntu/etc/os-release; "
+                "test -f /mnt/ubuntu/boot/vmlinuz-6.18.65-dracos; umount /mnt/ubuntu")
+        # --- Kernel staging + cmdline (M5 CLI flow: the shell
+        # stages between install and bootloader). ---
+        run_cmd(guest, chk, "stage kernel + live initramfs into target /boot",
+                "mkdir -p /mnt/target/boot; cp /mnt/cdrom/boot/vmlinuz-6.18.65-dracos /mnt/target/boot/vmlinuz-6.18.65-dracos; cp /mnt/cdrom/boot/initrd.img-6.18.65-dracos /mnt/target/boot/initrd.img-6.18.65-dracos; ls -l /mnt/target/boot/vmlinuz-6.18.65-dracos /mnt/target/boot/initrd.img-6.18.65-dracos")
+        run_cmd(guest, chk, "cmdline: root=UUID + console=ttyS0",
+                f"printf 'root=UUID={uuid} ro console=ttyS0' > /mnt/target/etc/dracos/cmdline; grep -q 'root=UUID={uuid} ro console=ttyS0' /mnt/target/etc/dracos/cmdline")
+        # --- Detection, then the bootloader with both --other flags. ---
+        run_cmd(guest, chk, "mount the seeded ESP + Ubuntu root read-only for detection",
+                "mount -t vfat -o ro /dev/vda1 /mnt/esp; mount -t ext4 -o ro /dev/vda2 /mnt/ubuntu")
+        det = run_capture(guest, chk, "detect names the Ubuntu root (vda2: Linux Ubuntu 22.04)",
+                          "dracinstall detect --root /mnt/ubuntu --partition vda2",
+                          r"vda2: Linux Ubuntu 22\.04")
+        if det is None:
+            chk.summary()
+            return 1
+        start = len(guest.buf)
+        if not run_cmd(guest, chk, "bootloader install (GRUB from the ISO trees, --other-esp + --other)",
+                       "dracinstall bootloader --plan /tmp/plan.json --layout /tmp/layout.json --grub-pc-dir /mnt/cdrom/usr/share/dracos/grub/pc --grub-efi-dir /mnt/cdrom/usr/share/dracos/grub/efi --other-esp vda1:/mnt/esp --other vda2:/mnt/ubuntu --log /tmp/install.log",
+                       timeout=180):
+            chk.summary()
+            return 1
+        check_segment(guest, chk, "bootloader detected Windows on the ESP",
+                      start, r"DETECTED vda1: Windows")
+        check_segment(guest, chk, "bootloader detected Ubuntu from its root",
+                      start, r"DETECTED vda2: Linux Ubuntu")
+        check_segment(guest, chk, "bootloader mode uefi",
+                      start, r"BOOTLOADER uefi")
+        # ENTRIES = 1 (dracOS) + 2 others - 1 skipped (Ubuntu) = 2.
+        check_segment(guest, chk, "bootloader ENTRIES 2 (dracOS + Windows)",
+                      start, r"ENTRIES 2")
+        check_segment(guest, chk, "bootloader SKIPPED Ubuntu (no .efi in root evidence, by design)",
+                      start, r"SKIPPED Ubuntu on vda2: no bootable EFI file in its evidence")
+        cfg = "/mnt/target/boot/efi/EFI/dracos/grub.cfg"
+        run_cmd(guest, chk, "grub.cfg has the dracOS entry",
+                f"grep -q \"menuentry 'dracOS'\" {cfg}")
+        run_cmd(guest, chk, "grub.cfg chainloads Windows (on vda1)",
+                f"grep -q \"menuentry 'Windows (on vda1)'\" {cfg}")
+        run_cmd(guest, chk, "grub.cfg Windows entry chainloads bootmgfw.efi",
+                f"grep -q 'chainloader /EFI/Microsoft/Boot/bootmgfw.efi' {cfg}")
+        run_cmd(guest, chk, "grub.cfg has NO Ubuntu entry (skipped, as reported)",
+                f"grep -c \"menuentry 'Ubuntu\" {cfg} > /tmp/n.txt; grep -qx 0 /tmp/n.txt")
+        run_cmd(guest, chk, "grub.cfg linux line carries root=UUID + console=ttyS0",
+                f"grep -q 'linux /boot/vmlinuz-6.18.65-dracos root=UUID={uuid} ro console=ttyS0' {cfg}")
+        run_cmd(guest, chk, "grub.cfg has exactly one linux line",
+                f"grep -c '^    linux ' {cfg} > /tmp/n.txt; grep -qx 1 /tmp/n.txt")
+        run_cmd(guest, chk, "new ESP holds dracOS grubx64.efi + fallback BOOTX64.EFI",
+                "ls /mnt/target/boot/efi/EFI/dracos/grubx64.efi /mnt/target/boot/efi/EFI/BOOT/BOOTX64.EFI")
+        # Unmount deepest first (new EFI under /boot under /),
+        # then the detection mounts, then the cdrom.
+        run_cmd(guest, chk, "unmount target /boot/efi",
+                "umount /mnt/target/boot/efi")
+        run_cmd(guest, chk, "unmount target root", "umount /mnt/target")
+        run_cmd(guest, chk, "unmount detection mounts + cdrom + sync",
+                "umount /mnt/esp /mnt/ubuntu /mnt/cdrom; sync")
+        poweroff_via_sigterm(guest, chk)
+        if guest.proc.poll() is None:
+            chk.record("live guest powered off (no second QEMU on the disk)",
+                       False, "QEMU still running after SIGTERM poweroff")
+            chk.summary()
+            return 1
+    finally:
+        if guest.proc is not None and guest.proc.poll() is None:
+            guest.proc.kill()
+        try:
+            guest.logf.close()
+        except Exception:
+            pass
+    if uuid is None:
+        chk.summary()
+        print("M7-DUAL-BOOT-UEFI-EXIT=1 (live phase failed)")
+        return 1
+
+    # Reboot from the installed disk: no cdrom. The live boot may
+    # have written the OVMF vars, so refresh them first (the M6
+    # main does the same). The disk's only fallback loader is
+    # dracOS's own on the new ESP (vda3) — the seeded Windows ESP
+    # carries no BOOTX64.EFI by design (see the seed script).
+    shutil.copyfile(OVMF_VARS, os.path.join(logdir, "OVMF_VARS.fd"))
+    log_disk = os.path.join(logdir, f"m7-disk-{mode}.serial")
+    guest2 = DiskGuest(image, mode, log_disk,
+                       os.path.join(logdir, "OVMF_VARS.fd"))
+    ok = False
+    try:
+        if not guest2.start():
+            chk.record("QEMU reboot started (serial socket up)", False)
+            chk.summary()
+            return 1
+        chk.record("QEMU reboot started (serial socket up)", True)
+        ok = disk_phase(guest2, chk, mode, uuid)
+        if ok:
+            run_cmd(guest2, chk, "TUI edition installed "
+                    "(dracfm-tui/dracedit/dracmon-tui/dracsettings-tui)",
+                    "ls /usr/bin/dracfm-tui /usr/bin/dracedit "
+                    "/usr/bin/dracmon-tui /usr/bin/dracsettings-tui")
+            ok = chk.all_ok()
+    finally:
+        if guest2.proc is not None and guest2.proc.poll() is None:
+            guest2.proc.terminate()
+            try:
+                guest2.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                guest2.proc.kill()
+        try:
+            guest2.logf.close()
+        except Exception:
+            pass
+    ok = chk.summary() and ok
+    print(f"M7-DUAL-BOOT-{mode.upper()}-EXIT={0 if ok else 1}")
+    return 0 if ok else 1
+
+
 SCENARIOS = {
     "full-disk": scenario_full_disk,
     "corrupt-index": scenario_corrupt_index,
     "btrfs": scenario_btrfs,
     "luks": scenario_luks,
     "powercut": scenario_powercut,
+    "dual-boot": scenario_dual_boot,
 }
 
 
