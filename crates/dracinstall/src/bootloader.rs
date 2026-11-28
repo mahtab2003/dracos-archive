@@ -364,6 +364,23 @@ pub fn generate_grub_cfg(
 /// Run one GRUB tool, capturing its output. The command line
 /// is logged (it contains no secrets); on failure the error
 /// carries the tool's stderr tail.
+/// Arguments for the BIOS `grub-install` call. The `--directory`
+/// flag is load-bearing: grub-install resolves its module directory
+/// from the prefix baked in at GRUB build time, so without it the
+/// tool looks for modinfo.sh under the build host path and fails
+/// whenever the trees were staged elsewhere (live media, M5 run 4).
+fn bios_grub_install_args(cfg: &BootloaderConfig, boot_dir: &Path, disk_dev: &str) -> Vec<String> {
+    vec![
+        "--target=i386-pc".to_string(),
+        format!(
+            "--directory={}",
+            cfg.grub_pc_dir.join("lib/grub/i386-pc").display()
+        ),
+        format!("--boot-directory={}", boot_dir.display()),
+        disk_dev.to_string(),
+    ]
+}
+
 fn run_grub_tool(
     bin: &Path,
     args: &[String],
@@ -574,12 +591,26 @@ pub fn install_bootloader(
                     ),
                 ));
             }
+            // grub-install resolves its module directory from the
+            // prefix baked in at GRUB build time — on the live
+            // media the trees live under --grub-pc-dir instead, so
+            // pass --directory explicitly (M5 verify run 4: without
+            // it grub-install looked for modinfo.sh under the build
+            // host path and failed). Fail fast if the module dir
+            // is not there, naming the path.
+            let pc_modules = cfg.grub_pc_dir.join("lib/grub/i386-pc");
+            let pc_modinfo = pc_modules.join("modinfo.sh");
+            if !pc_modinfo.is_file() {
+                return Err(fail(
+                    "bootloader-bios",
+                    &format!(
+                        "GRUB i386-pc modules not found at {} (GRUB was not built, or --grub-pc-dir is wrong)",
+                        pc_modinfo.display()
+                    ),
+                ));
+            }
             let disk_dev = format!("/dev/{}", layout.disk);
-            let args = vec![
-                "--target=i386-pc".to_string(),
-                format!("--boot-directory={}", boot_dir.display()),
-                disk_dev,
-            ];
+            let args = bios_grub_install_args(cfg, &boot_dir, &disk_dev);
             run_grub_tool(&grub_install, &args, log, "bootloader-bios")?;
             // grub-install does not write grub.cfg: we do.
             let cfg_path = boot_dir.join("grub/grub.cfg");
@@ -633,10 +664,27 @@ pub fn install_bootloader(
                     &format!("create {}: {e}", efi_dir.display()),
                 )
             })?;
+            // grub-mkimage likewise resolves its module directory
+            // from the build-time prefix (M5 verify run 4: it looked
+            // for moddep.lst under the build host path and failed),
+            // so pass -d explicitly.
+            let efi_modules = cfg.grub_efi_dir.join("lib/grub/x86_64-efi");
+            let efi_moddep = efi_modules.join("moddep.lst");
+            if !efi_moddep.is_file() {
+                return Err(fail(
+                    "bootloader-uefi",
+                    &format!(
+                        "GRUB x86_64-efi modules not found at {} (GRUB was not built, or --grub-efi-dir is wrong)",
+                        efi_moddep.display()
+                    ),
+                ));
+            }
             let efi_bin = efi_dir.join("grubx64.efi");
             let mut args = vec![
                 "-O".to_string(),
                 "x86_64-efi".to_string(),
+                "-d".to_string(),
+                efi_modules.display().to_string(),
                 "-o".to_string(),
                 efi_bin.display().to_string(),
                 "-p".to_string(),
@@ -979,6 +1027,10 @@ mod tests {
         // Fake grub-mkimage: writes a PE file (MZ header) to -o.
         let tools = dir.join("tools");
         std::fs::create_dir_all(tools.join("bin")).unwrap();
+        // The installer pre-flights the module dir: the fake tree
+        // must carry moddep.lst, as the real GRUB tree does.
+        std::fs::create_dir_all(tools.join("lib/grub/x86_64-efi")).unwrap();
+        std::fs::write(tools.join("lib/grub/x86_64-efi/moddep.lst"), b"").unwrap();
         let mkimage = tools.join("bin/grub-mkimage");
         std::fs::write(
             &mkimage,
@@ -996,7 +1048,7 @@ mod tests {
         let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
         let cfg = BootloaderConfig {
             grub_pc_dir: dir.join("pc"),
-            grub_efi_dir: tools,
+            grub_efi_dir: tools.clone(),
             timeout_secs: 5,
             dry_run: false,
         };
@@ -1010,11 +1062,105 @@ mod tests {
         let cfg_text = std::fs::read_to_string(esp.join("EFI/dracos/grub.cfg")).unwrap();
         assert!(cfg_text.contains("menuentry 'dracOS'"));
         assert!(cfg_text.contains("linux /boot/vmlinuz-6.18.65-dracos root=UUID=ROOT-UUID ro"));
-        // The mkimage args carried the prefix and the modules.
+        // The mkimage args carried the prefix, the module dir and
+        // the modules.
         let args = std::fs::read_to_string(esp.join("EFI/dracos/grubx64.efi.args")).unwrap();
         assert!(args.contains("-p /EFI/dracos"), "{args}");
         assert!(args.contains("x86_64-efi"), "{args}");
         assert!(args.contains("search_fs_uuid"), "{args}");
+        // Regression (M5 verify run 4): grub-mkimage must be told
+        // where its modules live — it resolves them from the
+        // build-time prefix otherwise and fails off the live media.
+        assert!(
+            args.contains(&format!(
+                "-d {}",
+                tools.join("lib/grub/x86_64-efi").display()
+            )),
+            "{args}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bios_grub_install_args_point_at_the_given_pc_tree() {
+        // Regression (M5 verify run 4): grub-install must be told
+        // where its modules live — it resolves them from the
+        // build-time prefix otherwise and fails off the live media.
+        let cfg = BootloaderConfig {
+            grub_pc_dir: PathBuf::from("/mnt/cdrom/usr/share/dracos/grub/pc"),
+            ..BootloaderConfig::defaults()
+        };
+        let args = bios_grub_install_args(&cfg, Path::new("/mnt/target/boot"), "/dev/vda");
+        assert_eq!(
+            args,
+            vec![
+                "--target=i386-pc",
+                "--directory=/mnt/cdrom/usr/share/dracos/grub/pc/lib/grub/i386-pc",
+                "--boot-directory=/mnt/target/boot",
+                "/dev/vda",
+            ]
+        );
+    }
+
+    #[test]
+    fn install_bios_refuses_missing_pc_modules() {
+        // Regression (M5 verify run 4): grub-install failed in-guest
+        // because it looked for modinfo.sh under the GRUB build host
+        // path. The installer must fail fast naming the module dir
+        // instead of letting the tool fail cryptically.
+        let dir = scratch();
+        let target = dir.join("target");
+        std::fs::create_dir_all(target.join("boot")).unwrap();
+        std::fs::write(target.join("boot/vmlinuz-6.18.65-dracos"), b"k").unwrap();
+        std::fs::create_dir_all(target.join("etc/dracos")).unwrap();
+        std::fs::write(target.join("etc/dracos/cmdline"), "root=UUID=X ro\n").unwrap();
+        let tools = dir.join("pc");
+        std::fs::create_dir_all(tools.join("sbin")).unwrap();
+        std::fs::write(tools.join("sbin/grub-install"), b"").unwrap();
+        let mut plan = InstallPlan::guided("vda", 8 * 1024 * 1024 * 1024, false);
+        plan.user_password = "correct-horse".to_string();
+        let layout = bios_layout(target.clone());
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let cfg = BootloaderConfig {
+            grub_pc_dir: tools,
+            ..BootloaderConfig::defaults()
+        };
+        let err = install_bootloader(&plan, &layout, &[], &cfg, &log).unwrap_err();
+        assert!(err.contains("modinfo.sh"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_uefi_refuses_missing_efi_modules() {
+        // Mirror of the BIOS case (M5 verify run 4): grub-mkimage
+        // failed in-guest looking for moddep.lst under the build
+        // host path.
+        let dir = scratch();
+        let target = dir.join("target");
+        let esp = target.join("boot/efi");
+        std::fs::create_dir_all(esp.join("EFI")).unwrap();
+        std::fs::create_dir_all(target.join("boot")).unwrap();
+        std::fs::write(target.join("boot/vmlinuz-6.18.65-dracos"), b"kernel").unwrap();
+        std::fs::write(target.join("boot/initrd.img-6.18.65-dracos"), b"initrd").unwrap();
+        std::fs::create_dir_all(target.join("etc/dracos")).unwrap();
+        std::fs::write(
+            target.join("etc/dracos/cmdline"),
+            "root=UUID=ROOT-UUID ro\n",
+        )
+        .unwrap();
+        let tools = dir.join("tools");
+        std::fs::create_dir_all(tools.join("bin")).unwrap();
+        std::fs::write(tools.join("bin/grub-mkimage"), b"").unwrap();
+        let mut plan = InstallPlan::guided("vda", 8 * 1024 * 1024 * 1024, true);
+        plan.user_password = "correct-horse".to_string();
+        let layout = uefi_layout(target.clone());
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let cfg = BootloaderConfig {
+            grub_efi_dir: tools,
+            ..BootloaderConfig::defaults()
+        };
+        let err = install_bootloader(&plan, &layout, &[], &cfg, &log).unwrap_err();
+        assert!(err.contains("moddep.lst"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
