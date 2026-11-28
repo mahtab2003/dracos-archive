@@ -1,0 +1,165 @@
+# Phase 10 — All-Arch Bring-Up: Design
+
+Date: 2026-11-29 · Plan §10 Phase 10: "i686, aarch64, armv7, Pi images boot
+Core+TUI in QEMU; Pi image structure validated (real-Pi check is an owner
+checklist item)". Phase 9 DONE (gate run 2 green, P9-GATE-EXIT=0, report +
+commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
+
+## 0. What already exists (do not rebuild)
+
+- Cross GCCs (apt, gcc 11.4): `gcc-i686-linux-gnu`, `gcc-aarch64-linux-gnu`,
+  `gcc-arm-linux-gnueabihf`; `qemu-user-static`; QEMU system emulators
+  `qemu-system-i386`, `qemu-system-aarch64`, `qemu-system-arm` present.
+- Rust targets installed: `i686-unknown-linux-gnu`,
+  `aarch64-unknown-linux-gnu`, `armv7-unknown-linux-gnueabihf`
+  (rustc 1.100.0); `.cargo/config.toml` pins the three cross-gcc linkers.
+- Pinned sources on the VPS (`build/phase1/sources/`): linux-6.18.65,
+  glibc-2.44, binutils-2.45, busybox-1.36.1; kernel tree extracted at
+  `build/phase1/src/linux-6.18.65` with the x86_64 `.config` (1815 lines).
+- x86_64 pipeline proven end-to-end (Phases 1–9): sysroot glibc 2.44 +
+  libxcrypt 4.5.2, linker wrapper `x86_64-dracos-gcc`, cargo sysroot build
+  into `target-sysroot/release`, rootfs staging, live ISO, QEMU boot.
+
+## 1. Milestones
+
+| M | Deliverable | Gate evidence |
+|---|---|---|
+| M1 | i686: glibc 2.44 + libxcrypt + kernel 6.18.65-dracos (i386) + workspace cross-built + Core+TUI rootfs boots in `qemu-system-i386`, in-guest tests green | toolchain re-run, sysroot verify, QEMU boot serial + in-guest test counts |
+| M2 | aarch64: same, kernel `Image`, `qemu-system-aarch64 -M virt -cpu cortex-a57`, Core+TUI boots | same per-arch evidence |
+| M3 | armv7: same, kernel `zImage`, `qemu-system-arm -M virt -cpu cortex-a15`, Core+TUI boots | same per-arch evidence |
+| M4 | Pi images: aarch64 (Pi 3/4-class) + armv7 (Pi 2/3-class) disk images — FAT boot partition (`config.txt`, `cmdline.txt`, kernel image, `*.dtb`) + root partition with the Core+TUI rootfs; structure validated in QEMU (`-M raspi3b` where the machine exists) and by host-side partition/file inspection | image layout dump, file listing, QEMU boot attempt log |
+| M5 | Gate: per-arch regression (fmt, workspace host suite, sysroot verify per arch, QEMU boot per arch) + break-it + security review + PHASE10-REPORT.md + commit | gate log, report, commit |
+
+## 2. Per-arch recipe (M1–M3, same shape, only the triple changes)
+
+1. **C compiler:** glibc 2.44 requires GCC >= 12.1, so the gcc-11.4 cross
+   packages cannot build it. Install the matching gcc-12 cross package
+   (`gcc-12-i686-linux-gnu`, `gcc-12-aarch64-linux-gnu`,
+   `gcc-12-arm-linux-gnueabihf` — all available in jammy, candidate
+   12.3.0-1ubuntu1~22.04.3cross1). One `apt install` per milestone, only
+   the arch being brought up.
+1b. **Cross binutils 2.45 per arch (M1 finding):** glibc 2.44 configure
+   rejects the Ubuntu cross ld 2.38 ("2.38, bad") and SFrame needs
+   binutils >= 2.45 — the Phase 1 host binutils 2.45 in
+   `~/dracos/toolchain` does not cover cross targets. Build
+   `--target=<triple>-linux-gnu` binutils 2.45 into the same prefix
+   (`build-binutils-<arch>.sh`) and pass `LD=<triple>-ld` explicitly to
+   glibc configure (configure otherwise takes the ld path from
+   `gcc -print-prog-name=ld`, i.e. the /usr 2.38); keep
+   `~/dracos/toolchain/bin` first in PATH so gcc's collect2 also uses
+   the 2.45 ld/as at make time.
+1c. **Fresh kernel tree per arch (M1 finding):** the shared Phase 1 tree
+   is dirty with x86_64 build state and the kernel refuses `O=` builds
+   from a non-clean tree ("please run 'make ARCH=i386 mrproper'") —
+   mrproper would destroy the x86_64 .config/objects, so each non-x86_64
+   arch extracts its own pristine tree (`build/phase10/src/linux-6.18.65`)
+   and builds with `O=build/kernel-<arch>`. (Headers install from the
+   shared tree with `O=` works — 1014 headers — because it does not hit
+   the outputmakefile cleanliness check the same way.)
+2. **Kernel headers:** from the shared tree, `make ARCH=<arch>
+   headers_install INSTALL_HDR_PATH=$SYSROOT/usr` (no full kernel build
+   needed for headers). The x86_64 tree/config must stay intact: all
+   non-x86_64 kernel work uses a separate output dir (`O=build/kernel-<arch>`)
+   so the x86_64 `.config` and objects are never disturbed.
+3. **glibc 2.44:** `--host=<triple> --build=x86_64-linux-gnu
+   --with-headers=$SYSROOT/usr/include --enable-kernel=6.18
+   --disable-werror`, `CC=<triple>-gcc-12`, separate build dir
+   `build/glibc-<arch>`, `make -j2` in screen, install into
+   `sysroot/<arch>`. Layout note: glibc installs the loader to
+   `lib/` (i686: `ld-linux.so.2`) / `lib64/` (x86_64, aarch64) — the
+   sysroot-build scripts must use the arch's real loader path, not the
+   x86_64 one hardcoded in `build/phase3/build-sysroot.sh`.
+4. **libxcrypt 4.5.2** into the arch sysroot (same recipe as Phase 3 M4a,
+   cross-configured with the arch CC + `--sysroot`).
+5. **Rust linker wrapper** `<arch>-dracos-gcc` mirroring
+   `build/phase3/x86_64-dracos-gcc` (gcc-12 cross + `--sysroot` + the
+   sysroot lib dirs first — the `-L` flags are load-bearing, Phase 3
+   note). Cargo: `CARGO_TARGET_<TRIPLE>_LINKER=<wrapper>
+   CARGO_TARGET_DIR=$HOME/dracos/target-sysroot cargo build --release
+   --workspace --target <rust-target>` (one shared target dir is fine:
+   cargo separates by triple).
+6. **Rootfs:** stage the arch sysroot + arch Rust binaries + arch kernel
+   modules into `rootfs-<arch>` following the `rootfs-p7m6/x86_64`
+   layout; initramfs + kernel; boot in QEMU with serial console and run
+   the in-guest test set (dracsh/drac-coreutils/dracinit smoke, login).
+7. **Cleanup as we go:** glibc build dirs and kernel `O=` object trees
+   are deleted after the artefacts (sysroot, bzImage/Image/zImage,
+   modules) are staged — the VPS has 13 GB free and each arch's build
+   tree costs 2–4 GB. Only this project's own build artefacts may be
+   deleted, and only inside `~/dracos`.
+
+## 3. Arch-specific notes
+
+- **i686 (M1):** kernel `ARCH=i386`, `defconfig` + the Phase 1 tweaks
+  (VIRTIO_*, SERIAL_8250_CONSOLE, DEVTMPFS_MOUNT, BLK_DEV_INITRD,
+  RD_GZIP, TMPFS, IKCONFIG); `bzImage`. QEMU `-machine pc -m 256`.
+  Rust `i686-unknown-linux-gnu` is tier 2; `AtomicU64` is available
+  (cmpxchg8b on Pentium Pro+), but watch for 32-bit-only failures in
+  `dracnet`/`dracdisk` (pointer-width and `usize` assumptions) — the
+  cross-build will surface them; fix in code, never by stubbing.
+  32-bit loader is `ld-linux.so.2` in `sysroot/i686/lib`.
+- **aarch64 (M2):** kernel `ARCH=arm64`, `defconfig` + virtio/serial
+  tweaks; `Image` (not bzImage). QEMU `-M virt -cpu cortex-a57 -m 512`.
+  glibc `--host=aarch64-linux-gnu`; loader `ld-linux-aarch64.so.1`.
+  The x86_64 GRUB/UEFI live-media path does not transfer: aarch64 live
+  media (if wanted later) is a separate design — M2 proves boot, not ISO.
+- **armv7 (M3):** kernel `ARCH=arm`, `defconfig` + virtio tweaks;
+  `zImage`. QEMU `-M virt -cpu cortex-a15 -m 512`. glibc
+  `--host=arm-linux-gnueabihf`; loader `ld-linux-armhf.so.3`. Rust
+  target `armv7-unknown-linux-gnueabihf` (hard-float, matches the
+  gnueabihf toolchain).
+- **Pi images (M4):** the image is a partitioned disk image, not an ISO:
+  FAT32 boot partition + ext4 root. `config.txt` (arm_64bit, kernel
+  name, dtoverlays), `cmdline.txt` (root=PARTUUID, console=serial0),
+  kernel image (`kernel8.img` aarch64 / `kernel7.img` armv7), matching
+  `.dtb`. **Firmware blobs (`bootcode.bin`/`start*.elf`, Pi 4) are
+  proprietary Broadcom files dracOS cannot build from source** — the
+  image carries a documented fetch step (raspberrypi/firmware) and the
+  validation proves structure + boot under QEMU's `raspi3b` machine
+  where available; a real-Pi boot stays an owner checklist item
+  (plan §12.4). QEMU 6.2 on the VPS has `-M raspi3b` (aarch64/arm);
+  there is no `raspi4b` machine in QEMU 6.2, so Pi 4 boot is
+  structure-validated only.
+
+## 4. Risks / debt carried in
+
+- Disk: 13 GB free; 3 arches × (glibc build ~1 GB + kernel O= ~2.5 GB +
+  sysroot ~0.2 GB + rootfs ~0.15 GB + ISO/image ~0.3 GB). Clean build
+  dirs per arch as §2.7 says; if free space drops under 5 GB, stop and
+  report (old run ISOs 18–23 on the VPS, ~1.6 GB, are this project's
+  artefacts and may be removed — they are preserved locally — but only
+  by an explicit decision, recorded in STATUS.md).
+- RAM: 956 MB; kernel `-j2`, cargo `-j2`, QEMU guests ≤512 MB; never
+  run a kernel build and a cargo build at the same time.
+- glibc 2.44 has 5 CVEs (Phase 4 debt, none exploitable as shipped;
+  upgrade to 2.45 is maintenance debt) — the same glibc ships on all
+  arches, so the debt does not multiply.
+- The TUI (`dractui`) and `dracsh` regex engine are arch-neutral Rust,
+  but the in-guest tests must actually run on each arch — a host-side
+  `qemu-user-static` smoke run is not a boot proof.
+- `dracinstall`/live ISO per arch is OUT of scope for Phase 10: the
+  plan asks for Core+TUI boot in QEMU + Pi image structure. Installer
+  media for non-x86_64 arches is Phase 14/20 work (or a Phase 10
+  stretch goal only if M1–M4 land early).
+
+## 5. Test plan per arch (M1–M3)
+
+- Toolchain: C + Rust hello-worlds compile and run (qemu-user-static
+  where needed), correct output — extend `build/phase1/toolchain-test.sh`
+  or write a per-arch equivalent.
+- Sysroot verify: `readelf` linkage (all binaries NEEDED on sysroot
+  libc only), max GLIBC version ≤ 2.44, loader smoke run of dracsh
+  under the arch loader via qemu-user-static.
+- QEMU boot: kernel banner, dracinit PID 1, multi-user target, login
+  as drac (uid 1000), dracsh smoke, TUI binaries present and runnable
+  (`dracfm-tui --help` or equivalent non-interactive probe).
+- Break-it (per phase gate): corrupt initramfs, missing rootfs file,
+  QEMU kill mid-boot + reboot, wrong-arch binary exec (must fail
+  cleanly, not crash the guest).
+
+## 6. Order of work
+
+M1 i686 first (closest to x86_64: same PC machine, same GRUB/BIOS
+story, smallest delta). Then M2 aarch64, M3 armv7, M4 Pi images, M5 gate.
+One arch's build finishes (artefacts staged, build dirs cleaned) before
+the next arch's build starts — never two kernel builds at once on this VPS.
