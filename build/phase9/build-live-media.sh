@@ -498,6 +498,10 @@ mkpkg() { # mkpkg <name> <version> <binary> <dest-in-package> [extra-tree extra-
     echo "description = \"Phase 9 M5 live media (real workspace-crate binary)\""
     echo "license = \"GPL-3.0-or-later\""
   } > "$dir/manifest.toml"
+  # v1 manifests are printable-ASCII-only (manifest.rs) — a non-ASCII
+  # description fails the whole repo build at dracpkg. Fail fast here.
+  LC_ALL=C grep -q '[^ -~]' "$dir/manifest.toml" \
+    && { echo "$name: manifest.toml is not printable ASCII (dracpkg v1 manifests are ASCII-only)"; FAIL=1; return 1; }
   cp "$bin" "$dir/$dest"
   chmod 755 "$dir/$dest"
   if [ -n "${5:-}" ]; then
@@ -538,9 +542,14 @@ mkpkg_glibc() { # the C runtime closure every Core binary links.
   rm -rf "$dir"; mkdir -p "$dir/lib64" "$dir/usr/lib" "$dir/usr/share/doc/$name"
   {
     echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
-    echo "description = \"glibc 2.44 runtime (loader, libc, NSS, support libs) + libcrypt.so.1 (libxcrypt) + libgcc_s.so.1 (GCC runtime) — the C runtime closure every Core binary links\""
+    echo "description = \"glibc 2.44 runtime (loader, libc, NSS, support libs) + libcrypt.so.1 (libxcrypt) + libgcc_s.so.1 (GCC runtime) - the C runtime closure every Core binary links\""
     echo "license = \"LGPL-2.1-or-later\""
   } > "$dir/manifest.toml"
+  # v1 manifests are printable-ASCII-only (manifest.rs) — the em-dash
+  # in this description cost build run 12 its whole repo (dracpkg
+  # rejected line 4 once the version fix unmasked it). Fail fast here.
+  LC_ALL=C grep -q '[^ -~]' "$dir/manifest.toml" \
+    && { echo "glibc: manifest.toml is not printable ASCII (dracpkg v1 manifests are ASCII-only)"; FAIL=1; return 1; }
   cp -L "$SYSROOT/lib64/"* "$dir/lib64/" \
     || { echo "glibc: sysroot lib64 copy failed"; FAIL=1; return 1; }
   [ -e "$SYSROOT/usr/lib/libcrypt.so.1" ] \
