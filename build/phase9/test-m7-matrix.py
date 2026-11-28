@@ -206,19 +206,42 @@ def drive_to_summary(guest, chk, repo=None, fs_down=0):
 
 def quit_tui_expect_failed(guest, chk, reason_needle):
     """Ctrl-C out of the TUI and expect the exit lines: the
-    quit line naming the step, and INSTALL-FAILED carrying
-    `reason_needle` (plain stdout after the terminal is left,
-    so an exact substring match is right here). Then prove
-    the shell is back. Returns True iff all three hold."""
+    quit line naming the step, an INSTALL-FAILED line, and the
+    reason somewhere in that line. The reason is checked as a
+    separate substring AFTER the INSTALL-FAILED marker, not
+    adjacent to it: the engine-failure path reports the full
+    error chain ("INSTALL-FAILED packages-update: ... exited
+    exit status: 1: dracpkg update: index signature
+    verification failed"), so "INSTALL-FAILED <reason>"
+    contiguously never appears (matrix run 1, 35/36 — a driver
+    bug, not a product defect). The region starts at the quit
+    (captured before Ctrl-C), so a reason shown earlier on the
+    Summary screen cannot pass it. Then prove the shell is
+    back. Returns True iff all hold."""
     start = len(stripped_text(guest.buf))
     guest.send("\x03")
     ok = wait_substring(guest, "INSTALLER-QUIT step=Summary", 30, start)
     chk.record("exit line names the Summary step", ok)
     if not ok:
         return False
-    ok = wait_substring(guest, f"INSTALL-FAILED {reason_needle}", 30, start)
-    chk.record(f"exit line reports INSTALL-FAILED ({reason_needle})", ok)
+    ok = wait_substring(guest, "INSTALL-FAILED", 30, start)
+    chk.record("exit line reports INSTALL-FAILED", ok)
     if not ok:
+        return False
+    # The reason must follow the INSTALL-FAILED marker in the
+    # post-quit region (the region holds only the two exit
+    # lines and the shell echo, so this is the same line).
+    end = time.time() + 30
+    found = False
+    while time.time() < end:
+        region = stripped_text(guest.buf)[start:]
+        i = region.find("INSTALL-FAILED")
+        if i >= 0 and reason_needle in region[i:]:
+            found = True
+            break
+        guest._pump(0.2)
+    chk.record(f"exit line reports INSTALL-FAILED ({reason_needle})", found)
+    if not found:
         return False
     guest.send("echo M7-SHELL-BACK\n")
     ok = guest.expect("\r\nM7-SHELL-BACK\r\n", timeout=30)
