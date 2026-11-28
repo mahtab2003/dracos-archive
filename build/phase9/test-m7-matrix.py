@@ -71,6 +71,16 @@ Driver facts that are NOT product defects (recorded, not hidden):
   unencrypted Erase has 1024 MiB fixed (swap) + 1536 MiB
   minimum root for the TUI edition = 2560 MiB needed, so a
   2048 MiB disk refuses and a 3 GiB disk would pass.
+- SeaBIOS tries the hard disk before the CD-ROM, and a
+  partitioned-but-bootloader-less disk traps it: a valid
+  0x55AA MBR with zeroed boot code makes SeaBIOS print
+  "Booting from Hard Disk..." and hang — no fall-through to
+  the CD, no serial output, QEMU alive (matrix run 7). Any
+  live boot over a partitioned disk must force CD-ROM first
+  (LiveGuest boot_order="d"); this is a harness boot-order
+  fact, not a product defect — the partial disk has no
+  bootloader yet by design, and on real hardware the live
+  media is booted by the firmware's own boot order.
 
 Usage:
   test-m7-matrix.py --scenario NAME --iso ISO [--mode bios|uefi]
@@ -943,11 +953,17 @@ def scenario_powercut(iso, image, mode, logdir):
     apply-phase install log copied, but no cmdline, no fstab
     and no grub.cfg — before the full TUI install runs again
     on the same disk and the installed system boots from it.
-    The BIOS erase layout is swap vda1, root vda2."""
+    Both live boots force CD-ROM first (-boot order=d): the
+    second boot's disk is partitioned, and SeaBIOS's default
+    order tries it first and hangs in the zeroed MBR boot code
+    (matrix run 7 — 0 serial bytes, socket up, "Booting from
+    Hard Disk..." then nothing). The BIOS erase layout is swap
+    vda1, root vda2."""
     chk = Check()
     guest = LiveGuest(iso, image, mode,
                       os.path.join(logdir, f"m7-powercut-{mode}.serial"),
-                      os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None)
+                      os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None,
+                      boot_order="d")
     uuid = None
     try:
         if not guest.start():
@@ -1022,10 +1038,13 @@ def scenario_powercut(iso, image, mode, logdir):
         return 1
 
     # --- Second live boot on the SAME image: inspect the
-    # partial install, then re-install over it. ---
+    # partial install, then re-install over it. CD-ROM first:
+    # the disk is partitioned now, and SeaBIOS's default order
+    # hangs in the zeroed MBR (see the docstring / run 7). ---
     guest2 = LiveGuest(iso, image, mode,
                        os.path.join(logdir, f"m7-powercut-reboot-{mode}.serial"),
-                       os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None)
+                       os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None,
+                       boot_order="d")
     try:
         if not guest2.start():
             chk.record("QEMU reboot started (serial socket up)", False)

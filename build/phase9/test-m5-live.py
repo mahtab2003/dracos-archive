@@ -151,14 +151,24 @@ def wait_socket(sock_path, timeout=20):
 
 
 class LiveGuest(phase2.Guest):
-    """Boots the live ISO off the cdrom with a blank virtio target disk."""
+    """Boots the live ISO off the cdrom with a blank virtio target disk.
 
-    def __init__(self, iso, image, mode, log_path, vars_copy=None):
+    `boot_order` (e.g. "d") forces QEMU's boot order; None keeps
+    SeaBIOS's default (hard disk first). A partitioned target disk
+    traps the default: SeaBIOS reads a valid 0x55AA MBR, prints
+    "Booting from Hard Disk..." and jumps into the zeroed MBR boot
+    code, which never returns and never falls through to the CD —
+    the guest then sits silent with the socket up (matrix run 7).
+    A live boot over a partitioned disk must pass order="d"."""
+
+    def __init__(self, iso, image, mode, log_path, vars_copy=None,
+                 boot_order=None):
         super().__init__(initrd="", log_path=log_path)
         self.iso = iso
         self.image = image
         self.mode = mode
         self.vars_copy = vars_copy
+        self.boot_order = boot_order
 
     def start(self):
         if os.path.exists(SOCK_LIVE):
@@ -172,6 +182,8 @@ class LiveGuest(phase2.Guest):
             "-monitor", "none",
             "-net", "none",
         ]
+        if self.boot_order is not None:
+            cmd += ["-boot", f"order={self.boot_order}"]
         if self.mode == "uefi":
             cmd += [
                 "-drive", f"file={OVMF_CODE},if=pflash,format=raw,unit=0,readonly=on",
