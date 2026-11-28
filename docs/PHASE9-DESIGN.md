@@ -493,6 +493,14 @@ the disk.
   manual) → encryption → user/timezone → edition →
   summary → progress → done/reboot; host pty e2e +
   in-guest run over the serial console.
+  - VERIFY RUN 4 (2026-11-28, M6-VERIFY-EXIT=0 — M6 DONE):
+    BIOS 73/73, UEFI 74/74 (live + disk). Run-3 fixes
+    genuinely verified in both modes: drac-tui group
+    installs, Done screen, INSTALL-COMPLETE, kernel +
+    initramfs staged into target /boot, disk boot to
+    getty + shell, login uid=1000(drac), blkid resolves
+    the root UUID, TUI edition binaries on the installed
+    root. Run-21 ISO 269,852,672 B, md5 53889dc9….
 - **M7 — Gate.** Full QEMU end-to-end matrix: install
   Core+TUI to a blank disk (ext4, btrfs, LUKS), reboot
   from disk to login; dual-boot scenario (pre-seeded
