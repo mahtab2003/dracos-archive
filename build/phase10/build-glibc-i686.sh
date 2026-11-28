@@ -34,6 +34,9 @@ prep() {
   # PATH has ~/dracos/toolchain/bin first, so this resolves to the
   # Phase 10 cross binutils 2.45. The same PATH-first order makes
   # gcc's collect2 use the 2.45 ld/as at make time.
+  # CET is x86_64/x32 only — glibc 2.44 configure enables it by default
+  # on x86 when the compiler supports it, then errors on i386
+  # ("CET is only supported on x86_64 or x32"). i686 has no CET.
   LD=i686-linux-gnu-ld \
   "$SRC/glibc-2.44/configure" \
     --prefix=/usr \
@@ -41,6 +44,7 @@ prep() {
     --build=x86_64-linux-gnu \
     --with-headers="$SYSROOT/usr/include" \
     --enable-kernel=6.18 \
+    --disable-cet \
     --disable-werror >"$LOG.configure" 2>&1
   echo "configure exit=$? (log: $LOG.configure)"
   tail -5 "$LOG.configure"
