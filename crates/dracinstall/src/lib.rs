@@ -18,10 +18,12 @@
 pub mod apply;
 pub mod bootloader;
 pub mod dualboot;
+pub mod engine;
 pub mod fstab;
 pub mod install;
 pub mod log;
 pub mod plan;
 pub mod plan_json;
 pub mod probe;
+pub mod progress;
 pub mod tui;

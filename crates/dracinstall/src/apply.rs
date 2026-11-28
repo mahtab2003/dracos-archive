@@ -40,6 +40,9 @@ use dracdisk::{detect_table, PartitionTable};
 
 use crate::log::InstallLog;
 use crate::plan::{validate_layout, Filesystem, InstallPlan, LayoutKind, PartitionSpec};
+use crate::progress::{
+    emit, ProgressEvent, ProgressSender, PHASE_FORMAT, PHASE_MOUNT, PHASE_PARTITION,
+};
 
 /// Alignment for partition starts: 1 MiB, the same alignment
 /// `sgdisk` uses by default.
@@ -334,6 +337,10 @@ pub struct ApplyConfig {
     pub tool_dir: Option<PathBuf>,
     /// Where the target tree is mounted (e.g. `/mnt/dracos-install`).
     pub target_root: PathBuf,
+    /// Where the install engine sends progress events (M6):
+    /// `Started`/`Finished` per phase, `Detail` per partition.
+    /// `None` means "no front-end attached".
+    pub progress: Option<ProgressSender>,
     /// Print the steps without touching any disk.
     pub dry_run: bool,
 }
@@ -346,6 +353,7 @@ impl ApplyConfig {
             proc_root: PathBuf::from("/proc"),
             tool_dir: None,
             target_root,
+            progress: None,
             dry_run,
         }
     }
@@ -879,6 +887,7 @@ pub fn apply_layout(
         });
     }
     // --- 5. write the partition table ---
+    emit(&cfg.progress, ProgressEvent::Started(PHASE_PARTITION));
     {
         let mut dev = OpenOptions::new()
             .read(true)
@@ -940,6 +949,8 @@ pub fn apply_layout(
         true,
         &format!("{} table written to {disk_dev}", kind.name()),
     );
+    emit(&cfg.progress, ProgressEvent::Finished(PHASE_PARTITION));
+    emit(&cfg.progress, ProgressEvent::Started(PHASE_FORMAT));
     // --- 6. kernel re-read + wait for the partition nodes ---
     let ops_cfg = cfg.ops_config();
     reread_partition_table(&disk_path, &ops_cfg).map_err(|e| fail("reread-partitions", &e))?;
@@ -963,6 +974,18 @@ pub fn apply_layout(
     // --- 7. format each partition ---
     let passphrase = plan.encryption_passphrase.clone();
     for a in applied.iter_mut() {
+        // One detail line per partition, so a front-end can
+        // show what is being formatted right now (never a
+        // secret: device, filesystem and mount point only).
+        emit(
+            &cfg.progress,
+            ProgressEvent::Detail(format!(
+                "Formatting {} as {} ({})",
+                a.raw_device,
+                a.spec.fs.name(),
+                a.spec.mountpoint.as_deref().unwrap_or("swap")
+            )),
+        );
         let dev = Path::new(&a.raw_device);
         match a.spec.fs {
             Filesystem::Swap => {
@@ -1054,6 +1077,8 @@ pub fn apply_layout(
         }
     }
     // --- 8. mount the target tree (parents before children) ---
+    emit(&cfg.progress, ProgressEvent::Finished(PHASE_FORMAT));
+    emit(&cfg.progress, ProgressEvent::Started(PHASE_MOUNT));
     std::fs::create_dir_all(&cfg.target_root).map_err(|e| {
         fail(
             "mount-target",
@@ -1081,6 +1106,7 @@ pub fn apply_layout(
         .map_err(|e| fail("mount", &e))?;
         let _ = log.record("mount", true, &format!("{} on {}", a.device, dir.display()));
     }
+    emit(&cfg.progress, ProgressEvent::Finished(PHASE_MOUNT));
     // --- 9. the install log survives on the target root ---
     let target_log = cfg.target_root.join("var/log/dracinstall.log");
     if let Some(parent) = target_log.parent() {

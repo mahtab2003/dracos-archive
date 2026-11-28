@@ -19,6 +19,19 @@
 //! until the engine is wired in (step 2): it says so plainly and
 //! Esc returns to Summary — no fake progress is ever shown.
 //!
+//! Step 2 (this file): the engine IS wired in. Enter on Summary
+//! starts the install in a worker thread (owned by `cmd_tui` in
+//! `main.rs`); the engine reports [`ProgressEvent`]s over a
+//! channel and [`TuiState::apply_progress`] folds them into the
+//! progress model below, which [`TuiState::draw_progress`]
+//! renders as a live step list. Success moves the machine to
+//! Done; failure stays on Progress with the error shown, and
+//! Esc returns to Summary for a retry (re-running the install
+//! from the same plan is the documented recovery). While the
+//! engine runs, Esc is refused — only Ctrl-C aborts, and that
+//! kills the process with the engine thread, exactly like
+//! Ctrl-C on the `install` CLI.
+//!
 //! Key contract (all steps): Ctrl-C quits from anywhere; Esc goes
 //! back one step (from Welcome it quits); `q` quits only from
 //! Welcome, so a stray keypress mid-flow cannot abandon an install.
@@ -30,6 +43,10 @@ use dractui::widgets::{
     border, dialog, render_list, status_bar, ListItem, ListState, Rect, TextField,
 };
 use dractui::{Buffer, Cell, Key, Theme};
+
+use crate::plan::{validate, Edition, InstallPlan, LayoutKind};
+use crate::probe::DiskProbe;
+use crate::progress::{phase_label, ProgressEvent, ALL_PHASES};
 
 /// One screen of the installer flow, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,13 +166,93 @@ enum UserField {
     Hostname,
 }
 
+/// The state of one install phase in the Progress screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhaseState {
+    /// Not started yet.
+    Pending,
+    /// Running right now.
+    Running,
+    /// Finished.
+    Done,
+    /// Failed (the install stopped here).
+    Failed,
+}
+
+/// The live install progress: one state per engine phase, in
+/// install order, plus the current detail line and the failure
+/// message, if any. Pure data — the worker thread only sends
+/// [`ProgressEvent`]s; this struct is folded by
+/// [`TuiState::apply_progress`].
+#[derive(Debug, Clone)]
+pub struct ProgressState {
+    phases: Vec<(&'static str, PhaseState)>,
+    detail: Option<String>,
+    error: Option<String>,
+}
+
+impl ProgressState {
+    fn new() -> ProgressState {
+        ProgressState {
+            phases: ALL_PHASES
+                .iter()
+                .map(|p| (*p, PhaseState::Pending))
+                .collect(),
+            detail: None,
+            error: None,
+        }
+    }
+
+    /// Reset to all-pending (a retry after a failure).
+    fn reset(&mut self) {
+        *self = ProgressState::new();
+    }
+
+    /// The phase currently running, if any.
+    pub fn running(&self) -> Option<&'static str> {
+        self.phases
+            .iter()
+            .find(|(_, s)| *s == PhaseState::Running)
+            .map(|(p, _)| *p)
+    }
+
+    /// True once a phase has failed (the install stopped).
+    pub fn failed(&self) -> bool {
+        self.error.is_some()
+    }
+
+    /// True when every phase finished.
+    pub fn done(&self) -> bool {
+        self.phases.iter().all(|(_, s)| *s == PhaseState::Done)
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    pub fn detail(&self) -> Option<&str> {
+        self.detail.as_deref()
+    }
+
+    /// Test-only: the state of one phase, for assertions.
+    #[cfg(test)]
+    fn state_of(&self, phase: &str) -> Option<PhaseState> {
+        self.phases
+            .iter()
+            .find(|(p, _)| *p == phase)
+            .map(|(_, s)| *s)
+    }
+}
+
 /// The installer TUI state. Pure: no terminal, no disk, no secrets.
 #[derive(Debug)]
 pub struct TuiState {
     step: Step,
-    /// Display lines for the Disk step (one per candidate disk,
-    /// from `dracinstall probe` summaries). Empty means no disks.
-    disks: Vec<String>,
+    /// Candidate target disks, probed read-only before the
+    /// terminal is touched. The Disk step shows each probe's
+    /// summary line; the plan takes the name + size from the
+    /// selected probe (never parsed back out of the string).
+    disks: Vec<DiskProbe>,
     disk_sel: ListState,
     layout_sel: usize,
     encrypted: bool,
@@ -163,13 +260,18 @@ pub struct TuiState {
     username: TextField,
     hostname: TextField,
     edition_sel: usize,
+    /// Live install progress (Progress step).
+    progress: ProgressState,
+    /// Set when Enter on Summary confirms the install; the
+    /// `cmd_tui` loop takes it once and starts the worker.
+    install_requested: bool,
     /// One-line message shown above the status bar (errors, hints).
     message: Option<String>,
     quit: bool,
 }
 
 impl TuiState {
-    pub fn new(disks: Vec<String>) -> TuiState {
+    pub fn new(disks: Vec<DiskProbe>) -> TuiState {
         TuiState {
             step: Step::Welcome,
             disks,
@@ -180,6 +282,8 @@ impl TuiState {
             username: TextField::new(""),
             hostname: TextField::new(""),
             edition_sel: 1,
+            progress: ProgressState::new(),
+            install_requested: false,
             message: None,
             quit: false,
         }
@@ -197,8 +301,120 @@ impl TuiState {
         self.message.as_deref()
     }
 
-    pub fn selected_disk(&self) -> Option<&str> {
-        self.disks.get(self.disk_sel.selected).map(String::as_str)
+    pub fn selected_disk(&self) -> Option<&DiskProbe> {
+        self.disks.get(self.disk_sel.selected)
+    }
+
+    /// The live install progress (Progress step).
+    pub fn progress(&self) -> &ProgressState {
+        &self.progress
+    }
+
+    /// True once Enter on Summary confirmed the install and
+    /// the loop has not taken the request yet.
+    pub fn take_install_request(&mut self) -> bool {
+        let req = self.install_requested;
+        self.install_requested = false;
+        req
+    }
+
+    /// Build the install plan from this state: the selected
+    /// disk (name + probed size), the chosen layout, encryption,
+    /// user, hostname and edition. Secrets come from the
+    /// caller (read from files by `cmd_tui`, never typed here):
+    /// the user password is required, the LUKS passphrase is
+    /// required when encryption is on, the root password is
+    /// optional (absent means root stays locked). `efi` is the
+    /// machine's firmware, detected by the caller from
+    /// `/sys/firmware/efi`. Validation errors are returned, not
+    /// shown — the caller displays them on Summary.
+    ///
+    /// Alongside and Manual layouts are refused here: the TUI
+    /// collects no free region (alongside) and no partition
+    /// list (manual) yet, so there is no honest plan to build
+    /// — the CLI covers them until the TUI grows those steps.
+    pub fn to_plan(
+        &self,
+        efi: bool,
+        user_password: String,
+        passphrase: Option<String>,
+        root_password: Option<String>,
+    ) -> Result<InstallPlan, Vec<String>> {
+        let disk = self
+            .selected_disk()
+            .ok_or_else(|| vec!["no disk selected".to_string()])?;
+        let layout = match self.layout() {
+            LayoutChoice::Erase => LayoutKind::EraseDisk,
+            LayoutChoice::Alongside => {
+                return Err(vec![
+                    "install alongside another OS is not in the TUI yet — use `dracinstall apply-layout` with a plan file"
+                        .to_string(),
+                ]);
+            }
+            LayoutChoice::Manual => {
+                return Err(vec![
+                    "manual partitioning is not in the TUI yet — use `dracinstall apply-layout` with a plan file"
+                        .to_string(),
+                ]);
+            }
+        };
+        let mut plan = InstallPlan::guided(&disk.device.name, disk.size_bytes(), efi);
+        plan.layout = layout;
+        plan.root_fs = crate::plan::Filesystem::Ext4;
+        plan.encrypted = self.encrypted();
+        plan.encryption_passphrase = passphrase.clone();
+        plan.encryption_passphrase_confirm = passphrase;
+        plan.hostname = self.hostname();
+        plan.username = self.username();
+        plan.user_password = user_password;
+        plan.root_password_set = root_password.is_some();
+        plan.root_password = root_password;
+        plan.edition = match self.edition() {
+            EditionChoice::Core => Edition::Core,
+            EditionChoice::CoreTui => Edition::Tui,
+        };
+        validate(&plan)?;
+        Ok(plan)
+    }
+
+    /// Fold one engine progress event into the progress model.
+    /// Unknown phase names are ignored (new engine phases may
+    /// appear without a TUI change — see `progress.rs`).
+    pub fn apply_progress(&mut self, event: ProgressEvent) {
+        match event {
+            ProgressEvent::Started(phase) => {
+                if let Some(entry) = self.progress.phases.iter_mut().find(|(p, _)| *p == phase) {
+                    entry.1 = PhaseState::Running;
+                }
+                self.progress.detail = None;
+            }
+            ProgressEvent::Finished(phase) => {
+                if let Some(entry) = self.progress.phases.iter_mut().find(|(p, _)| *p == phase) {
+                    entry.1 = PhaseState::Done;
+                }
+            }
+            ProgressEvent::Detail(line) => {
+                self.progress.detail = Some(line);
+            }
+            ProgressEvent::Done => {
+                for (_, state) in self.progress.phases.iter_mut() {
+                    *state = PhaseState::Done;
+                }
+                self.progress.detail = None;
+                self.step = Step::Done;
+            }
+            ProgressEvent::Failed(msg) => {
+                if let Some(entry) = self
+                    .progress
+                    .phases
+                    .iter_mut()
+                    .find(|(_, s)| *s == PhaseState::Running)
+                {
+                    entry.1 = PhaseState::Failed;
+                }
+                self.progress.error = Some(msg);
+            }
+        }
     }
 
     pub fn layout(&self) -> LayoutChoice {
@@ -324,14 +540,40 @@ impl TuiState {
                 _ => {}
             },
             Step::Summary => match key {
-                Key::Enter => self.advance(),
+                Key::Enter => {
+                    // Alongside/Manual have no plan the TUI can
+                    // build yet (no free region / partition list
+                    // collected): refuse here, on the step that
+                    // shows the choice, instead of starting an
+                    // engine run that `to_plan` would reject.
+                    if self.layout() == LayoutChoice::Erase {
+                        self.install_requested = true;
+                        self.advance();
+                    } else {
+                        self.message = Some(
+                            "that layout is not in the TUI yet — erase is the only guided path here"
+                                .to_string(),
+                        );
+                    }
+                }
                 Key::Escape => self.go_back(),
                 _ => {}
             },
             Step::Progress => match key {
-                // No install runs yet (step 2 wires the engine in):
-                // Esc returns to Summary; nothing else acts.
-                Key::Escape => self.go_back(),
+                Key::Escape => {
+                    if self.progress.running().is_some() {
+                        // The engine is mid-install: going back
+                        // would abandon it silently. Only Ctrl-C
+                        // aborts (and kills the process).
+                        self.message = Some("install is running — Ctrl-C aborts".to_string());
+                    } else {
+                        // Failed (or never started): back to
+                        // Summary; the progress resets so a
+                        // retry starts clean.
+                        self.progress.reset();
+                        self.go_back();
+                    }
+                }
                 _ => {}
             },
             Step::Done => match key {
@@ -339,6 +581,20 @@ impl TuiState {
                 _ => {}
             },
         }
+    }
+
+    /// The loop could not build a plan from this state (e.g.
+    /// the user-password file fails the password policy): back
+    /// to Summary with the first error shown, no engine started.
+    pub fn install_refused(&mut self, errs: Vec<String>) {
+        self.progress.reset();
+        self.install_requested = false;
+        self.step = Step::Summary;
+        self.message = Some(
+            errs.into_iter()
+                .next()
+                .unwrap_or_else(|| "install refused".to_string()),
+        );
     }
 
     fn active_field_mut(&mut self) -> &mut TextField {
@@ -361,7 +617,12 @@ impl TuiState {
     /// The install plan as the Summary step shows it, one line each.
     pub fn summary_lines(&self) -> Vec<String> {
         vec![
-            format!("Disk: {}", self.selected_disk().unwrap_or("(none)")),
+            format!(
+                "Disk: {}",
+                self.selected_disk()
+                    .map(|d| d.summary())
+                    .unwrap_or_else(|| "(none)".to_string())
+            ),
             format!("Layout: {}", self.layout().label()),
             format!(
                 "Encryption: {}",
@@ -453,7 +714,15 @@ impl TuiState {
             Step::User => "Tab: next field   Enter: continue   Esc: back".to_string(),
             Step::Edition => "↑/↓: choose   Enter: continue   Esc: back".to_string(),
             Step::Summary => "Enter: install   Esc: back".to_string(),
-            Step::Progress => "Esc: back to summary".to_string(),
+            Step::Progress => {
+                if self.progress.failed() {
+                    "Esc: back to summary".to_string()
+                } else if self.progress.running().is_some() {
+                    "install running — Ctrl-C aborts".to_string()
+                } else {
+                    "Esc: back to summary".to_string()
+                }
+            }
             Step::Done => "Enter: quit".to_string(),
         }
     }
@@ -490,7 +759,11 @@ impl TuiState {
             );
             return;
         }
-        let items: Vec<ListItem> = self.disks.iter().map(|d| ListItem::new(d)).collect();
+        let items: Vec<ListItem> = self
+            .disks
+            .iter()
+            .map(|d| ListItem::new(&d.summary()))
+            .collect();
         let mut sel = self.disk_sel;
         render_list(
             buf,
@@ -605,27 +878,50 @@ impl TuiState {
     }
 
     fn draw_progress(&self, buf: &mut Buffer, inner: Rect, theme: &Theme) {
-        // Step 2 wires the engine in; until then the screen says
-        // so instead of showing fake progress.
-        let body = [
-            "The install engine is not wired into the TUI yet.",
-            "",
-            "This screen will show live progress (partition,",
-            "format, packages, bootloader) in the next step.",
-            "",
-            "Press Esc to go back to the Summary.",
-        ];
-        for (i, line) in body.iter().enumerate() {
-            let y = inner.y + i as u16;
+        // Live progress (step 2): one row per engine phase with
+        // its state, the current detail line, and the failure
+        // message when the install stopped. Nothing here is
+        // ever invented — a phase shows Running only while the
+        // engine reported it started, Done only after it
+        // reported it finished.
+        let mut y = inner.y;
+        for (phase, state) in &self.progress.phases {
             if y >= inner.y + inner.h {
                 break;
             }
+            let mark = match state {
+                PhaseState::Pending => "[ ]",
+                PhaseState::Running => "[>]",
+                PhaseState::Done => "[x]",
+                PhaseState::Failed => "[!]",
+            };
+            let cell = match state {
+                PhaseState::Failed => Cell::new(' ', theme.warning, theme.bg),
+                _ => Cell::new(' ', theme.fg, theme.bg),
+            };
             buf.write_str(
                 inner.x + 2,
                 y,
-                line,
-                Cell::new(' ', theme.warning, theme.bg),
+                &format!("{mark} {}", phase_label(phase)),
+                cell,
             );
+            y += 1;
+        }
+        if let Some(detail) = &self.progress.detail {
+            if y < inner.y + inner.h {
+                buf.write_str(inner.x + 2, y, detail, Cell::new(' ', theme.dim, theme.bg));
+                y += 1;
+            }
+        }
+        if let Some(err) = &self.progress.error {
+            if y + 1 < inner.y + inner.h {
+                buf.write_str(
+                    inner.x + 2,
+                    y + 1,
+                    &format!("Install failed: {err}"),
+                    Cell::new(' ', theme.warning, theme.bg),
+                );
+            }
         }
     }
 
@@ -661,17 +957,36 @@ pub fn buffer_text(buf: &Buffer) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::progress::{PHASE_FORMAT, PHASE_PACKAGES, PHASE_PARTITION};
+    use dracdisk::sysfs::BlockDevice;
     use dractui::theme::Theme;
 
     fn theme() -> Theme {
         Theme::dark()
     }
 
+    fn probe(name: &str, size_sectors: u64, table: Option<&str>) -> DiskProbe {
+        DiskProbe {
+            device: BlockDevice {
+                name: name.to_string(),
+                size_sectors,
+                major: 253,
+                minor: 0,
+                rotational: Some(false),
+                removable: Some(false),
+                model: None,
+                partitions: vec![],
+            },
+            table_kind: table.map(|t| t.to_string()),
+            table_partitions: 0,
+        }
+    }
+
     fn state_with_disks() -> TuiState {
         TuiState::new(vec![
-            "vda — 8.0G — gpt — 0 partitions".to_string(),
-            "sda — 32.0G — no table — 0 partitions".to_string(),
-            "sdb — 16.0G — mbr — 1 partition".to_string(),
+            probe("vda", 16_777_216, Some("gpt")),
+            probe("sda", 67_108_864, None),
+            probe("sdb", 33_554_432, Some("mbr")),
         ])
     }
 
@@ -721,20 +1036,32 @@ mod tests {
     fn disk_selection_clamps() {
         let mut s = state_with_disks();
         s.handle_key(Key::Enter);
-        assert_eq!(s.selected_disk(), Some("vda — 8.0G — gpt — 0 partitions"));
+        assert_eq!(
+            s.selected_disk().map(|d| d.device.name.as_str()),
+            Some("vda")
+        );
         s.handle_key(Key::Down);
         s.handle_key(Key::Down);
-        assert_eq!(s.selected_disk(), Some("sdb — 16.0G — mbr — 1 partition"));
+        assert_eq!(
+            s.selected_disk().map(|d| d.device.name.as_str()),
+            Some("sdb")
+        );
         s.handle_key(Key::Down); // clamped at the last disk
-        assert_eq!(s.selected_disk(), Some("sdb — 16.0G — mbr — 1 partition"));
+        assert_eq!(
+            s.selected_disk().map(|d| d.device.name.as_str()),
+            Some("sdb")
+        );
         s.handle_key(Key::Up);
         assert_eq!(
-            s.selected_disk(),
-            Some("sda — 32.0G — no table — 0 partitions")
+            s.selected_disk().map(|d| d.device.name.as_str()),
+            Some("sda")
         );
         s.handle_key(Key::Up);
         s.handle_key(Key::Up); // clamped at the first disk
-        assert_eq!(s.selected_disk(), Some("vda — 8.0G — gpt — 0 partitions"));
+        assert_eq!(
+            s.selected_disk().map(|d| d.device.name.as_str()),
+            Some("vda")
+        );
     }
 
     #[test]
@@ -871,10 +1198,182 @@ mod tests {
         s.handle_key(Key::Enter); // Edition
         s.handle_key(Key::Enter); // Summary
         assert_eq!(s.step(), Step::Summary);
-        s.handle_key(Key::Enter); // Progress (placeholder)
+        s.handle_key(Key::Enter); // Progress (install requested)
         assert_eq!(s.step(), Step::Progress);
+        assert!(s.take_install_request());
         s.handle_key(Key::Escape);
         assert_eq!(s.step(), Step::Summary);
+    }
+
+    /// Drive a state to Summary with drac/dracos filled in.
+    fn state_at_summary() -> TuiState {
+        let mut s = state_with_disks();
+        for _ in 0..4 {
+            s.handle_key(Key::Enter);
+        }
+        type_text(&mut s, "drac");
+        s.handle_key(Key::Tab);
+        type_text(&mut s, "dracos");
+        s.handle_key(Key::Enter); // Edition
+        s.handle_key(Key::Enter); // Summary
+        assert_eq!(s.step(), Step::Summary);
+        s
+    }
+
+    #[test]
+    fn summary_enter_requests_install_only_for_erase() {
+        let mut s = state_at_summary();
+        s.handle_key(Key::Enter);
+        assert_eq!(s.step(), Step::Progress);
+        assert!(s.take_install_request());
+        // Second take: the request is consumed once.
+        assert!(!s.take_install_request());
+
+        // Alongside is refused on Summary with a message.
+        let mut s = state_at_summary();
+        s.handle_key(Key::Escape); // Edition
+        s.handle_key(Key::Escape); // User
+        s.handle_key(Key::Escape); // Encryption
+        s.handle_key(Key::Escape); // Layout
+        s.handle_key(Key::Down); // Alongside
+        s.handle_key(Key::Enter); // Encryption
+        s.handle_key(Key::Enter); // User
+        type_text(&mut s, "drac");
+        s.handle_key(Key::Tab);
+        type_text(&mut s, "dracos");
+        s.handle_key(Key::Enter); // Edition
+        s.handle_key(Key::Enter); // Summary
+        assert_eq!(s.step(), Step::Summary);
+        s.handle_key(Key::Enter);
+        assert_eq!(s.step(), Step::Summary);
+        assert!(!s.take_install_request());
+        assert!(s.message().unwrap().contains("not in the TUI yet"));
+    }
+
+    #[test]
+    fn progress_events_drive_phases_and_done_moves_to_done_step() {
+        let mut s = state_at_summary();
+        s.handle_key(Key::Enter);
+        assert_eq!(s.step(), Step::Progress);
+        assert!(s.take_install_request());
+        assert!(!s.progress().done());
+        s.apply_progress(ProgressEvent::Started(PHASE_PARTITION));
+        assert_eq!(s.progress().running(), Some(PHASE_PARTITION));
+        s.apply_progress(ProgressEvent::Finished(PHASE_PARTITION));
+        assert_eq!(s.progress().running(), None);
+        s.apply_progress(ProgressEvent::Started(PHASE_PACKAGES));
+        s.apply_progress(ProgressEvent::Detail(
+            "Installing package group drac-core".to_string(),
+        ));
+        assert_eq!(
+            s.progress().detail(),
+            Some("Installing package group drac-core")
+        );
+        // Done marks every phase done and moves to the Done step.
+        s.apply_progress(ProgressEvent::Done);
+        assert!(s.progress().done());
+        assert_eq!(s.step(), Step::Done);
+    }
+
+    #[test]
+    fn progress_failure_shows_error_and_esc_returns_to_summary() {
+        let mut s = state_at_summary();
+        s.handle_key(Key::Enter);
+        s.apply_progress(ProgressEvent::Started(PHASE_PARTITION));
+        s.apply_progress(ProgressEvent::Failed(
+            "guard-disk: target disk /dev/vda does not exist".to_string(),
+        ));
+        assert!(s.progress().failed());
+        assert_eq!(
+            s.progress().error(),
+            Some("guard-disk: target disk /dev/vda does not exist")
+        );
+        // The failed phase is marked, the rest stay pending.
+        assert_eq!(
+            s.progress().state_of(PHASE_PARTITION),
+            Some(PhaseState::Failed)
+        );
+        assert_eq!(
+            s.progress().state_of(PHASE_FORMAT),
+            Some(PhaseState::Pending)
+        );
+        // The Progress screen shows the error text.
+        let mut buf = Buffer::new(80, 24);
+        s.draw(&mut buf, &theme());
+        let text = buffer_text(&buf).join("\n");
+        assert!(text.contains("Install failed"), "error drawn: {text}");
+        assert!(
+            text.contains("does not exist"),
+            "error detail drawn: {text}"
+        );
+        // Esc returns to Summary and resets the progress.
+        s.handle_key(Key::Escape);
+        assert_eq!(s.step(), Step::Summary);
+        assert!(!s.progress().failed());
+        assert_eq!(
+            s.progress().state_of(PHASE_PARTITION),
+            Some(PhaseState::Pending)
+        );
+    }
+
+    #[test]
+    fn esc_during_running_install_is_refused() {
+        let mut s = state_at_summary();
+        s.handle_key(Key::Enter);
+        s.apply_progress(ProgressEvent::Started(PHASE_FORMAT));
+        s.handle_key(Key::Escape);
+        assert_eq!(s.step(), Step::Progress);
+        assert_eq!(s.message(), Some("install is running — Ctrl-C aborts"));
+        // Ctrl-C still quits mid-install.
+        s.handle_key(Key::Ctrl('c'));
+        assert!(s.should_quit());
+    }
+
+    #[test]
+    fn to_plan_builds_erase_plan_from_state() {
+        let s = state_at_summary();
+        let plan = s
+            .to_plan(false, "correct-horse".to_string(), None, None)
+            .expect("plan builds");
+        assert_eq!(plan.disk, "vda");
+        assert_eq!(plan.disk_size_bytes, 16_777_216 * 512);
+        assert!(!plan.efi);
+        assert_eq!(plan.hostname, "dracos");
+        assert_eq!(plan.username, "drac");
+        assert_eq!(plan.edition, Edition::Tui);
+        assert!(!plan.encrypted);
+        assert!(!plan.root_password_set);
+    }
+
+    #[test]
+    fn to_plan_refuses_alongside_and_short_password() {
+        let mut s = state_at_summary();
+        // Alongside: no plan can be built (backstop for the
+        // Summary refusal above).
+        s.layout_sel = 1;
+        let errs = s
+            .to_plan(false, "correct-horse".to_string(), None, None)
+            .unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("not in the TUI yet")));
+        // A password-file password that fails policy is a
+        // validation error, not a silent install.
+        let s = state_at_summary();
+        let errs = s
+            .to_plan(false, "drac".to_string(), None, None)
+            .unwrap_err();
+        assert!(!errs.is_empty());
+    }
+
+    #[test]
+    fn install_refused_returns_to_summary_with_message() {
+        let mut s = state_at_summary();
+        s.handle_key(Key::Enter);
+        assert_eq!(s.step(), Step::Progress);
+        assert!(s.take_install_request());
+        s.install_refused(vec!["user password: too short".to_string()]);
+        assert_eq!(s.step(), Step::Summary);
+        assert_eq!(s.message(), Some("user password: too short"));
+        assert!(!s.take_install_request());
     }
 
     #[test]

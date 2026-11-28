@@ -5,8 +5,10 @@
 //! target root prepared by `apply-layout`); `tui` (M6) runs the
 //! installer front-end over `dractui` (step 1: the flow machine
 //! + Welcome/Disk/Layout/Encryption/User/Edition/Summary screens;
-//! the Progress screen is a placeholder until the engine is
-//! wired in). The disk commands chain through a layout file:
+//! step 2: the Progress screen runs the engine in a worker
+//! thread and shows its live progress events, ending on Done
+//! or on a failure the operator can retry from Summary). The disk
+//! commands chain through a layout file:
 //! `apply-layout --layout-out FILE` writes the applied layout
 //! (with the UUIDs read back after formatting), and
 //! `install`/`bootloader --layout FILE` read it.
@@ -25,17 +27,24 @@
 //!       [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...
 //!       [--log PATH] [--dry-run]
 //!   dracinstall tui [--sys-root DIR] [--dev-root DIR]
+//!       --user-password-file FILE [--passphrase-file FILE]
+//!       [--root-password-file FILE] [--repo URL] [--dracpkg-bin PATH]
+//!       [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--channel NAME]
+//!       [--arch ARCH] [--tool-dir DIR] [--target-root DIR] [--log PATH]
+//!       [--timeout N]
 //!   dracinstall --help | --version
 
 use std::path::PathBuf;
 
 use dracinstall::apply::{apply_layout, AppliedLayout, ApplyConfig};
 use dracinstall::dualboot::detect_in_mounted_root;
+use dracinstall::engine::{run_install, EngineConfig};
 use dracinstall::install::{install_system, InstallConfig};
 use dracinstall::log::InstallLog;
 use dracinstall::plan::InstallPlan;
 use dracinstall::plan_json::load_plan_file;
-use dracinstall::probe::{list_disks, probe_disk};
+use dracinstall::probe::{list_disks, probe_disk, DiskProbe};
+use dracinstall::progress::ProgressEvent;
 
 fn print_usage() {
     eprintln!("dracinstall — dracOS installer engine (Phase 9)");
@@ -55,6 +64,11 @@ fn print_usage() {
     eprintln!("      [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...");
     eprintln!("      [--log PATH] [--dry-run]");
     eprintln!("  dracinstall tui [--sys-root DIR] [--dev-root DIR]");
+    eprintln!("      --user-password-file FILE [--passphrase-file FILE]");
+    eprintln!("      [--root-password-file FILE] [--repo URL] [--dracpkg-bin PATH]");
+    eprintln!("      [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--channel NAME]");
+    eprintln!("      [--arch ARCH] [--tool-dir DIR] [--target-root DIR] [--log PATH]");
+    eprintln!("      [--timeout N]");
     eprintln!("  dracinstall --help | --version");
     eprintln!();
     eprintln!("probe lists whole disks and their partition tables (read-only).");
@@ -266,6 +280,7 @@ fn cmd_install(args: &[String]) {
         channel: flag_value(args, "--channel").unwrap_or_else(|| "stable".to_string()),
         arch: flag_value(args, "--arch").unwrap_or_else(|| "x86_64".to_string()),
         tool_dir: flag_value(args, "--tool-dir").map(PathBuf::from),
+        progress: None,
         dry_run,
     };
     match install_system(&plan, &layout, &cfg, &log) {
@@ -409,6 +424,7 @@ fn cmd_bootloader(args: &[String]) {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(dracinstall::bootloader::DEFAULT_GRUB_EFI_DIR)),
         timeout_secs,
+        progress: None,
         dry_run,
     };
     match dracinstall::bootloader::install_bootloader(&plan, &layout, &others, &cfg, &log) {
@@ -472,6 +488,7 @@ fn cmd_apply_layout(args: &[String]) {
         proc_root,
         tool_dir,
         target_root,
+        progress: None,
         dry_run,
     };
     match apply_layout(&plan, &cfg, &log) {
@@ -556,18 +573,73 @@ fn cmd_tui(args: &[String]) {
     let dev_root = flag_value(args, "--dev-root")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/dev"));
+    // Engine overrides (live defaults = the on-media layout
+    // the M5 live phase uses: repo + GRUB trees on the CD).
+    let repo = flag_value(args, "--repo").unwrap_or_else(|| "file:///mnt/cdrom/repo".to_string());
+    let dracpkg_bin = flag_value(args, "--dracpkg-bin")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/usr/bin/dracpkg"));
+    let grub_pc_dir = flag_value(args, "--grub-pc-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/mnt/cdrom/usr/share/dracos/grub/pc"));
+    let grub_efi_dir = flag_value(args, "--grub-efi-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/mnt/cdrom/usr/share/dracos/grub/efi"));
+    let channel = flag_value(args, "--channel").unwrap_or_else(|| "stable".to_string());
+    let arch = flag_value(args, "--arch").unwrap_or_else(|| "x86_64".to_string());
+    let tool_dir = flag_value(args, "--tool-dir").map(PathBuf::from);
+    let target_root = flag_value(args, "--target-root")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/mnt/dracos-install"));
+    let log_path = flag_value(args, "--log")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/log/dracinstall.log"));
+    let timeout_secs = match flag_value(args, "--timeout") {
+        Some(t) => match t.parse::<u32>() {
+            Ok(n) => n,
+            Err(_) => {
+                eprintln!("dracinstall tui: --timeout must be a number of seconds");
+                std::process::exit(2);
+            }
+        },
+        None => 5,
+    };
+    // Secrets (read before the terminal is touched; fail fast
+    // when a required file is missing). The user password is
+    // required for every install; the LUKS passphrase is only
+    // needed when encryption is chosen, so it is optional here
+    // and the plan build refuses an encrypted install without
+    // it; the root password is optional (absent = root locked).
+    // None of them ever enters the TUI state.
+    let user_password = match flag_value(args, "--user-password-file") {
+        Some(p) => read_secret_file(&p, "user password"),
+        None => {
+            eprintln!("dracinstall tui: --user-password-file FILE is required (the first user's password)");
+            std::process::exit(2);
+        }
+    };
+    let passphrase = flag_value(args, "--passphrase-file")
+        .map(|p| read_secret_file(&p, "encryption passphrase"));
+    let root_password =
+        flag_value(args, "--root-password-file").map(|p| read_secret_file(&p, "root password"));
+    // Firmware for the plan: an EFI directory under the sysfs
+    // root means the machine boots UEFI (the live system has
+    // /sys/firmware/efi; tests point --sys-root at a fixture).
+    let efi = sys_root.join("firmware/efi").exists();
     // Probe first (read-only) so the Disk step has data. A probe
-    // failure is fatal before the terminal is touched.
-    let disks = match list_disks(&sys_root) {
+    // failure is fatal before the terminal is touched. A disk
+    // whose table cannot be read is still listed (blank disk);
+    // one that vanished between list and probe is skipped.
+    let disks: Vec<DiskProbe> = match list_disks(&sys_root) {
         Ok(disks) => {
-            let mut lines = Vec::new();
+            let mut probes = Vec::new();
             for disk in disks {
                 match probe_disk(&sys_root, &dev_root, &disk.name) {
-                    Ok(p) => lines.push(p.summary()),
-                    Err(e) => lines.push(format!("{} — probe failed: {e}", disk.name)),
+                    Ok(p) => probes.push(p),
+                    Err(e) => eprintln!("dracinstall tui: probe {}: {e}", disk.name),
                 }
             }
-            lines
+            probes
         }
         Err(e) => {
             eprintln!("dracinstall tui: probe: {e}");
@@ -593,8 +665,111 @@ fn cmd_tui(args: &[String]) {
             std::process::exit(1);
         }
     };
+    // The engine runs in a worker thread so the UI stays live:
+    // it sends progress events over this channel, and exactly
+    // one terminal event (Done or Failed) per run. The loop
+    // drains the channel every tick and folds the events into
+    // the state machine.
+    let (tx, rx) = std::sync::mpsc::channel::<ProgressEvent>();
+    let mut engine_running = false;
+    let mut terminal_seen = false;
+    let mut engine_handle: Option<std::thread::JoinHandle<()>> = None;
     let mut prev = dractui::Buffer::blank(size.0, size.1);
     loop {
+        // Drain progress events first: a terminal event must be
+        // applied before a retry request is considered, or a
+        // second worker could start while the first still runs.
+        while let Ok(ev) = rx.try_recv() {
+            if matches!(ev, ProgressEvent::Done | ProgressEvent::Failed(_)) {
+                terminal_seen = true;
+                engine_running = false;
+            }
+            state.apply_progress(ev);
+        }
+        // A worker that ended without a terminal event (panic)
+        // would leave a phase Running forever: report it.
+        if engine_running {
+            if let Some(h) = &engine_handle {
+                if h.is_finished() && !terminal_seen {
+                    engine_running = false;
+                    state.apply_progress(ProgressEvent::Failed(
+                        "installer engine stopped unexpectedly (worker thread ended)".to_string(),
+                    ));
+                }
+            }
+        }
+        // Enter on Summary starts the install: build the plan
+        // from the state, then hand the engine to the worker.
+        // A plan that fails validation goes back to Summary
+        // with the error (no engine started, retry allowed).
+        if state.take_install_request() && !engine_running {
+            match state.to_plan(
+                efi,
+                user_password.clone(),
+                passphrase.clone(),
+                root_password.clone(),
+            ) {
+                Ok(plan) => {
+                    let log = match InstallLog::open_path(&log_path) {
+                        Ok(l) => l,
+                        Err(e) => {
+                            state.install_refused(vec![format!(
+                                "open log {}: {e}",
+                                log_path.display()
+                            )]);
+                            continue;
+                        }
+                    };
+                    let tx2 = tx.clone();
+                    let engine_cfg = EngineConfig {
+                        apply: ApplyConfig {
+                            sys_root: sys_root.clone(),
+                            dev_root: dev_root.clone(),
+                            proc_root: PathBuf::from("/proc"),
+                            tool_dir: tool_dir.clone(),
+                            target_root: target_root.clone(),
+                            progress: Some(tx2.clone()),
+                            dry_run: false,
+                        },
+                        install: InstallConfig {
+                            repo: repo.clone(),
+                            pubkey: None,
+                            dracpkg_bin: dracpkg_bin.clone(),
+                            channel: channel.clone(),
+                            arch: arch.clone(),
+                            tool_dir: tool_dir.clone(),
+                            progress: Some(tx2.clone()),
+                            dry_run: false,
+                        },
+                        bootloader: dracinstall::bootloader::BootloaderConfig {
+                            grub_pc_dir: grub_pc_dir.clone(),
+                            grub_efi_dir: grub_efi_dir.clone(),
+                            timeout_secs,
+                            progress: Some(tx2.clone()),
+                            dry_run: false,
+                        },
+                        others: vec![],
+                    };
+                    engine_running = true;
+                    terminal_seen = false;
+                    engine_handle = Some(std::thread::spawn(move || {
+                        // A panic in the engine must still end
+                        // the run with a terminal event, never a
+                        // hung Progress screen (the loop's
+                        // is_finished guard is the backstop).
+                        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            run_install(&plan, &engine_cfg, &log, &tx2)
+                        }));
+                        if ran.is_err() {
+                            let _ = tx2.send(ProgressEvent::Failed(
+                                "installer engine stopped unexpectedly".to_string(),
+                            ));
+                        }
+                    }));
+                }
+                Err(errs) => state.install_refused(errs),
+            }
+        }
         let (cols, rows) = match term.size() {
             Ok(s) => s,
             Err(_) => size,
@@ -631,6 +806,11 @@ fn cmd_tui(args: &[String]) {
     }
     term.leave();
     println!("INSTALLER-QUIT step={:?}", state.step());
+    if state.step() == dracinstall::tui::Step::Done {
+        println!("INSTALL-COMPLETE");
+    } else if state.progress().failed() {
+        println!("INSTALL-FAILED {}", state.progress().error().unwrap_or(""));
+    }
 }
 
 fn cmd_detect(args: &[String]) {

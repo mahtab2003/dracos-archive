@@ -35,6 +35,7 @@ use crate::apply::{AppliedLayout, LUKS_ROOT_NAME};
 use crate::fstab::{entry_for, generate_fstab, swap_entry, FstabEntry};
 use crate::log::InstallLog;
 use crate::plan::{validate, Filesystem, InstallPlan};
+use crate::progress::{emit, ProgressEvent, ProgressSender, PHASE_CONFIG, PHASE_PACKAGES};
 
 /// Default repo for the installed system (design decision 7):
 /// the live Vercel repo. The installer itself usually runs from
@@ -78,6 +79,10 @@ pub struct InstallConfig {
     /// tests point at a fake. Same override as `apply-layout
     /// --tool-dir`.
     pub tool_dir: Option<PathBuf>,
+    /// Where the install engine sends progress events (M6):
+    /// `Started`/`Finished` per phase, `Detail` per partition.
+    /// `None` means "no front-end attached".
+    pub progress: Option<ProgressSender>,
     /// Print the steps without installing or writing anything.
     pub dry_run: bool,
 }
@@ -91,6 +96,7 @@ impl InstallConfig {
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
             tool_dir: None,
+            progress: None,
             dry_run: false,
         }
     }
@@ -254,12 +260,17 @@ fn install_packages(
     cfg: &InstallConfig,
     log: &InstallLog,
 ) -> Result<Vec<String>, String> {
+    emit(&cfg.progress, ProgressEvent::Started(PHASE_PACKAGES));
     let flags = client_flags(cfg, target_root);
     let mut update_args = vec!["update".to_string()];
     update_args.extend(flags.iter().cloned());
     run_dracpkg(&cfg.dracpkg_bin, &update_args, log, "packages-update")?;
     let groups = planned_groups(plan);
     for group in &groups {
+        emit(
+            &cfg.progress,
+            ProgressEvent::Detail(format!("Installing package group {group}")),
+        );
         let mut args = vec![
             "group".to_string(),
             "install".to_string(),
@@ -270,6 +281,7 @@ fn install_packages(
         args.extend(flags.iter().cloned());
         run_dracpkg(&cfg.dracpkg_bin, &args, log, "packages-install")?;
     }
+    emit(&cfg.progress, ProgressEvent::Finished(PHASE_PACKAGES));
     Ok(groups)
 }
 
@@ -418,6 +430,7 @@ fn write_base_config(
     cfg: &InstallConfig,
     log: &InstallLog,
 ) -> Result<String, String> {
+    emit(&cfg.progress, ProgressEvent::Started(PHASE_CONFIG));
     let root = &layout.target_root;
     // Standard directories the installed system expects
     // (packages may already have made them; create_dir_all is
@@ -567,6 +580,7 @@ fn write_base_config(
     // installed system can only resolve UUIDs through the
     // root-populated cache — see write_blkid_cache.
     write_blkid_cache(layout, &cfg.tool_dir, log)?;
+    emit(&cfg.progress, ProgressEvent::Finished(PHASE_CONFIG));
     Ok(cmdline)
 }
 
@@ -1086,6 +1100,7 @@ mod tests {
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
             tool_dir: None,
+            progress: None,
             dry_run: true,
         };
         let installed = install_system(&plan, &layout, &cfg, &log).unwrap();
@@ -1145,6 +1160,7 @@ mod tests {
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
             tool_dir: Some(tools),
+            progress: None,
             dry_run: false,
         };
         let installed = match install_system(&plan, &layout, &cfg, &log) {
@@ -1306,6 +1322,7 @@ mod tests {
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
             tool_dir: Some(tools),
+            progress: None,
             dry_run: false,
         };
         install_system(&plan, &layout, &cfg, &log).expect("install_system failed");
@@ -1357,6 +1374,7 @@ mod tests {
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
             tool_dir: Some(tools),
+            progress: None,
             dry_run: false,
         };
         if let Err(e) = install_system(&plan, &layout, &cfg, &log) {
@@ -1417,6 +1435,7 @@ mod tests {
             channel: "stable".to_string(),
             arch: "x86_64".to_string(),
             tool_dir: Some(tools),
+            progress: None,
             dry_run: false,
         };
         let err = install_system(&plan, &layout, &cfg, &log).unwrap_err();

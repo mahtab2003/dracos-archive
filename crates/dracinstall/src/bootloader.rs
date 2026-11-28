@@ -44,6 +44,7 @@ use crate::apply::{AppliedLayout, TableKind};
 use crate::dualboot::DetectedOs;
 use crate::log::InstallLog;
 use crate::plan::InstallPlan;
+use crate::progress::{emit, ProgressEvent, ProgressSender, PHASE_BOOTLOADER, PHASE_BOOT_MENU};
 
 /// Default install path of the built GRUB BIOS tree on the
 /// live media (M5 installs the `build/phase9/grub/pc` prefix
@@ -102,6 +103,10 @@ pub struct BootloaderConfig {
     pub grub_efi_dir: PathBuf,
     /// GRUB menu timeout in seconds (default 5).
     pub timeout_secs: u32,
+    /// Where the install engine sends progress events (M6):
+    /// `Started`/`Finished` for the bootloader and boot-menu
+    /// phases. `None` means "no front-end attached".
+    pub progress: Option<ProgressSender>,
     /// Print the steps without installing or writing anything.
     pub dry_run: bool,
 }
@@ -112,6 +117,7 @@ impl BootloaderConfig {
             grub_pc_dir: PathBuf::from(DEFAULT_GRUB_PC_DIR),
             grub_efi_dir: PathBuf::from(DEFAULT_GRUB_EFI_DIR),
             timeout_secs: 5,
+            progress: None,
             dry_run: false,
         }
     }
@@ -578,6 +584,11 @@ pub fn install_bootloader(
             skipped: generated.skipped,
         });
     }
+    // grub-install/grub-mkimage runs first, grub.cfg is written
+    // inside the match below: the two phases are coarse by
+    // design — the TUI shows the bootloader running while both
+    // happen, then the boot menu completing with it.
+    emit(&cfg.progress, ProgressEvent::Started(PHASE_BOOTLOADER));
     let cfg_path = match mode {
         BootMode::Bios => {
             let boot_dir = layout.target_root.join("boot");
@@ -730,6 +741,9 @@ pub fn install_bootloader(
             cfg_path
         }
     };
+    emit(&cfg.progress, ProgressEvent::Finished(PHASE_BOOTLOADER));
+    emit(&cfg.progress, ProgressEvent::Started(PHASE_BOOT_MENU));
+    emit(&cfg.progress, ProgressEvent::Finished(PHASE_BOOT_MENU));
     for s in &generated.skipped {
         let _ = log.record("bootloader-skip", true, s);
     }
@@ -1050,6 +1064,7 @@ mod tests {
             grub_pc_dir: dir.join("pc"),
             grub_efi_dir: tools.clone(),
             timeout_secs: 5,
+            progress: None,
             dry_run: false,
         };
         let installed = install_bootloader(&plan, &layout, &[], &cfg, &log).unwrap();
@@ -1218,6 +1233,7 @@ mod tests {
         let layout = bios_layout(target.clone());
         let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
         let cfg = BootloaderConfig {
+            progress: None,
             dry_run: true,
             ..BootloaderConfig::defaults()
         };
