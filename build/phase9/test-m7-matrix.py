@@ -490,7 +490,7 @@ def scenario_btrfs(iso, image, mode, logdir):
         run_cmd(guest, chk, "root partition vda2 is btrfs (blkid TYPE)",
                 "blkid -o value -s TYPE /dev/vda2 | grep -qx btrfs")
         run_cmd(guest, chk, "mounted target root is btrfs",
-                "findmnt -no FSTYPE /mnt/target | grep -qx btrfs")
+                "grep -q ' /mnt/target btrfs ' /proc/mounts")
         run_cmd(guest, chk, "install log records the btrfs format of vda2",
                 "grep -q 'btrfs dracos-root on /dev/vda2' /tmp/install.log")
         run_cmd(guest, chk, "fstab mounts the root btrfs with compress=zstd",
