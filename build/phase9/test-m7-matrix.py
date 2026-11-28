@@ -48,7 +48,7 @@ root / dracos on the live media):
                   (seed-dual-boot-disk.sh): vda1 ESP with
                   bootmgfw.efi (Windows) + ubuntu grubx64.efi on the
                   shared ESP, vda2 fake Ubuntu root (os-release +
-                  boot files), ~3583 MiB free. The live guest then
+                  boot files), ~3581 MiB free. The live guest then
                   runs the CLI (the TUI refuses Alongside honestly):
                   apply-layout with an Alongside plan over the free
                   region, install Core+TUI, bootloader with
@@ -169,13 +169,13 @@ IMAGE_MIB = {
 # The dual-boot seed (seed-dual-boot-disk.sh): a 6 GiB disk is
 # 12,582,912 sectors; GPT last usable LBA is 12,582,878. The
 # seeded ESP is 2048..1,050,623 and the Ubuntu root is
-# 1,050,624..5,242,879, so the alongside free region is
-# 5,242,880..12,582,878 = 7,339,999 sectors (~3583 MiB). The
+# 1,050,624..5,244,927, so the alongside free region is
+# 5,244,928..12,582,878 = 7,333,951 sectors (~3581 MiB). The
 # UEFI TUI alongside layout needs EFI 512 + swap 1024 + min root
 # 1536 + 1 slack = 3073 MiB, so it fits; the new partitions land
 # as vda3 (EFI 512 MiB), vda4 (swap 1024 MiB), vda5 (root, rest).
-DUAL_BOOT_FREE_START = 5242880
-DUAL_BOOT_FREE_SECTORS = 7339999
+DUAL_BOOT_FREE_START = 5244928
+DUAL_BOOT_FREE_SECTORS = 7333951
 DUAL_BOOT_DISK_BYTES = 6442450944
 
 
@@ -1297,7 +1297,7 @@ def scenario_dual_boot(iso, image, mode, logdir):
 
     The host seeds the image first (seed_dual_boot): GPT, vda1
     ESP (bootmgfw.efi + ubuntu grubx64.efi), vda2 fake Ubuntu
-    root (os-release ID=ubuntu + /boot files), ~3583 MiB free.
+    root (os-release ID=ubuntu + /boot files), ~3581 MiB free.
     The live guest then runs apply-layout / install / bootloader
     by hand (the M5 CLI flow) with an Alongside plan over the
     free region and --other-esp vda1:/mnt/esp --other
@@ -1376,8 +1376,8 @@ def scenario_dual_boot(iso, image, mode, logdir):
         ]:
             guest.send(line + "\n")
         guest.send("EOF\n")
-        run_cmd(guest, chk, "alongside plan written (free region 5242880 + 7339999 sectors)",
-                "grep -q '\"free_start_sector\": 5242880' /tmp/plan.json")
+        run_cmd(guest, chk, "alongside plan written (free region 5244928 + 7333951 sectors)",
+                "grep -q '\"free_start_sector\": 5244928' /tmp/plan.json")
         # --- apply-layout: the alongside fix is proven here. ---
         if not run_cmd(guest, chk, "apply-layout (partition + format + mount)",
                        "dracinstall apply-layout --plan /tmp/plan.json --target-root /mnt/target --log /tmp/install.log --layout-out /tmp/layout.json",
@@ -1394,8 +1394,11 @@ def scenario_dual_boot(iso, image, mode, logdir):
                 "grep -q '\"device\":\"/dev/vda4\"' /tmp/layout.json")
         run_cmd(guest, chk, "applied layout names the new root vda5",
                 "grep -q '\"device\":\"/dev/vda5\"' /tmp/layout.json")
+        # The layout JSON is a single line, so plain `grep -c`
+        # counts 1 for any match (matrix run 10): count
+        # occurrences with -o, one line per match span.
         run_cmd(guest, chk, "applied layout has exactly 3 new partitions",
-                "grep -c '\"device\":\"/dev/vda' /tmp/layout.json > /tmp/n.txt; grep -qx 3 /tmp/n.txt")
+                "grep -o '\"device\":\"/dev/vda' /tmp/layout.json | grep -c '/dev/vda' > /tmp/n.txt; grep -qx 3 /tmp/n.txt")
         run_cmd(guest, chk, "applied layout names NO seeded partition (vda1/vda2 untouched)",
                 "grep -c '\"device\":\"/dev/vda1\"' /tmp/layout.json > /tmp/n1.txt; grep -qx 0 /tmp/n1.txt; "
                 "grep -c '\"device\":\"/dev/vda2\"' /tmp/layout.json > /tmp/n2.txt; grep -qx 0 /tmp/n2.txt")

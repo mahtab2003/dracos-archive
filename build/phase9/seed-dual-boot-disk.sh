@@ -21,9 +21,16 @@
 #         ESP evidence, which the --other path never carries — so the
 #         bootloader SKIPS it (documented behaviour, asserted by the
 #         driver, not a defect).
-#   free  5,242,880..12,582,878 (7,339,999 sectors, ~3583 MiB) — the
+#   free  5,244,928..12,582,878 (7,333,951 sectors, ~3581 MiB) — the
 #         alongside install's region: EFI 512 + swap 1024 + min root
 #         1536 + 1 slack = 3073 MiB needed, so it fits with room.
+#
+# SIZES MUST MATCH EXACTLY (run-10 lesson): a filesystem file even
+# 1 MiB larger than its partition makes the guest kernel refuse the
+# mount ("bad geometry: block count exceeds size of device") — the
+# seed script aborts unless each fs file is exactly its partition's
+# size in bytes (ESP 512 MiB = 1,048,576 sectors, Ubuntu 2048 MiB =
+# 4,194,304 sectors).
 #
 # The fake .efi / vmlinuz files are a few bytes of text, not real
 # binaries: nothing here is ever executed, only detected and listed.
@@ -34,7 +41,7 @@ SEED_DIR="${SEED_DIR:-/tmp/p9m7-dualboot-seed}"
 ESP_START=2048
 ESP_SECTORS=1048576
 UBUNTU_START=1050624
-UBUNTU_SECTORS=4192256
+UBUNTU_SECTORS=4194304
 
 rm -rf "$SEED_DIR"
 mkdir -p "$SEED_DIR"
@@ -63,6 +70,9 @@ EOF
 # --- ESP filesystem (built as a file, then dd'd in at its offset). ---
 ESP_IMG="$SEED_DIR/esp.img"
 truncate -s 512M "$ESP_IMG"
+# The fs file must be exactly its partition's size (see the header):
+# a larger file mounts nowhere — the kernel refuses the geometry.
+test "$(stat -c %s "$ESP_IMG")" -eq $((ESP_SECTORS * 512)) || { echo "SEED-FAIL: ESP file size"; exit 1; }
 mkfs.vfat -F 32 "$ESP_IMG" >/dev/null
 mmd -i "$ESP_IMG" ::/EFI
 mmd -i "$ESP_IMG" ::/EFI/Microsoft
@@ -75,6 +85,7 @@ dd if="$ESP_IMG" of="$IMG" bs=512 seek=$ESP_START conv=notrunc status=none
 # --- Ubuntu root filesystem (built as a file, then dd'd in). ---
 UBUNTU_IMG="$SEED_DIR/ubuntu.img"
 truncate -s 2048M "$UBUNTU_IMG"
+test "$(stat -c %s "$UBUNTU_IMG")" -eq $((UBUNTU_SECTORS * 512)) || { echo "SEED-FAIL: Ubuntu file size"; exit 1; }
 mkfs.ext4 -F -q "$UBUNTU_IMG"
 debugfs -w -f /dev/stdin "$UBUNTU_IMG" <<EOF >/dev/null
 mkdir etc
@@ -89,5 +100,5 @@ rm -f "$ESP_IMG" "$UBUNTU_IMG"
 
 # --- Verify what landed (host-side, before any guest sees it). ---
 sfdisk -d "$IMG" | grep -q 'start= *2048, size= *1048576' || { echo "SEED-FAIL: ESP entry"; exit 1; }
-sfdisk -d "$IMG" | grep -q 'start= *1050624, size= *4192256' || { echo "SEED-FAIL: Ubuntu entry"; exit 1; }
-echo "SEED-OK $IMG (GPT: ESP 512M + Ubuntu 2048M + 3583M free)"
+sfdisk -d "$IMG" | grep -q 'start= *1050624, size= *4194304' || { echo "SEED-FAIL: Ubuntu entry"; exit 1; }
+echo "SEED-OK $IMG (GPT: ESP 512M + Ubuntu 2048M + 3581M free)"
