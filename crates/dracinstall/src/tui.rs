@@ -683,17 +683,22 @@ impl TuiState {
     }
 
     /// The loop could not build a plan from this state (e.g.
-    /// the user-password file fails the password policy): back
-    /// to Summary with the first error shown, no engine started.
+    /// the disk is too small for the layout): back to Summary
+    /// with the first error shown, no engine started. The
+    /// error is also the session's last_error, so quitting
+    /// after the refusal reports INSTALL-FAILED with the
+    /// reason the install never started (M7 full-disk: the
+    /// exit line used to name only the step).
     pub fn install_refused(&mut self, errs: Vec<String>) {
         self.progress.reset();
         self.install_requested = false;
         self.step = Step::Summary;
-        self.message = Some(
-            errs.into_iter()
-                .next()
-                .unwrap_or_else(|| "install refused".to_string()),
-        );
+        let first = errs
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "install refused".to_string());
+        self.message = Some(first.clone());
+        self.last_error = Some(first);
     }
 
     fn active_field_mut(&mut self) -> &mut TextField {
@@ -1518,6 +1523,28 @@ mod tests {
         assert_eq!(s.step(), Step::Summary);
         assert!(!s.take_install_request());
         assert!(s.message().unwrap().contains("not in the TUI yet"));
+    }
+
+    #[test]
+    fn install_refused_sets_last_error_for_the_exit_line() {
+        // A plan the loop cannot build (M7 full-disk: the disk
+        // is too small) refuses on Summary with the reason
+        // shown — and quitting afterwards must report
+        // INSTALL-FAILED with that reason, not just the step.
+        let mut s = state_at_summary();
+        s.install_refused(vec![
+            "disk is 2048 MiB; the layout needs at least 2560 MiB".to_string()
+        ]);
+        assert_eq!(s.step(), Step::Summary);
+        assert!(!s.take_install_request());
+        assert_eq!(
+            s.message(),
+            Some("disk is 2048 MiB; the layout needs at least 2560 MiB")
+        );
+        assert_eq!(
+            s.last_error(),
+            Some("disk is 2048 MiB; the layout needs at least 2560 MiB")
+        );
     }
 
     #[test]
