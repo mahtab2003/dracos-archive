@@ -21,10 +21,24 @@ export CC=i686-linux-gnu-gcc-12 CXX=i686-linux-gnu-g++-12
 prep() {
   mkdir -p "$SRC" "$SYSROOT"
   [ -d "$SRC/glibc-2.44" ] || tar -xf "$PHASE1/sources/glibc-2.44.tar.xz" -C "$SRC"
-  # Kernel headers for i386 into the sysroot. O= keeps every generated
-  # file out of the shared tree (its .config/objects are x86_64).
-  ( cd "$PHASE1/src/linux-6.18.65" && make ARCH=i386 O="$PWD/build/kernel-i686" headers_install INSTALL_HDR_PATH="$SYSROOT/usr" >"$LOG.headers" 2>&1 )
+  # Kernel headers for i386 into the sysroot, from the FRESH i686 tree
+  # (build/phase10/src/linux-6.18.65) with O=build/kernel-i686 — the
+  # same O= dir the i686 kernel config/build uses. NEVER the shared
+  # Phase 1 tree: it is dirty with x86_64 build state, and an O=
+  # headers_install against an unprepared tree silently drops the
+  # generated uapi asm wrappers (asm/errno.h, asm/socket.h, ... — 14
+  # files), which then fails glibc's build in csu with
+  # "asm/errno.h: No such file or directory". `make prepare` in the
+  # O= dir generates those wrappers first (from the i386 .config,
+  # which build-kernel-i686.sh config creates; run it if absent).
+  ODIR=$PWD/build/kernel-i686
+  [ -f "$ODIR/.config" ] || ./build-kernel-i686.sh config
+  ( cd "$SRC/linux-6.18.65" && make ARCH=i386 O="$ODIR" prepare >"$LOG.prepare" 2>&1 )
+  echo "prepare exit=$? (log: $LOG.prepare)"
+  [ -f "$ODIR/arch/x86/include/generated/uapi/asm/errno.h" ] || { echo "FATAL: prepare did not generate uapi asm wrappers"; exit 1; }
+  ( cd "$SRC/linux-6.18.65" && make ARCH=i386 O="$ODIR" headers_install INSTALL_HDR_PATH="$SYSROOT/usr" >"$LOG.headers" 2>&1 )
   echo "headers installed: $(find "$SYSROOT/usr/include" -name '*.h' | wc -l) headers"
+  [ -f "$SYSROOT/usr/include/asm/errno.h" ] || { echo "FATAL: sysroot lacks asm/errno.h after headers_install"; exit 1; }
   rm -rf build/glibc-i686   # drop any stale config.cache from a failed run
   mkdir -p build/glibc-i686
   cd build/glibc-i686
