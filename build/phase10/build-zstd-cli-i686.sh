@@ -1,0 +1,115 @@
+#!/bin/bash
+# dracOS Phase 10 M1 — build the `zstd` CLI 1.5.7 from source against the
+# Phase 10 i686 sysroot glibc 2.44 and install it into the sysroot
+# ($SYSROOT/usr/bin/zstd), so the i686 `dracpkg` can shell out to it in
+# the guest. Mirrors build/phase6/build-zstd-cli.sh (x86_64); i686 deltas:
+#   - SYSROOT ~/dracos/sysroot/i686; loader lib/ld-linux.so.2;
+#     LIBPATH $SYSROOT/lib:$SYSROOT/usr/lib; LIBDIR=/usr/lib.
+#   - CC is the i686-dracos-gcc wrapper (i686-linux-gnu-gcc-12 +
+#     sysroot + -L flags) from build/phase10/.
+#   - NO libzstd precondition: Phase 4 staged libzstd only in the
+#     x86_64 sysroot. The CLI links the in-tree static libzstd, so no
+#     libzstd runtime dep is expected — verified below (NEEDED should
+#     be libc.so.6 only).
+#
+# Source: the tarball fetched + two-mirror-verified in Phase 4 lives at
+# build/phase4/sources/zstd-1.5.7.tar.gz. This script re-verifies it by
+# downloading mirror 2 fresh and comparing SHA256 (the Phase 4 method);
+# if the tarball is missing it downloads both mirrors first.
+#
+# Usage (runs on the VPS in ~/dracos):
+#   build/phase10/build-zstd-cli-i686.sh
+# Log: build/phase10/zstd-cli-i686.log
+set -uo pipefail
+cd ~/dracos/build/phase10 || exit 1
+SYSROOT=${DRACOS_SYSROOT:-$HOME/dracos/sysroot/i686}
+LOADER=$SYSROOT/lib/ld-linux.so.2
+LIBPATH=$SYSROOT/lib:$SYSROOT/usr/lib
+WRAP="$HOME/dracos/build/phase10/i686-dracos-gcc"
+LOG=$PWD/zstd-cli-i686.log
+ZSTD_VER=1.5.7
+TARBALL="$HOME/dracos/build/phase4/sources/zstd-${ZSTD_VER}.tar.gz"
+URL1="https://github.com/facebook/zstd/releases/download/v${ZSTD_VER}/zstd-${ZSTD_VER}.tar.gz"
+URL2="https://downloads.sourceforge.net/project/zstandard.mirror/v${ZSTD_VER}/zstd-${ZSTD_VER}.tar.gz"
+export PATH="$HOME/dracos/toolchain/bin:$HOME/.cargo/bin:$PATH"
+
+need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1" | tee -a "$LOG"; exit 1; }; }
+
+{
+echo "=== zstd CLI (i686) build started $(date -u +%FT%TZ) ==="
+need curl; need sha256sum; need make; need readelf
+need i686-linux-gnu-gcc-12
+[ -d "$SYSROOT/lib" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+[ -x "$WRAP" ] || { echo "linker wrapper missing: $WRAP"; exit 1; }
+
+# Re-verify the source tarball (Phase 4 two-mirror method).
+mkdir -p "$(dirname "$TARBALL")"
+if [ ! -f "$TARBALL" ]; then
+  echo "tarball missing — downloading from mirror 1"
+  curl -fL -o "$TARBALL" "$URL1" || { echo "zstd download failed (mirror 1)"; exit 1; }
+fi
+h1=$(sha256sum "$TARBALL" | awk '{print $1}')
+curl -fL -o "$TARBALL.mirror2" "$URL2" || { echo "zstd download failed (mirror 2)"; exit 1; }
+h2=$(sha256sum "$TARBALL.mirror2" | awk '{print $1}')
+rm -f "$TARBALL.mirror2"
+[ "$h1" = "$h2" ] || { echo "ZSTD CHECKSUM MISMATCH between mirrors: $h1 vs $h2"; exit 1; }
+echo "zstd SHA256 OK (both mirrors): $h1"
+
+mkdir -p src
+cd src || exit 1
+rm -rf "zstd-${ZSTD_VER}"
+tar xf "$TARBALL" || { echo "extract failed"; exit 1; }
+cd "zstd-${ZSTD_VER}" || exit 1
+# Default target builds lib + the CLI. CC is the sysroot wrapper
+# (i686 gcc-12 --sysroot + -L flags). The CLI links the in-tree static
+# libzstd, so no libzstd runtime dep is expected — verified below.
+# No build-time tool is run, so the sysroot CC is safe here.
+make -j2 CC="$WRAP" || { echo "zstd make failed"; exit 1; }
+[ -x "programs/zstd" ] || { echo "zstd CLI not built (programs/zstd missing)"; exit 1; }
+# Install into the sysroot (PREFIX=/usr, LIBDIR=/usr/lib — zstd is not
+# autotools and defaults LIBDIR to $(PREFIX)/lib, which is already
+# /usr/lib here). Re-installs libzstd/headers from the same source;
+# the CLI lands in $SYSROOT/usr/bin/zstd.
+make install PREFIX=/usr LIBDIR=/usr/lib DESTDIR="$SYSROOT" CC="$WRAP" \
+  || { echo "zstd install failed"; exit 1; }
+[ -x "$SYSROOT/usr/bin/zstd" ] || { echo "zstd CLI not installed in sysroot"; exit 1; }
+echo "zstd CLI installed: $(stat -c %s "$SYSROOT/usr/bin/zstd") bytes"
+cd ../.. || exit 1
+rm -rf "src/zstd-${ZSTD_VER}"
+
+# --- verify ---
+echo "=== linkage (readelf -d NEEDED) ==="
+echo "zstd: $(readelf -d "$SYSROOT/usr/bin/zstd" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
+max=$(readelf -V "$SYSROOT/usr/bin/zstd" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+echo "zstd: max $max"
+case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
+# Sysroot-only resolution (Phase 4 assert_sysroot_only pattern).
+"$LOADER" --library-path "$LIBPATH" --list "$SYSROOT/usr/bin/zstd" > /tmp/p10m1-zstd-ldd.out 2>&1 \
+  || { echo "sysroot-only ldd FAILED for zstd"; cat /tmp/p10m1-zstd-ldd.out; exit 1; }
+awk -v sysroot="$SYSROOT" '
+  /=>/ { p=$3; if (index(p, sysroot) != 1) { print "  HOST-RESOLVED: " $0; bad=1 } }
+  END { if (bad) exit 1 }
+' /tmp/p10m1-zstd-ldd.out || { echo "FAIL: zstd resolves a library outside the sysroot"; exit 1; }
+echo "  sysroot-only: zstd"
+echo "=== run under sysroot loader ==="
+"$LOADER" --library-path "$LIBPATH" "$SYSROOT/usr/bin/zstd" --version \
+  || { echo "zstd --version FAILED under sysroot loader"; exit 1; }
+"$LOADER" --library-path "$LIBPATH" "$SYSROOT/usr/bin/zstd" --version | grep -q "1.5.7" \
+  || { echo "FAIL: zstd version is not 1.5.7"; exit 1; }
+echo "=== round-trip (level 19) + corruption failure ==="
+printf 'dracos-zstd-smoke line 1\ndracos-zstd-smoke line 2\n' > /tmp/p10m1-zstd-plain.txt
+"$LOADER" --library-path "$LIBPATH" "$SYSROOT/usr/bin/zstd" -q -c -19 /tmp/p10m1-zstd-plain.txt \
+  > /tmp/p10m1-zstd-plain.txt.zst || { echo "zstd compress FAILED"; exit 1; }
+"$LOADER" --library-path "$LIBPATH" "$SYSROOT/usr/bin/zstd" -d -q -c /tmp/p10m1-zstd-plain.txt.zst \
+  > /tmp/p10m1-zstd-roundtrip.txt || { echo "zstd decompress FAILED"; exit 1; }
+cmp /tmp/p10m1-zstd-plain.txt /tmp/p10m1-zstd-roundtrip.txt || { echo "FAIL: round-trip bytes differ"; exit 1; }
+echo "round-trip level 19: OK ($(stat -c %s /tmp/p10m1-zstd-plain.txt.zst) compressed bytes)"
+cp /tmp/p10m1-zstd-plain.txt.zst /tmp/p10m1-zstd-corrupt.zst
+printf '\xFF' | dd of=/tmp/p10m1-zstd-corrupt.zst bs=1 seek=10 conv=notrunc 2>/dev/null
+if "$LOADER" --library-path "$LIBPATH" "$SYSROOT/usr/bin/zstd" -d -q -c /tmp/p10m1-zstd-corrupt.zst >/dev/null 2>&1; then
+  echo "FAIL: corrupted zstd stream decompressed successfully"; exit 1
+fi
+echo "corrupted stream refused: OK"
+rm -f /tmp/p10m1-zstd-plain.txt /tmp/p10m1-zstd-plain.txt.zst /tmp/p10m1-zstd-roundtrip.txt /tmp/p10m1-zstd-corrupt.zst /tmp/p10m1-zstd-ldd.out
+echo "=== ZSTD-CLI DONE: zstd 1.5.7 in sysroot /usr/bin/zstd ==="
+} 2>&1 | tee "$LOG"

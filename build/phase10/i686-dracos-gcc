@@ -1,0 +1,17 @@
+#!/bin/sh
+# dracOS Phase 10 M1 — linker wrapper: i686-linux-gnu-gcc-12 targeting the
+# dracOS i686 sysroot glibc 2.44 (~/dracos/sysroot/i686). Used as rustc's
+# linker for the i686 target via CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER
+# so the Rust workspace links against the sysroot libc, not the host glibc
+# 2.35. Mirrors build/phase3/x86_64-dracos-gcc; the i686 deltas are the
+# cross compiler, the sysroot, and the lib dirs (glibc installs the i686
+# loader + libs under lib/, not lib64/).
+# Override the sysroot with DRACOS_SYSROOT if needed.
+#
+# The -L flags are load-bearing (see x86_64-dracos-gcc): plain
+# `i686-linux-gnu-gcc-12 --sysroot=...` resolves -lc to the HOST
+# /usr/lib/i386-linux-gnu/libc.so first. With the sysroot lib dirs first,
+# -lc finds $SYSROOT/usr/lib/libc.so, whose GROUP paths ld resolves
+# under the sysroot.
+SYSROOT="${DRACOS_SYSROOT:-$HOME/dracos/sysroot/i686}"
+exec i686-linux-gnu-gcc-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib" -L"$SYSROOT/lib" "$@"

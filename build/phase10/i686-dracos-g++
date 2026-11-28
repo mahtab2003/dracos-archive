@@ -1,0 +1,8 @@
+#!/bin/sh
+# dracOS Phase 10 M1 — C++ linker wrapper: i686-linux-gnu-g++-12 targeting
+# the dracOS i686 sysroot glibc 2.44 (~/dracos/sysroot/i686). C++ counterpart
+# of build/phase10/i686-dracos-gcc (same sysroot + -L flags, same reason).
+# Mirrors build/phase3/x86_64-dracos-g++.
+# Override the sysroot with DRACOS_SYSROOT if needed.
+SYSROOT="${DRACOS_SYSROOT:-$HOME/dracos/sysroot/i686}"
+exec i686-linux-gnu-g++-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib" -L"$SYSROOT/lib" "$@"
