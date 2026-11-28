@@ -732,6 +732,27 @@ fn device_or_partition_mounted(proc_root: &Path, disk_dev: &str) -> bool {
     })
 }
 
+/// Partition-number offset for the new partitions of an
+/// alongside install: the new entries are appended after the
+/// existing ones when the table is written (both writers pack
+/// entries in vector order, starting at slot 1 — the GPT and
+/// MBR parsers both skip unused slots, so the written table
+/// is compact), so the first new partition is number
+/// `existing + 1`, not 1. Without the offset the applied
+/// nodes name the EXISTING partitions: the wait-partitions
+/// step finds those nodes, and step 7 formats the seeded
+/// disk (the M7 dual-boot design finding). Erase/Manual have
+/// no existing table, so the offset is 0.
+fn alongside_partition_offset(existing: Option<&ExistingTable>, kind: TableKind) -> usize {
+    match existing {
+        Some(ex) => match kind {
+            TableKind::Gpt => ex.gpt_entries.len(),
+            TableKind::Mbr => ex.mbr_entries.len(),
+        },
+        None => 0,
+    }
+}
+
 /// Apply a validated install plan to its disk: write the
 /// partition table, format, LUKS-open when encrypted, mount the
 /// target tree. Returns the applied layout (with UUIDs read back
@@ -839,10 +860,14 @@ pub fn apply_layout(
         ),
     );
     let mut applied: Vec<AppliedPartition> = Vec::with_capacity(computed.len());
+    // Alongside: the new partitions are appended after the
+    // existing entries, so their device nodes start at
+    // `existing + 1` — see alongside_partition_offset.
+    let node_offset = alongside_partition_offset(existing.as_ref(), kind);
     for (i, c) in computed.iter().enumerate() {
         let raw = cfg
             .dev_root
-            .join(partition_device(&plan.disk, i + 1))
+            .join(partition_device(&plan.disk, node_offset + i + 1))
             .display()
             .to_string();
         applied.push(AppliedPartition {
@@ -1242,6 +1267,64 @@ mod tests {
         assert_eq!(parts[0].first_lba, 4_001_792);
         // Root fills to the free region's end, not the disk's end.
         assert_eq!(parts[2].last_lba, 4_000_000 + 8_388_608 - 1);
+    }
+
+    #[test]
+    fn alongside_partition_offset_counts_existing_entries() {
+        // Regression test for the M7 dual-boot design finding:
+        // an alongside install on a disk with N existing
+        // partitions must name its new partitions N+1.. —
+        // naming them 1.. formats the seeded partitions.
+        assert_eq!(alongside_partition_offset(None, TableKind::Gpt), 0);
+        assert_eq!(alongside_partition_offset(None, TableKind::Mbr), 0);
+        let gpt_two = ExistingTable {
+            kind: TableKind::Gpt,
+            disk_guid: [7u8; 16],
+            gpt_entries: vec![
+                GptWriteEntry {
+                    type_guid: dracdisk::gpt::efi_system_type_guid(),
+                    unique_guid: [1u8; 16],
+                    first_lba: 2048,
+                    last_lba: 1_050_623,
+                    attributes: 0,
+                    name: "EFI".to_string(),
+                },
+                GptWriteEntry {
+                    type_guid: linux_fs_type_guid(),
+                    unique_guid: [2u8; 16],
+                    first_lba: 1_050_624,
+                    last_lba: 3_000_000,
+                    attributes: 0,
+                    name: "Windows".to_string(),
+                },
+            ],
+            mbr_entries: Vec::new(),
+        };
+        assert_eq!(
+            alongside_partition_offset(Some(&gpt_two), TableKind::Gpt),
+            2
+        );
+        // The offset follows the table kind being written,
+        // not whichever list happens to be populated.
+        assert_eq!(
+            alongside_partition_offset(Some(&gpt_two), TableKind::Mbr),
+            0
+        );
+        let mbr_one = ExistingTable {
+            kind: TableKind::Mbr,
+            disk_guid: [0u8; 16],
+            gpt_entries: Vec::new(),
+            mbr_entries: vec![MbrWriteEntry {
+                bootable: false,
+                part_type: 0x83,
+                first_lba: 2048,
+                sectors: 1_048_576,
+            }],
+        };
+        assert_eq!(
+            alongside_partition_offset(Some(&mbr_one), TableKind::Mbr),
+            1
+        );
     }
 
     #[test]
