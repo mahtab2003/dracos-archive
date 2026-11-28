@@ -143,6 +143,7 @@ extern "C" {
     fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
     fn chroot(path: *const c_char) -> c_int;
     fn mknod(path: *const c_char, mode: mode_t, dev: dev_t) -> c_int;
+    fn sethostname(name: *const c_char, len: usize) -> c_int;
 }
 
 /// Last errno as an `io::Error`.
@@ -205,6 +206,21 @@ pub fn do_mknod(path: &str, mode: mode_t, dev: dev_t) -> io::Result<()> {
 /// `RB_*` constants above.)
 pub fn do_reboot(cmd: c_int) -> io::Result<()> {
     let r = unsafe { reboot(cmd) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// `sethostname(2)` — set the kernel hostname from `name` (no NUL
+/// terminator is passed; the length is the byte length of `name`).
+/// Returns `Ok(())` or the errno.
+pub fn do_sethostname(name: &str) -> io::Result<()> {
+    use std::ffi::CString;
+    let n = CString::new(name)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in hostname"))?;
+    let r = unsafe { sethostname(n.as_ptr(), name.len()) };
     if r == 0 {
         Ok(())
     } else {

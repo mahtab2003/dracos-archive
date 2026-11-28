@@ -587,6 +587,43 @@ fn ensure_var_run_link(run_dir: &Path, var_run: &Path) -> io::Result<&'static st
     }
 }
 
+/// Hostname from `/etc/hostname` (Phase 9 M5, verify run 10): the
+/// installer writes the file, but nothing ever called
+/// sethostname(2), so `hostname` printed "(none)" on the installed
+/// system while dracgetty's prompt read the same file and showed
+/// "dracos" — the two disagreed. Pure: first line, trimmed.
+fn parse_hostname_file(text: &str) -> Option<String> {
+    let name = text.lines().next()?.trim();
+    if name.is_empty() || name.len() > 64 {
+        return None;
+    }
+    if !name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+    {
+        return None;
+    }
+    if name.starts_with(['-', '.']) || name.ends_with(['-', '.']) {
+        return None;
+    }
+    Some(name.to_string())
+}
+
+/// Set the kernel hostname from `/etc/hostname`. Best effort: a
+/// missing or malformed file is logged, never fatal to the boot.
+fn apply_hostname(log: &Logger) {
+    match std::fs::read_to_string("/etc/hostname") {
+        Ok(text) => match parse_hostname_file(&text) {
+            Some(name) => match do_sethostname(&name) {
+                Ok(()) => log.info("dracinit", &format!("hostname set to {name}")),
+                Err(e) => log.error("dracinit", &format!("cannot set hostname {name}: {e}")),
+            },
+            None => log.warn("dracinit", "ignoring malformed /etc/hostname"),
+        },
+        Err(e) => log.warn("dracinit", &format!("cannot read /etc/hostname: {e}")),
+    }
+}
+
 /// Mount a filesystem; EBUSY (already mounted) is fine, anything else is
 /// an error.
 fn mount_or_warn(log: &Logger, source: &str, target: &str, fstype: &str) {
@@ -1123,6 +1160,13 @@ fn main() -> ExitCode {
         }
     }
 
+    // Hostname from /etc/hostname (Phase 9 M5, verify run 10): this
+    // runs on the real root — after the root switch above, which
+    // execs the installed init on success — so the installed
+    // root's file is the one read, and the kernel hostname agrees
+    // with the name dracgetty prints. Before any service starts.
+    apply_hostname(&log);
+
     if opts.rescue {
         log.warn("dracinit", "rescue requested on the kernel command line");
         rescue_shell(&log);
@@ -1252,6 +1296,34 @@ mod tests {
         assert_eq!(describe_status(0), "exit 0");
         assert_eq!(describe_status(1 << 8), "exit 1");
         assert_eq!(describe_status(9), "killed by signal 9");
+    }
+
+    #[test]
+    fn hostname_file_parsing() {
+        // Phase 9 M5, verify run 10: /etc/hostname "dracos" must
+        // parse; anything else is ignored, never fatal.
+        assert_eq!(parse_hostname_file("dracos\n"), Some("dracos".to_string()));
+        assert_eq!(
+            parse_hostname_file("  dracos  \n"),
+            Some("dracos".to_string())
+        );
+        assert_eq!(
+            parse_hostname_file("drac-os.example\n"),
+            Some("drac-os.example".to_string())
+        );
+        assert_eq!(
+            parse_hostname_file("first\nsecond\n"),
+            Some("first".to_string())
+        );
+        assert_eq!(parse_hostname_file(""), None);
+        assert_eq!(parse_hostname_file("\n"), None);
+        assert_eq!(parse_hostname_file("bad host\n"), None);
+        assert_eq!(parse_hostname_file("-bad\n"), None);
+        assert_eq!(parse_hostname_file("bad-\n"), None);
+        assert_eq!(parse_hostname_file(".bad\n"), None);
+        assert_eq!(parse_hostname_file("bad.\n"), None);
+        assert_eq!(parse_hostname_file(&"a".repeat(65)), None);
+        assert_eq!(parse_hostname_file(&"a".repeat(64)), Some("a".repeat(64)));
     }
 
     fn test_tmpdir(name: &str) -> std::path::PathBuf {

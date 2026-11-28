@@ -624,6 +624,110 @@ mkpkg_glibc() { # the C runtime closure every Core binary links.
   done
   rm -rf "$dir"
 }
+mkpkg_util_linux() { # the disk tools every installed Core needs.
+  # Verify run 10 (2026-11-28): the installed root had NO blkid at
+  # all (the driver check "blkid resolves installed root UUID"
+  # failed `dracsh: blkid: command not found`), and the run-9 debt
+  # is the same gap for swap: no mkswap/swapon/swapoff anywhere, so
+  # zram.service fails (oneshot, exit 1) on every installed boot.
+  # The live rootfs stages these same tools from the Phase 4
+  # util-linux 2.42.4 rebuild (m5-blkid-rebuild.sh), but no Core
+  # package ever shipped them — the installed root is not the live
+  # rootfs. Package the tools + their library closure here, from
+  # the same staging tree, so the installed system gets them.
+  local name="util-linux" ver="2.42.4" # dracpkg versions are X.Y.Z
+  local src="$UTIL_SRC" # build/phase4/staging/storage (set below)
+  local dir="$REPO_WORK/src-$name-$ver"
+  [ -d "$src" ] || { echo "util-linux: staging $src missing (run build/phase9/m5-blkid-rebuild.sh first)"; FAIL=1; return 1; }
+  rm -rf "$dir"; mkdir -p "$dir/sbin" "$dir/usr/bin" "$dir/usr/sbin" "$dir/lib64" "$dir/usr/share/doc/$name"
+  {
+    echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
+    echo "description = \"util-linux 2.42.4 disk tools (blkid, wipefs, mkswap, swapon, swapoff, blockdev, findmnt, lsblk) + their library closure - the tools the installed system needs to see its own disks and swap\""
+    echo "license = \"GPL-2.0-or-later\""
+  } > "$dir/manifest.toml"
+  # v1 manifests are printable-ASCII-only (run 12: an em-dash
+  # cost a whole repo). Fail fast here.
+  LC_ALL=C grep -q '[^ -~]' "$dir/manifest.toml" \
+    && { echo "util-linux: manifest.toml is not printable ASCII (dracpkg v1 manifests are ASCII-only)"; FAIL=1; return 1; }
+  # Binaries, at the paths the live rootfs already proves:
+  # dracinit execs /usr/bin/blkid, PATH-resolved blkid is /sbin,
+  # wipefs lives at /usr/sbin on the live media, the swap tools at
+  # util-linux's default --sbindir (/sbin).
+  for spec in "sbin/blkid:sbin/blkid" "sbin/blkid:usr/bin/blkid" "sbin/wipefs:usr/sbin/wipefs" "sbin/mkswap:sbin/mkswap" "sbin/swapon:sbin/swapon" "sbin/swapoff:sbin/swapoff" "sbin/blockdev:sbin/blockdev" "bin/findmnt:usr/bin/findmnt" "bin/lsblk:usr/bin/lsblk"; do
+    local from="${spec%%:*}" to="${spec#*:}"
+    [ -x "$src/$from" ] || { echo "util-linux: staging tool missing: $src/$from"; FAIL=1; return 1; }
+    cp -L "$src/$from" "$dir/$to" \
+      || { echo "util-linux: copy failed: $from -> $to"; FAIL=1; return 1; }
+    chmod 755 "$dir/$to"
+  done
+  # Library closure, computed from the packaged binaries (never
+  # hard-coded): every NEEDED entry that the glibc package does
+  # not already supply must land in this package's lib64, flattened
+  # like mkpkg_glibc (the loader searches /lib64 + /usr/lib64
+  # only). The closure is transitive — libblkid itself needs
+  # libuuid — so repeat until no new library appears.
+  local lib="" found="" changed=1 guard=0
+  while [ "$changed" -eq 1 ] && [ "$guard" -lt 10 ]; do
+    guard=$((guard + 1)); changed=0
+    for f in "$dir"/sbin/* "$dir"/usr/bin/* "$dir"/usr/sbin/* "$dir"/lib64/*; do
+      [ -f "$f" ] || continue
+      for lib in $(readelf -d "$f" 2>/dev/null | awk '/NEEDED/ {gsub(/[][]/, "", $5); print $5}'); do
+        case "$lib" in
+          ld-linux-x86-64.so.2|libc.so.6|libm.so.6|libgcc_s.so.1|libcrypt.so.1) continue ;;
+        esac
+        [ -e "$dir/lib64/$lib" ] && continue
+        found=""
+        # Same search order as the live-rootfs copy_lib above:
+        # staging first, then the sysroot, then the host multiarch
+        # dir (the glibc package already ships host libgcc_s this
+        # way; lsblk's libtinfo.so.6 only exists there).
+        for d in "$src/usr/lib64" "$src/lib64" "$SYSROOT/lib64" "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib" "/usr/lib/x86_64-linux-gnu"; do
+          [ -e "$d/$lib" ] && { found="$d/$lib"; break; }
+        done
+        [ -n "$found" ] || { echo "util-linux: no source for NEEDED $lib (wanted by $f)"; FAIL=1; return 1; }
+        cp -L "$found" "$dir/lib64/$lib" \
+          || { echo "util-linux: lib copy failed: $lib"; FAIL=1; return 1; }
+        chmod 755 "$dir/lib64/$lib"
+        echo "  util-linux lib $lib <- $found" | tee -a "$LOG"
+        changed=1
+      done
+    done
+  done
+  [ "$guard" -lt 10 ] || { echo "util-linux: library closure did not settle"; FAIL=1; return 1; }
+  printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
+  $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
+    -o "$REPO_WORK/${name}_${ver}_x86_64.drac" \
+    > "$REPO_WORK/build-$name-$ver.log" 2>&1 || { echo "dracpkg build failed for $name $ver:"; cat "$REPO_WORK/build-$name-$ver.log"; FAIL=1; return 1; }
+  echo "built $name $ver: $(stat -c %s "$REPO_WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
+  # Fail fast if the tools did not survive the package build: the
+  # exact files the installed root failed without (verify run 10).
+  "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_${ver}_x86_64.drac" 2>/dev/null | tar t 2>/dev/null > "$REPO_WORK/util-linux-contents.txt" \
+    || { echo "util-linux: cannot list package contents"; FAIL=1; return 1; }
+  for need in usr/bin/blkid sbin/blkid usr/sbin/wipefs sbin/mkswap sbin/swapon sbin/swapoff sbin/blockdev usr/bin/findmnt usr/bin/lsblk; do
+    grep -qx -e "./$need" -e "$need" "$REPO_WORK/util-linux-contents.txt" \
+      || { echo "util-linux package is missing $need"; FAIL=1; return 1; }
+  done
+  # Every packaged binary's NEEDED closure must be satisfiable
+  # from this package's lib64 + the glibc package's closure —
+  # checked against the built .drac, not the staging tree.
+  for f in sbin/blkid sbin/mkswap sbin/swapon sbin/swapoff sbin/blockdev usr/bin/findmnt usr/bin/lsblk; do
+    local tmp; tmp=$(mktemp -d)
+    # dracpkg stores payload paths without a "./" prefix, but
+    # tolerate either form when extracting for the NEEDED check.
+    { "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_${ver}_x86_64.drac" 2>/dev/null | tar x -C "$tmp" "$f" 2>/dev/null; } \
+      || { "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_${ver}_x86_64.drac" 2>/dev/null | tar x -C "$tmp" "./$f" 2>/dev/null; } \
+      || { echo "util-linux: cannot extract $f from the package"; FAIL=1; rm -rf "$tmp"; return 1; }
+    for lib in $(readelf -d "$tmp/$f" 2>/dev/null | awk '/NEEDED/ {gsub(/[][]/, "", $5); print $5}'); do
+      case "$lib" in
+        ld-linux-x86-64.so.2|libc.so.6|libm.so.6|libgcc_s.so.1|libcrypt.so.1) continue ;;
+      esac
+      grep -qx -e "./lib64/$lib" -e "lib64/$lib" "$REPO_WORK/util-linux-contents.txt" \
+        || { echo "util-linux package is missing lib64/$lib (needed by $f)"; FAIL=1; }
+    done
+    rm -rf "$tmp"
+  done
+  rm -rf "$dir"
+}
 rm -f "$WORK/repo-build.log"
 CORE_PKGS=""
 # glibc first: every Core binary links it, and the installed root
@@ -633,6 +737,14 @@ mkpkg_glibc || { echo "glibc package build failed"; FAIL=1; }
 cp "$REPO_WORK/glibc_2.44.0_x86_64.drac" "$REPO/stable/x86_64/pool/" 2>/dev/null \
   || { echo "glibc .drac missing after build"; FAIL=1; }
 CORE_PKGS="$CORE_PKGS glibc"
+# util-linux second: the disk tools (verify run 10). Same staging
+# tree the live rootfs stages blkid/wipefs from; it joins drac-core
+# with the group, so the installer pulls it.
+UTIL_SRC=~/dracos/build/phase4/staging/storage
+mkpkg_util_linux || { echo "util-linux package build failed"; FAIL=1; }
+cp "$REPO_WORK/util-linux_2.42.4_x86_64.drac" "$REPO/stable/x86_64/pool/" 2>/dev/null \
+  || { echo "util-linux .drac missing after build"; FAIL=1; }
+CORE_PKGS="$CORE_PKGS util-linux"
 # dracinit's service units: the package must ship them, or the
 # installed root has no /etc/dracinit/services and multi-user.target
 # can never start (verify run 7: the installed /etc held no
@@ -696,7 +808,7 @@ $DRACPKG_RUN verify-groups "$REPO/stable/x86_64/groups.toml" --pubkey "$PUB" \
   > "$REPO_WORK/verify-groups.log" 2>&1 || { echo "verify-groups failed:"; cat "$REPO_WORK/verify-groups.log"; FAIL=1; }
 REPO_COUNT=$(python3 -c "import json;print(len(json.load(open('$REPO/stable/x86_64/index.json'))['packages']))")
 echo "M5-REPO-PACKAGES=$REPO_COUNT (index signed + verified, groups signed + verified)" | tee -a "$LOG"
-[ "$REPO_COUNT" -eq 21 ] || { echo "M5-REPO-COUNT-FAIL: expected 21 packages, got $REPO_COUNT"; FAIL=1; }
+[ "$REPO_COUNT" -eq 22 ] || { echo "M5-REPO-COUNT-FAIL: expected 22 packages, got $REPO_COUNT"; FAIL=1; }
 # Fail fast here: run 11 carried on past a broken repo and pressed
 # an ISO whose on-media repo had no signed index (20 .drac, no
 # glibc) — an ISO that can never install offline. A bad repo must
@@ -796,7 +908,7 @@ echo "M5-ISO-BYTES=$ISO_BYTES ($(du -h "$ISO_OUT" | cut -f1))" | tee -a "$LOG"
 [ "$ISO_BYTES" -gt 0 ] || { echo "M5-ISO-EMPTY"; FAIL=1; }
 [ "$ISO_BYTES" -le 1610612736 ] || { echo "M5-ISO-SIZE-FAIL: over the 1.5 GB budget"; FAIL=1; }
 # ISO structure checks: both El Torito entries present, the boot
-# files + all 21 repo packages readable in the image, GPT hybrid.
+# files + all 22 repo packages readable in the image, GPT hybrid.
 xorriso -indev "$ISO_OUT" -report_el_torito as_mkisofs > /tmp/p9m5-eltorito-report.out 2>&1
 grep -q "eltorito.img" /tmp/p9m5-eltorito-report.out || { echo "M5-ELTORITO-REPORT-FAIL: BIOS boot image not in El Torito catalog"; cat /tmp/p9m5-eltorito-report.out; FAIL=1; }
 grep -q "esp.img" /tmp/p9m5-eltorito-report.out || { echo "M5-ELTORITO-REPORT-FAIL: UEFI boot image not in El Torito catalog"; cat /tmp/p9m5-eltorito-report.out; FAIL=1; }
@@ -807,8 +919,8 @@ echo "M5-ELTORITO-REPORT-OK (BIOS + UEFI boot images in the catalog)" | tee -a "
 # Count the output lines instead (verified live against the run-2
 # ISO: 20).
 ISO_DRAC_COUNT=$(xorriso -indev "$ISO_OUT" -find /repo -name '*.drac' 2>/dev/null | wc -l)
-echo "M5-ISO-DRAC-COUNT=$ISO_DRAC_COUNT (expect 21)" | tee -a "$LOG"
-[ "$ISO_DRAC_COUNT" -eq 21 ] || { echo "M5-ISO-DRAC-FAIL"; FAIL=1; }
+echo "M5-ISO-DRAC-COUNT=$ISO_DRAC_COUNT (expect 22)" | tee -a "$LOG"
+[ "$ISO_DRAC_COUNT" -eq 22 ] || { echo "M5-ISO-DRAC-FAIL"; FAIL=1; }
 # GRUB tree shape (the run-3 lesson): a stale $ISO_ROOT once nested
 # the trees as grub/pc/pc + grub/efi/efi (+102 MB). The wipe above
 # prevents it, but assert the shape here — the El Torito / .drac /

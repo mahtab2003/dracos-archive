@@ -247,11 +247,11 @@ def live_phase(guest, chk, mode):
             "mkdir -p /mnt/cdrom /mnt/target; mount -t iso9660 /dev/sr0 /mnt/cdrom")
     run_cmd(guest, chk, "on-media repo index present",
             "ls /mnt/cdrom/repo/stable/x86_64/index.json")
-    run_capture(guest, chk, "on-media repo has 21 packages",
+    run_capture(guest, chk, "on-media repo has 22 packages",
                 "ls /mnt/cdrom/repo/stable/x86_64/pool/ > /tmp/pool.txt; grep -c '\\.drac$' /tmp/pool.txt",
                 # The serial console ends lines with \r\n, so a bare
-                # ^21$ never matches "21\r" — allow the \r (run 1).
-                r"(?m)^\s*21\s*$")
+                # ^22$ never matches "22\r" — allow the \r (run 1).
+                r"(?m)^\s*22\s*$")
     run_cmd(guest, chk, "GRUB trees on the ISO",
             "ls /mnt/cdrom/usr/share/dracos/grub/pc/sbin/grub-install /mnt/cdrom/usr/share/dracos/grub/efi/bin/grub-mkimage")
 
@@ -348,11 +348,17 @@ def rescue_diagnosis(guest):
 
 def disk_phase(guest, chk, mode, root_uuid):
     """Reboot from the installed disk and prove the login prompt."""
+    # Timeouts are 240 s, not 120: verify run 10's UEFI disk boot
+    # ran the TCG guest ~10x slow (kernel time 16.5 s after 360 s
+    # wall — the banner arrived after the 120 s window), while the
+    # same installed disk boots to a login prompt in ~60 s wall
+    # when the host is unloaded (repro 2026-11-28 08:17Z). The
+    # checks are unchanged; only the patience is.
     for pat, name in [
         (r"Linux version 6\.18\.65-dracos", "kernel banner (GRUB loaded the kernel)"),
         (r"starting \(PID 1\)", "dracinit banner (PID 1)"),
     ]:
-        chk.record(name, guest.expect(pat, timeout=120))
+        chk.record(name, guest.expect(pat, timeout=240))
     # The FIRST "boot target=" line is the initramfs dracinit
     # announcing its target BEFORE the root switch — matching it
     # alone passed verify run 6 while the boot had already fallen
@@ -361,7 +367,7 @@ def disk_phase(guest, chk, mode, root_uuid):
     # prints the line a SECOND time after a successful switch, so
     # require that occurrence: only it proves the installed system
     # reached multi-user.target.
-    m1 = expect_re(guest, r"boot target=multi-user\.target", timeout=120)
+    m1 = expect_re(guest, r"boot target=multi-user\.target", timeout=240)
     if m1 is None:
         # The honest failure: did the installed boot fall to the
         # rescue shell (e.g. no /etc/dracinit/services units were
@@ -374,7 +380,7 @@ def disk_phase(guest, chk, mode, root_uuid):
         chk.record("installed boot target multi-user", False,
                    "neither multi-user.target nor a rescue shell appeared")
         return False
-    m2 = expect_re(guest, r"boot target=multi-user\.target", timeout=120,
+    m2 = expect_re(guest, r"boot target=multi-user\.target", timeout=240,
                    start=m1.end())
     if m2 is None:
         if re.search(rb"rescue shell", guest.buf):
@@ -392,8 +398,17 @@ def disk_phase(guest, chk, mode, root_uuid):
     guest.send("id\n")
     chk.record("login uid=1000(drac)",
                guest.expect(r"uid=1000\(drac\)", timeout=30))
+    # The hostname check must match the command's own output line,
+    # not the shell prompt: verify run 10 recorded PASS here while
+    # `hostname` printed "(none)" — the bare `dracos` pattern
+    # matched the "dracos$ " prompt already in the buffer (the
+    # kernel hostname was never set; only dracgetty read
+    # /etc/hostname). Anchor to the output line after the send.
+    start = len(guest.buf)
     guest.send("hostname\n")
-    chk.record("hostname dracos", guest.expect(r"dracos", timeout=30))
+    chk.record("hostname dracos",
+               expect_re(guest, r"(?m)^dracos\r?$", timeout=30,
+                         start=start) is not None)
     guest.send("cat /proc/cmdline\n")
     chk.record("cmdline carries root=UUID + console=ttyS0 (from grub.cfg)",
                guest.expect(rf"root=UUID={root_uuid} ro console=ttyS0",
@@ -401,8 +416,11 @@ def disk_phase(guest, chk, mode, root_uuid):
     guest.send(f"blkid -t UUID={root_uuid} -o device\n")
     chk.record("blkid resolves installed root UUID",
                guest.expect(r"/dev/vda[0-9]", timeout=30))
-    run_cmd(guest, chk, "installed system has dracpkg + dracinit",
-            "ls /usr/bin/dracpkg /sbin/dracinit")
+    # util-linux rides in the Core group (verify run 10): the
+    # installed root must carry blkid + the swap tools, or the
+    # driver check above and zram.service both fail there.
+    run_cmd(guest, chk, "installed system has dracpkg + dracinit + util-linux",
+            "ls /usr/bin/dracpkg /sbin/dracinit /usr/bin/blkid /sbin/blkid /sbin/mkswap /sbin/swapon /sbin/swapoff")
     # No clean poweroff path: the installed root is locked, so the
     # drac shell cannot signal PID 1. Sync, then the host stops QEMU.
     run_cmd(guest, chk, "sync before host-side stop", "sync")
