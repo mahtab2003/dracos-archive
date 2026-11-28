@@ -21,7 +21,18 @@ root / dracos on the live media):
                   the install log records "index signature
                   verification failed", no package group ever
                   installs, and quitting reports INSTALL-FAILED.
-  powercut      — not written yet (M7 TODO)
+  powercut      — SIGKILL mid-install (the moment the engine
+                  reports "Installing package group drac-core"),
+                  then a second live boot proves the partial
+                  install is detectable — layout applied, target
+                  formatted, apply-phase log copied, but no base
+                  config (no cmdline/fstab) and no bootloader
+                  (no grub.cfg) — and a full TUI re-install over
+                  the same disk completes and the installed
+                  system boots. The engine's documented recovery
+                  is a re-run from the same plan (engine.rs);
+                  the host kill is SIGKILL, the closest a test
+                  harness gets to a power cut.
   luks          — the TUI Encryption step (Space toggles LUKS2 on,
                   --passphrase-file) drives a full Core+TUI install
                   onto an encrypted ext4 root: Summary shows
@@ -916,11 +927,299 @@ def scenario_luks(iso, image, mode, logdir):
     return 0 if ok else 1
 
 
+def scenario_powercut(iso, image, mode, logdir):
+    """SIGKILL mid-install, then prove the partial install is
+    detectable and a re-install over it succeeds (the engine's
+    documented recovery is a re-run from the same plan —
+    engine.rs). The kill lands the moment the engine reports
+    "Installing package group drac-core", so the install is
+    provably mid-package when QEMU dies; the host kill is
+    SIGKILL (guest.proc.kill()), the closest a test harness
+    gets to a power cut — the raw image keeps whatever QEMU
+    already wrote, and ext4 journal replay on the next mount
+    is the filesystem's own recovery. A second live boot on
+    the SAME image (never truncated again) then proves the
+    partial state — layout applied, root formatted, the
+    apply-phase install log copied, but no cmdline, no fstab
+    and no grub.cfg — before the full TUI install runs again
+    on the same disk and the installed system boots from it.
+    The BIOS erase layout is swap vda1, root vda2."""
+    chk = Check()
+    guest = LiveGuest(iso, image, mode,
+                      os.path.join(logdir, f"m7-powercut-{mode}.serial"),
+                      os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None)
+    uuid = None
+    try:
+        if not guest.start():
+            chk.record("QEMU started (serial socket up)", False)
+            chk.summary()
+            return 1
+        chk.record("QEMU started (serial socket up)", True)
+        if not boot_live(guest, chk):
+            chk.summary()
+            return 1
+        summary_start = drive_to_summary(guest, chk)
+        if summary_start is None:
+            chk.summary()
+            return 1
+        for pat, name, holes in [
+            ("Disk: vda", "summary names the disk", 2),
+            ("Filesystem: ext4", "summary names the ext4 filesystem", 2),
+            ("User: drac", "summary names the user", 2),
+            ("Hostname: dracos", "summary names the hostname", 2),
+            ("Edition: Core + TUI", "summary names the TUI edition", 3),
+        ]:
+            ok = wait_fuzzy(guest, pat, 30, summary_start,
+                            max_holes=holes) is not None
+            chk.record(name, ok)
+            if not ok:
+                chk.summary()
+                return 1
+        ok, progress_start = drive(guest, chk, "Summary -> Progress (engine starts)",
+                                   "\r", "Installing", timeout=60)
+        if not ok:
+            chk.summary()
+            return 1
+        ok = wait_fuzzy(guest, "Formatting /dev/vda", 180, progress_start) is not None
+        chk.record("engine formats the target disk", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        # The kill lands the moment the package install starts:
+        # the engine is provably mid-install, not before it.
+        ok = wait_fuzzy(guest, "Installing package group drac-core", 300,
+                        progress_start) is not None
+        chk.record("engine starts installing drac-core (mid-install point)", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        # --- POWER CUT: SIGKILL QEMU from the host. ---
+        guest.proc.kill()
+        try:
+            guest.proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            chk.record("QEMU died on SIGKILL (power cut)", False,
+                       "process survived kill()")
+            chk.summary()
+            return 1
+        chk.record("QEMU died on SIGKILL (power cut)", True)
+        # Drain whatever the dying guest still had buffered, so
+        # the preserved serial holds the kill point.
+        time.sleep(1)
+        guest._drain()
+        chk.record("serial proves the engine reached the package phase before the kill",
+                   "Installing package group drac-core" in stripped_text(guest.buf))
+    finally:
+        if guest.proc is not None and guest.proc.poll() is None:
+            guest.proc.kill()
+        try:
+            guest.logf.close()
+        except Exception:
+            pass
+    if not chk.all_ok():
+        chk.summary()
+        print(f"M7-POWERCUT-{mode.upper()}-EXIT=1 (install phase failed)")
+        return 1
+
+    # --- Second live boot on the SAME image: inspect the
+    # partial install, then re-install over it. ---
+    guest2 = LiveGuest(iso, image, mode,
+                       os.path.join(logdir, f"m7-powercut-reboot-{mode}.serial"),
+                       os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None)
+    try:
+        if not guest2.start():
+            chk.record("QEMU reboot started (serial socket up)", False)
+            chk.summary()
+            return 1
+        chk.record("QEMU reboot started (serial socket up)", True)
+        if not boot_live(guest2, chk):
+            chk.summary()
+            return 1
+        run_cmd(guest2, chk, "partial layout survived the kill (vda1 swap + vda2 root)",
+                "test -e /dev/vda1 && test -e /dev/vda2")
+        # Journal replay on mount is the filesystem's own
+        # recovery from the unclean shutdown.
+        run_cmd(guest2, chk, "partial root mounts (journal replay)",
+                "mount -t ext4 /dev/vda2 /mnt/target")
+        run_cmd(guest2, chk, "partial install detected: no grub.cfg (bootloader never ran)",
+                "test ! -e /mnt/target/boot/grub/grub.cfg")
+        run_cmd(guest2, chk, "partial install detected: no cmdline (base config never ran)",
+                "test ! -e /mnt/target/etc/dracos/cmdline")
+        run_cmd(guest2, chk, "partial install detected: no fstab (base config never ran)",
+                "test ! -e /mnt/target/etc/fstab")
+        run_cmd(guest2, chk, "apply-phase install log copied to the target before the kill",
+                "grep -q 'partition-table' /mnt/target/var/log/dracinstall.log")
+        run_cmd(guest2, chk, "unmount partial target before the re-install (apply guards a mounted disk)",
+                "umount /mnt/target; sync")
+        # --- Re-install: the full TUI flow again, same disk. ---
+        summary_start = drive_to_summary(guest2, chk)
+        if summary_start is None:
+            chk.summary()
+            return 1
+        for pat, name, holes in [
+            ("Disk: vda", "re-install summary names the disk", 2),
+            ("Filesystem: ext4", "re-install summary names the ext4 filesystem", 2),
+            ("User: drac", "re-install summary names the user", 2),
+            ("Hostname: dracos", "re-install summary names the hostname", 2),
+            ("Edition: Core + TUI", "re-install summary names the TUI edition", 3),
+        ]:
+            ok = wait_fuzzy(guest2, pat, 30, summary_start,
+                            max_holes=holes) is not None
+            chk.record(name, ok)
+            if not ok:
+                chk.summary()
+                return 1
+        ok, progress_start = drive(guest2, chk, "Summary -> Progress (re-install starts)",
+                                   "\r", "Installing", timeout=60)
+        if not ok:
+            chk.summary()
+            return 1
+        for pat, name, timeout in [
+            ("Formatting /dev/vda", "re-install formats the target disk", 180),
+            ("Installing package group drac-core", "re-install installs drac-core", 300),
+        ]:
+            ok = wait_fuzzy(guest2, pat, timeout, progress_start) is not None
+            chk.record(name, ok)
+            if not ok:
+                chk.summary()
+                return 1
+        # Same diff-renderer trap as M6 run 3: the packages
+        # detail changes "drac-core" -> "drac-tui" in place, so
+        # only "tui" is ever emitted; the log grep below proves
+        # the group itself landed.
+        core_end = len(stripped_text(guest2.buf))
+        ok = wait_substring(guest2, "tui", 300, core_end)
+        chk.record("re-install installs drac-tui", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        ok = wait_fuzzy(guest2, ["Install complete", "dracOS is installed"],
+                        300, progress_start) is not None
+        chk.record("re-install reaches the Done screen", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        start = len(stripped_text(guest2.buf))
+        guest2.send("\r")  # Done -> quit
+        ok = wait_fuzzy(guest2, "INSTALL-COMPLETE", 30, start) is not None
+        chk.record("Done -> INSTALL-COMPLETE on exit", ok)
+        if not ok:
+            chk.summary()
+            return 1
+        chk.record("exit line names the Done step",
+                   "INSTALLER-QUIT step=Done" in stripped_text(guest2.buf))
+        guest2.send("echo M7-SHELL-BACK\n")
+        if not guest2.expect("\r\nM7-SHELL-BACK\r\n", timeout=30):
+            chk.record("shell back after the TUI quits", False)
+            chk.summary()
+            return 1
+        chk.record("shell back after the TUI quits", True)
+
+        # --- Post-install from the shell: the re-install really
+        # landed, on the same disk the kill interrupted. ---
+        uuid = run_capture(guest2, chk, "root UUID from the installed cmdline",
+                           "cat /mnt/target/etc/dracos/cmdline",
+                           r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+        if uuid is None:
+            chk.summary()
+            return 1
+        run_cmd(guest2, chk, "installer wrote blkid cache with root UUID",
+                f"grep -q '{uuid}' /mnt/target/etc/blkid.tab")
+        run_cmd(guest2, chk, "installer wrote blkid.conf pointing at /etc/blkid.tab",
+                "grep -qx 'CACHE_FILE=/etc/blkid.tab' /mnt/target/etc/blkid.conf")
+        run_cmd(guest2, chk, "install log exists and is non-empty",
+                "test -s /tmp/install.log")
+        run_cmd(guest2, chk, "install log records the drac-tui group landing",
+                "grep -q 'dracfm-tui' /tmp/install.log")
+        run_cmd(guest2, chk, "engine staged kernel + live initramfs into target /boot",
+                "ls -l /mnt/target/boot/vmlinuz-6.18.65-dracos /mnt/target/boot/initrd.img-6.18.65-dracos")
+        run_cmd(guest2, chk, "root partition vda2 is ext4 (blkid TYPE)",
+                "blkid -o value -s TYPE /dev/vda2 | grep -qx ext4")
+        run_cmd(guest2, chk, "mounted target root is ext4",
+                "grep -q ' /mnt/target ext4 ' /proc/mounts")
+        run_cmd(guest2, chk, "fstab mounts the root by UUID",
+                f"grep -q 'UUID={uuid}' /mnt/target/etc/fstab")
+        if mode == "uefi":
+            cfg = "/mnt/target/boot/efi/EFI/dracos/grub.cfg"
+        else:
+            cfg = "/mnt/target/boot/grub/grub.cfg"
+        run_cmd(guest2, chk, "grub.cfg has the dracOS entry (as the engine wrote it)",
+                f"grep -q \"menuentry 'dracOS'\" {cfg}")
+        run_cmd(guest2, chk, "grub.cfg linux line carries root=UUID + ro (as the engine wrote it)",
+                f"grep -q 'linux /boot/vmlinuz-6.18.65-dracos root=UUID={uuid} ro$' {cfg}")
+        run_cmd(guest2, chk, "HARNESS: cmdline rewritten with console=ttyS0 (serial visibility only)",
+                f"printf 'root=UUID={uuid} ro console=ttyS0' > /mnt/target/etc/dracos/cmdline; grep -q 'root=UUID={uuid} ro console=ttyS0' /mnt/target/etc/dracos/cmdline")
+        run_cmd(guest2, chk, "HARNESS: grub.cfg linux line patched with console=ttyS0",
+                f"sed -i '/^    linux / s/ ro$/ ro console=ttyS0/' {cfg}; grep -q 'linux /boot/vmlinuz-6.18.65-dracos root=UUID={uuid} ro console=ttyS0' {cfg}")
+        run_cmd(guest2, chk, "grub.cfg has exactly one linux line",
+                f"grep -c '^    linux ' {cfg} > /tmp/n.txt; grep -qx 1 /tmp/n.txt")
+        if mode == "uefi":
+            run_cmd(guest2, chk, "unmount target /boot/efi",
+                    "umount /mnt/target/boot/efi")
+        run_cmd(guest2, chk, "unmount target root", "umount /mnt/target")
+        run_cmd(guest2, chk, "unmount cdrom + sync", "umount /mnt/cdrom; sync")
+        poweroff_via_sigterm(guest2, chk)
+        if guest2.proc.poll() is None:
+            chk.record("live guest powered off (no second QEMU on the disk)",
+                       False, "QEMU still running after SIGTERM poweroff")
+            chk.summary()
+            return 1
+    finally:
+        if guest2.proc is not None and guest2.proc.poll() is None:
+            guest2.proc.kill()
+        try:
+            guest2.logf.close()
+        except Exception:
+            pass
+    if uuid is None:
+        chk.summary()
+        print(f"M7-POWERCUT-{mode.upper()}-EXIT=1 (re-install phase failed)")
+        return 1
+
+    # Reboot from the installed disk: no cdrom, no -kernel/-initrd.
+    # The live boot may have written the OVMF vars, so refresh
+    # them first (the M6 main does the same).
+    if mode == "uefi":
+        shutil.copyfile(OVMF_VARS, os.path.join(logdir, "OVMF_VARS.fd"))
+    log_disk = os.path.join(logdir, f"m7-disk-{mode}.serial")
+    guest3 = DiskGuest(image, mode, log_disk,
+                       os.path.join(logdir, "OVMF_VARS.fd") if mode == "uefi" else None)
+    ok = False
+    try:
+        if not guest3.start():
+            chk.record("QEMU reboot started (serial socket up)", False)
+            chk.summary()
+            return 1
+        chk.record("QEMU reboot started (serial socket up)", True)
+        ok = disk_phase(guest3, chk, mode, uuid)
+        if ok:
+            run_cmd(guest3, chk, "TUI edition installed "
+                    "(dracfm-tui/dracedit/dracmon-tui/dracsettings-tui)",
+                    "ls /usr/bin/dracfm-tui /usr/bin/dracedit "
+                    "/usr/bin/dracmon-tui /usr/bin/dracsettings-tui")
+            ok = chk.all_ok()
+    finally:
+        if guest3.proc is not None and guest3.proc.poll() is None:
+            guest3.proc.terminate()
+            try:
+                guest3.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                guest3.proc.kill()
+        try:
+            guest3.logf.close()
+        except Exception:
+            pass
+    ok = chk.summary() and ok
+    print(f"M7-POWERCUT-{mode.upper()}-EXIT={0 if ok else 1}")
+    return 0 if ok else 1
+
+
 SCENARIOS = {
     "full-disk": scenario_full_disk,
     "corrupt-index": scenario_corrupt_index,
     "btrfs": scenario_btrfs,
     "luks": scenario_luks,
+    "powercut": scenario_powercut,
 }
 
 
