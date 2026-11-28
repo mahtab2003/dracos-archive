@@ -516,6 +516,56 @@ mkpkg() { # mkpkg <name> <version> <binary> <dest-in-package> [extra-tree extra-
   echo "built $name $ver: $(stat -c %s "$REPO_WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
   rm -rf "$dir"
 }
+mkpkg_coreutils() { # drac-coreutils: the multicall binary + one symlink per applet.
+  # Verify run 9 (2026-11-28): the installed system had no `id`
+  # command at all — the package shipped only the bare multicall
+  # binary and no applet symlinks, so `ls`/`cat`/`id`/… were all
+  # "command not found" on the installed root even though the
+  # applets exist (the binary dispatches on argv[0] or its first
+  # argument, and its own docstring says "as installed via
+  # symlinks"). The installed Core must have the applets as real
+  # commands, so the package now carries usr/bin/<applet> ->
+  # drac-coreutils for every applet the binary lists. dracpkg
+  # carries symlinks (install.rs restores them;
+  # e2e_symlink_payload_and_hooks proves it).
+  local name="drac-coreutils" ver="0.1.0"
+  local bin="$BIN/$name" dest="usr/bin/$name"
+  local dir="$REPO_WORK/src-$name-$ver"
+  rm -rf "$dir"; mkdir -p "$dir/$(dirname "$dest")" "$dir/usr/share/doc/$name"
+  {
+    echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
+    echo "description = \"Phase 9 M5 live media (real workspace-crate binary)\""
+    echo "license = \"GPL-3.0-or-later\""
+  } > "$dir/manifest.toml"
+  LC_ALL=C grep -q '[^ -~]' "$dir/manifest.toml" \
+    && { echo "$name: manifest.toml is not printable ASCII (dracpkg v1 manifests are ASCII-only)"; FAIL=1; return 1; }
+  cp "$bin" "$dir/$dest"
+  chmod 755 "$dir/$dest"
+  # Enumerate the applets from the binary itself, so the set can
+  # never drift from the code as applets are added.
+  APPLETS=$("$LOADER" --library-path "$LIBPATH" "$bin" --list) \
+    || { echo "drac-coreutils: --list failed under the sysroot loader"; FAIL=1; return 1; }
+  [ -n "$APPLETS" ] || { echo "drac-coreutils: empty applet list"; FAIL=1; return 1; }
+  for a in $APPLETS; do
+    ln -s "drac-coreutils" "$dir/usr/bin/$a" \
+      || { echo "drac-coreutils: symlink for $a failed"; FAIL=1; return 1; }
+  done
+  printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
+  $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
+    -o "$REPO_WORK/${name}_${ver}_x86_64.drac" \
+    > "$REPO_WORK/build-$name-$ver.log" 2>&1 || { echo "dracpkg build failed for $name $ver:"; cat "$REPO_WORK/build-$name-$ver.log"; FAIL=1; return 1; }
+  echo "built $name $ver: $(stat -c %s "$REPO_WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
+  # Fail fast if the applet symlinks did not survive the package
+  # build: the exact file verify run 9 missed.
+  "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_${ver}_x86_64.drac" 2>/dev/null | tar t 2>/dev/null > "$REPO_WORK/coreutils-contents.txt" \
+    || { echo "drac-coreutils: cannot list package contents"; FAIL=1; return 1; }
+  for need in usr/bin/id usr/bin/ls usr/bin/cat; do
+    grep -qx -e "./$need" -e "$need" "$REPO_WORK/coreutils-contents.txt" \
+      || { echo "drac-coreutils package is missing $need"; FAIL=1; return 1; }
+  done
+  echo "drac-coreutils: $(echo "$APPLETS" | wc -w) applet symlinks in package" | tee -a "$LOG"
+  rm -rf "$dir"
+}
 mkpkg_glibc() { # the C runtime closure every Core binary links.
   # Verify run 8 (2026-11-28): the installed root booted PAST the
   # run-7 exec failure — the loader ran, the root mounted — and then
@@ -592,10 +642,12 @@ UNITS_DIR=~/dracos/etc/dracinit/services
 for u in core.target multi-user.target dracdev.service dracdod.service zram.service getty-console.service getty-tty1.service; do
   [ -f "$UNITS_DIR/$u" ] || { echo "M5-UNITS-MISSING: $UNITS_DIR/$u"; FAIL=1; }
 done
-for spec in "dracinit:sbin/dracinit" "dracgetty:sbin/dracgetty" "draclogin:sbin/draclogin" "dracdev:sbin/dracdev" "dracsh:bin/dracsh" "drac-coreutils:usr/bin/drac-coreutils" "dracpkg:usr/bin/dracpkg" "dracnet:usr/bin/dracnet" "dracdisk:usr/bin/dracdisk" "draclog:usr/bin/draclog" "dracbuild:usr/bin/dracbuild" "drackey:usr/bin/drackey" "dracpol:usr/bin/dracpol" "dracbox:usr/bin/dracbox" "dracdo:usr/bin/dracdo" "dracdod:usr/sbin/dracdod"; do
+for spec in "dracinit:sbin/dracinit" "dracgetty:sbin/dracgetty" "draclogin:sbin/draclogin" "dracdev:sbin/dracdev" "dracsh:bin/dracsh" "drac-coreutils:usr/bin/drac-coreutils" "dracpkg:usr/bin/dracpkg" "dracnet:usr/bin/dracnet" "dracdisk:usr/bin/dracdisk" "draclog:usr/bin/draclog" "dracbuild:usr/bin/dracbuild" "drackey:usr/bin/drackey" "dracpol:usr/bin/dracpol" "dracbox:usr/bin/dracbox" "dracdo:usr/bin/dracdo" "dracdod:sbin/dracdod"; do
   name="${spec%%:*}"; dest="${spec#*:}"
   [ -x "$BIN/$name" ] || { echo "sysroot binary missing: $BIN/$name"; FAIL=1; continue; }
-  if [ "$name" = "dracinit" ]; then
+  if [ "$name" = "drac-coreutils" ]; then
+    mkpkg_coreutils || continue
+  elif [ "$name" = "dracinit" ]; then
     mkpkg "$name" 0.1.0 "$BIN/$name" "$dest" "$UNITS_DIR" "etc/dracinit/services" || continue
   else
     mkpkg "$name" 0.1.0 "$BIN/$name" "$dest" || continue
@@ -603,6 +655,15 @@ for spec in "dracinit:sbin/dracinit" "dracgetty:sbin/dracgetty" "draclogin:sbin/
   cp "$REPO_WORK/${name}_0.1.0_x86_64.drac" "$REPO/stable/x86_64/pool/"
   CORE_PKGS="$CORE_PKGS $name"
 done
+# Verify run 9: dracdod.service ExecStart=/sbin/dracdod, but the
+# package used to install the daemon at usr/sbin/dracdod, so the
+# service died exit 127 on every installed boot (the live rootfs
+# stages it at /sbin, which is why the live boot never showed it).
+# The dest above is sbin now; fail fast if the package disagrees.
+"$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/dracdod_0.1.0_x86_64.drac" 2>/dev/null | tar t 2>/dev/null > "$REPO_WORK/dracdod-contents.txt" \
+  || { echo "dracdod: cannot list package contents"; FAIL=1; }
+grep -qx -e "./sbin/dracdod" -e "sbin/dracdod" "$REPO_WORK/dracdod-contents.txt" \
+  || { echo "dracdod package is missing sbin/dracdod (unit ExecStart=/sbin/dracdod)"; FAIL=1; }
 TUI_PKGS=""
 for spec in "dracfm-tui:usr/bin/dracfm-tui" "dracedit:usr/bin/dracedit" "dracmon-tui:usr/bin/dracmon-tui" "dracsettings-tui:usr/bin/dracsettings-tui"; do
   name="${spec%%:*}"; dest="${spec#*:}"

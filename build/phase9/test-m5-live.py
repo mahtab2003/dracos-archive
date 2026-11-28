@@ -396,7 +396,7 @@ def disk_phase(guest, chk, mode, root_uuid):
     chk.record("hostname dracos", guest.expect(r"dracos", timeout=30))
     guest.send("cat /proc/cmdline\n")
     chk.record("cmdline carries root=UUID + console=ttyS0 (from grub.cfg)",
-               guest.expect(rf"root=UUID={root_uuid} ro console=ttyS0".encode(),
+               guest.expect(rf"root=UUID={root_uuid} ro console=ttyS0",
                             timeout=30))
     guest.send(f"blkid -t UUID={root_uuid} -o device\n")
     chk.record("blkid resolves installed root UUID",
