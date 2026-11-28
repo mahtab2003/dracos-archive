@@ -25,9 +25,18 @@
 //! no bootable EFI evidence is SKIPPED, never guessed — the
 //! skipped entries are returned so the caller can log them.
 //! The kernel/initrd are discovered in the target root's
-//! `/boot` ([`find_kernel`]); the live media stages them there
-//! before this step runs (M5), so a missing kernel is an error
-//! naming that staging step, not a silent fallback.
+//! `/boot` ([`find_kernel`]). The CLI `bootloader` command
+//! still expects the caller to have staged them there first
+//! (the M5 CLI flow stages from the shell between `install`
+//! and `bootloader`), so a missing kernel is an error naming
+//! that staging step, not a silent fallback. The install
+//! engine sets [`BootloaderConfig::kernel_dir`] instead:
+//! [`install_bootloader`] then stages the pair itself
+//! ([`stage_kernel`]) before looking for it — the TUI fuses
+//! install + bootloader into one run with no shell step in
+//! between, so there is nowhere else for the staging to
+//! happen (M6 verify run 3: the fused engine failed at
+//! `bootloader-kernel` on an empty `/boot`).
 //!
 //! GRUB path rules the generator relies on: when `/boot` is a
 //! separate partition (the LUKS layout), the kernel is addressed
@@ -101,6 +110,14 @@ pub struct BootloaderConfig {
     /// Directory holding the built GRUB UEFI tree
     /// (`bin/grub-mkimage`, `lib/grub/x86_64-efi`).
     pub grub_efi_dir: PathBuf,
+    /// Directory holding the live kernel + initrd to stage
+    /// into `<target>/boot` before the bootloader step
+    /// ([`stage_kernel`]). `Some` on the engine path (the TUI
+    /// passes the live media's `/boot`, `/mnt/cdrom/boot` by
+    /// default); `None` means the caller staged the kernel
+    /// already — the CLI `bootloader` command, whose contract
+    /// is that the kernel is in `/boot` before it runs.
+    pub kernel_dir: Option<PathBuf>,
     /// GRUB menu timeout in seconds (default 5).
     pub timeout_secs: u32,
     /// Where the install engine sends progress events (M6):
@@ -116,6 +133,7 @@ impl BootloaderConfig {
         BootloaderConfig {
             grub_pc_dir: PathBuf::from(DEFAULT_GRUB_PC_DIR),
             grub_efi_dir: PathBuf::from(DEFAULT_GRUB_EFI_DIR),
+            kernel_dir: None,
             timeout_secs: 5,
             progress: None,
             dry_run: false,
@@ -150,16 +168,16 @@ pub struct KernelFiles {
     pub initrd: Option<String>,
 }
 
-/// Find the kernel (and matching initrd) in `<target>/boot`:
-/// the `vmlinuz-*` with the greatest version suffix wins (the
-/// live media stages exactly one; a second one means a
-/// re-install staged a newer kernel). The initrd must carry
-/// the same suffix; a kernel with no matching initrd is
-/// reported as kernel-only — the caller decides whether that
-/// is acceptable (plain root) or an error (LUKS root).
-pub fn find_kernel(target_root: &Path) -> Result<KernelFiles, String> {
-    let boot = target_root.join("boot");
-    let entries = std::fs::read_dir(&boot).map_err(|e| format!("read {}: {e}", boot.display()))?;
+/// Find the kernel (and matching initrd) in a `/boot`-shaped
+/// directory `dir`: the `vmlinuz-*` with the greatest version
+/// suffix wins (the live media stages exactly one; a second
+/// one means a re-install staged a newer kernel). The initrd
+/// must carry the same suffix; a kernel with no matching
+/// initrd is reported as kernel-only — the caller decides
+/// whether that is acceptable (plain root) or an error (LUKS
+/// root, or staging, where the pair must travel together).
+pub fn find_kernel_in(dir: &Path) -> Result<KernelFiles, String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
     let mut kernels: Vec<String> = Vec::new();
     for entry in entries.flatten() {
         let Ok(ft) = entry.file_type() else {
@@ -178,20 +196,78 @@ pub fn find_kernel(target_root: &Path) -> Result<KernelFiles, String> {
     kernels.sort();
     let kernel = kernels
         .pop()
-        .ok_or_else(|| {
-            format!(
-                "no vmlinuz-* kernel in {} — the live media stages the kernel into /boot before the bootloader step (Phase 9 M5)",
-                boot.display()
-            )
-        })?;
+        .ok_or_else(|| format!("no vmlinuz-* kernel in {}", dir.display()))?;
     let suffix = &kernel["vmlinuz-".len()..];
     let initrd_name = format!("initrd.img-{suffix}");
-    let initrd = if boot.join(&initrd_name).is_file() {
+    let initrd = if dir.join(&initrd_name).is_file() {
         Some(initrd_name)
     } else {
         None
     };
     Ok(KernelFiles { kernel, initrd })
+}
+
+/// Find the kernel (and matching initrd) in `<target>/boot`
+/// (see [`find_kernel_in`]). A missing kernel names the
+/// staging step the M5 CLI flow performs by hand, so the
+/// operator knows what to fix; any other read error is
+/// reported as-is.
+pub fn find_kernel(target_root: &Path) -> Result<KernelFiles, String> {
+    let boot = target_root.join("boot");
+    find_kernel_in(&boot).map_err(|e| {
+        if e.starts_with("no vmlinuz-* kernel in ") {
+            format!(
+                "{e} — the live media stages the kernel into /boot before the bootloader step (Phase 9 M5)"
+            )
+        } else {
+            e
+        }
+    })
+}
+
+/// Stage the live kernel + initrd into `<target>/boot`
+/// (Phase 9 M6, step 2): copy the pair [`find_kernel_in`]
+/// selects from `kernel_dir` (`vmlinuz-*` + the matching
+/// `initrd.img-*`) into the target root's `/boot`, creating
+/// it. The engine calls this through [`install_bootloader`]
+/// when [`BootloaderConfig::kernel_dir`] is set; the CLI
+/// `bootloader` command never calls it (its contract is that
+/// the caller staged first). A kernel with no matching initrd
+/// is an error here — the live media always ships the pair,
+/// and a LUKS root cannot boot without the unlock prompt in
+/// the initramfs — as is a missing or unreadable kernel dir.
+/// A dry run must not copy anything: the caller guards that.
+pub fn stage_kernel(
+    kernel_dir: &Path,
+    target_root: &Path,
+    log: &InstallLog,
+) -> Result<KernelFiles, String> {
+    let fail = |detail: &str| -> String {
+        let _ = log.record("stage-kernel", false, detail);
+        format!("stage-kernel: {detail}")
+    };
+    let pair = find_kernel_in(kernel_dir).map_err(|e| fail(&e))?;
+    let initrd = pair.initrd.clone().ok_or_else(|| {
+        fail(&format!(
+            "kernel {} in {} has no matching initrd.img-* — the live media stages the pair",
+            pair.kernel,
+            kernel_dir.display()
+        ))
+    })?;
+    let boot = target_root.join("boot");
+    std::fs::create_dir_all(&boot).map_err(|e| fail(&format!("create {}: {e}", boot.display())))?;
+    for name in [&pair.kernel, &initrd] {
+        let src = kernel_dir.join(name);
+        let dst = boot.join(name);
+        let bytes = std::fs::copy(&src, &dst)
+            .map_err(|e| fail(&format!("copy {} -> {}: {e}", src.display(), dst.display())))?;
+        let _ = log.record(
+            "stage-kernel",
+            true,
+            &format!("staged {name} into /boot ({bytes} bytes)"),
+        );
+    }
+    Ok(pair)
 }
 
 /// A GRUB path (kernel, initrd, chainloader target): absolute,
@@ -544,6 +620,22 @@ pub fn install_bootloader(
             "bootloader-cmdline",
             "/etc/dracos/cmdline is empty (install_system did not run?)",
         ));
+    }
+    // Stage the live kernel when the engine asked for it
+    // (kernel_dir set): the TUI fuses install + bootloader
+    // into one run, so nothing stages the kernel between
+    // them — without this the step below fails on an empty
+    // /boot (M6 verify run 3). The CLI leaves kernel_dir
+    // unset and stages from the shell instead; a dry run
+    // copies nothing (its fixture stages the kernel itself).
+    if let Some(dir) = &cfg.kernel_dir {
+        if !cfg.dry_run {
+            emit(
+                &cfg.progress,
+                ProgressEvent::Detail("Staging the kernel".to_string()),
+            );
+            stage_kernel(dir, &layout.target_root, log)?;
+        }
     }
     // Kernel + initrd in the target /boot.
     let kernel = find_kernel(&layout.target_root).map_err(|e| fail("bootloader-kernel", &e))?;
@@ -1024,6 +1116,71 @@ mod tests {
     }
 
     #[test]
+    fn stage_kernel_copies_the_newest_pair() {
+        let dir = scratch();
+        let src = dir.join("media/boot");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("vmlinuz-6.18.64-dracos"), b"old").unwrap();
+        std::fs::write(src.join("vmlinuz-6.18.65-dracos"), b"new").unwrap();
+        std::fs::write(src.join("initrd.img-6.18.64-dracos"), b"old-initrd").unwrap();
+        std::fs::write(src.join("initrd.img-6.18.65-dracos"), b"initrd").unwrap();
+        let target = dir.join("target");
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let staged = stage_kernel(&src, &target, &log).unwrap();
+        assert_eq!(staged.kernel, "vmlinuz-6.18.65-dracos");
+        assert_eq!(staged.initrd.as_deref(), Some("initrd.img-6.18.65-dracos"));
+        assert_eq!(
+            std::fs::read(target.join("boot/vmlinuz-6.18.65-dracos")).unwrap(),
+            b"new"
+        );
+        assert_eq!(
+            std::fs::read(target.join("boot/initrd.img-6.18.65-dracos")).unwrap(),
+            b"initrd"
+        );
+        // The older pair stays on the media, never staged.
+        assert!(!target.join("boot/vmlinuz-6.18.64-dracos").exists());
+        // And find_kernel now sees the staged pair in the target.
+        assert_eq!(find_kernel(&target).unwrap(), staged);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stage_kernel_missing_dir_is_an_error() {
+        let dir = scratch();
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let err = stage_kernel(&dir.join("no-such-media"), &dir.join("target"), &log).unwrap_err();
+        assert!(err.starts_with("stage-kernel: "), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stage_kernel_without_kernel_is_an_error() {
+        let dir = scratch();
+        let src = dir.join("media/boot");
+        std::fs::create_dir_all(&src).unwrap();
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let err = stage_kernel(&src, &dir.join("target"), &log).unwrap_err();
+        assert!(err.starts_with("stage-kernel: "), "{err}");
+        assert!(err.contains("no vmlinuz-* kernel"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stage_kernel_without_initrd_is_an_error() {
+        let dir = scratch();
+        let src = dir.join("media/boot");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("vmlinuz-6.18.65-dracos"), b"k").unwrap();
+        let log = InstallLog::open_path(&dir.join("install.log")).unwrap();
+        let err = stage_kernel(&src, &dir.join("target"), &log).unwrap_err();
+        assert!(err.starts_with("stage-kernel: "), "{err}");
+        assert!(err.contains("no matching initrd"), "{err}");
+        // Nothing was staged on the failure path.
+        assert!(!dir.join("target/boot/vmlinuz-6.18.65-dracos").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn install_uefi_with_fake_mkimage_writes_efi_and_cfg() {
         let dir = scratch();
         let target = dir.join("target");
@@ -1063,6 +1220,7 @@ mod tests {
         let cfg = BootloaderConfig {
             grub_pc_dir: dir.join("pc"),
             grub_efi_dir: tools.clone(),
+            kernel_dir: None,
             timeout_secs: 5,
             progress: None,
             dry_run: false,

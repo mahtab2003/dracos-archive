@@ -12,13 +12,15 @@ and the real on-media repo:
   -> Summary -> Progress (engine: apply + install + bootloader)
   -> Done -> INSTALL-COMPLETE
 
-Then, back at the root shell, the driver stages the kernel +
-live initramfs into the target /boot (the engine does not stage
-them — M5 proved the same for the CLI), rewrites the cmdline and
-patches grub.cfg's linux line to add console=ttyS0, unmounts and
-powers off — then reboots from the installed disk and proves the
-installed system reaches a login prompt as drac / correct-horse
-(the M5 disk phase, reused verbatim, plus a TUI-edition check).
+Then, back at the root shell, the driver verifies the engine
+staged the kernel + live initramfs into the target /boot
+(the engine stages them itself since M6 verify run 3 — the
+fused engine failed at bootloader-kernel on an empty /boot
+before that fix), rewrites the cmdline and patches grub.cfg's
+linux line to add console=ttyS0, unmounts and powers off —
+then reboots from the installed disk and proves the installed
+system reaches a login prompt as drac / correct-horse (the
+M5 disk phase, reused verbatim, plus a TUI-edition check).
 
 Driver facts that are NOT product defects (recorded, not hidden):
 - The installer writes NO console= into /etc/dracos/cmdline
@@ -40,7 +42,16 @@ Driver facts that are NOT product defects (recorded, not hidden):
   (expected text with up to 1–2 characters missing — 3 for
   the Summary's Edition line, whose needle holds three
   spaces the renderer drops at once, verify run 2) and only
-  ever asserts text that changed on that transition.
+  ever asserts text that changed on that transition. One
+  line cannot be matched even fuzzily: the packages detail
+  changes "drac-core" -> "drac-tui" in place, so the
+  renderer emits only "tui" and the full "Installing package
+  group drac-tui" never appears contiguously (verify run 3:
+  the check burned its whole 300 s timeout while the group
+  genuinely installed). That check waits for the changed
+  fragment "tui" as a plain substring from just after the
+  drac-core match instead, and the post-install log grep
+  proves the group itself landed.
 - The probe filters ram/loop/sr/zram out of the disk list
   (M6 verify run 1: the unfiltered list held ~26 entries and
   defaulted to ram0). The driver still navigates with Down
@@ -156,6 +167,24 @@ def wait_fuzzy(guest, needles, timeout=30, start=0, max_holes=2):
         if fuzzy_contains(text, needle, max_holes=max_holes):
             return needle
     return None
+
+
+def wait_substring(guest, needle, timeout=30, start=0):
+    """Pump the serial socket until the PLAIN substring
+    `needle` appears in the stripped stream at/after char
+    offset `start`. Unlike wait_fuzzy this does no hole
+    deletion, so it cannot false-positive on a 1-hole
+    variant ("ti" in "Partitioning") — it is for needles
+    that are themselves the whole changed fragment the diff
+    renderer emitted ("tui" when the packages detail changes
+    groups), where the caller has already excluded everything
+    before `start`. Returns True, or False on timeout."""
+    end = time.time() + timeout
+    while time.time() < end:
+        if needle in stripped_text(guest.buf)[start:]:
+            return True
+        guest._pump(0.2)
+    return needle in stripped_text(guest.buf)[start:]
 
 
 def drive(guest, chk, name, keys, title_pat, extra=(), timeout=30):
@@ -349,12 +378,24 @@ def live_phase(guest, chk, mode):
     for pat, name, timeout in [
         ("Formatting /dev/vda", "engine formats the target disk", 180),
         ("Installing package group drac-core", "engine installs drac-core", 300),
-        ("Installing package group drac-tui", "engine installs drac-tui", 300),
     ]:
         ok = wait_fuzzy(guest, pat, timeout, progress_start) is not None
         chk.record(name, ok)
         if not ok:
             return None
+    # The drac-tui group is proven by the detail row's CHANGED
+    # text, not the full line (see the module docstring): the
+    # row reads "Installing package group drac-core" first, and
+    # when the group changes the renderer emits only "tui".
+    # The search starts after the drac-core match, so the only
+    # "tui" in the window is the group change — proven against
+    # the real run-3 serial — and the post-install log grep
+    # below proves the group itself landed.
+    core_end = len(stripped_text(guest.buf))
+    ok = wait_substring(guest, "tui", 300, core_end)
+    chk.record("engine installs drac-tui", ok)
+    if not ok:
+        return None
     ok = wait_fuzzy(guest, ["Install complete", "dracOS is installed"],
                     300, progress_start) is not None
     chk.record("install reaches the Done screen", ok)
@@ -374,8 +415,9 @@ def live_phase(guest, chk, mode):
         return None
     chk.record("shell back after the TUI quits", True)
 
-    # --- Post-install from the shell (the engine does not stage
-    # the kernel, and writes no console= — see the module doc).
+    # --- Post-install from the shell (the engine stages the
+    # kernel itself since M6 verify run 3, and writes no
+    # console= — see the module doc).
     uuid = run_capture(guest, chk, "root UUID from the installed cmdline",
                        "cat /mnt/target/etc/dracos/cmdline",
                        r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
@@ -389,8 +431,13 @@ def live_phase(guest, chk, mode):
             "grep -q 'root=UUID=' /mnt/target/etc/dracos/cmdline")
     run_cmd(guest, chk, "install log exists and is non-empty",
             "test -s /tmp/install.log")
-    run_cmd(guest, chk, "stage kernel + live initramfs into target /boot",
-            "mkdir -p /mnt/target/boot; cp /mnt/cdrom/boot/vmlinuz-6.18.65-dracos /mnt/target/boot/vmlinuz-6.18.65-dracos; cp /mnt/cdrom/boot/initrd.img-6.18.65-dracos /mnt/target/boot/initrd.img-6.18.65-dracos; ls -l /mnt/target/boot/vmlinuz-6.18.65-dracos /mnt/target/boot/initrd.img-6.18.65-dracos")
+    run_cmd(guest, chk, "install log records the drac-tui group landing",
+            "grep -q 'dracfm-tui' /tmp/install.log")
+    # The engine stages the kernel itself now (M6 verify run
+    # 3): the driver only verifies the staged pair is in
+    # /boot. The console patch below is still harness-only.
+    run_cmd(guest, chk, "engine staged kernel + live initramfs into target /boot",
+            "ls -l /mnt/target/boot/vmlinuz-6.18.65-dracos /mnt/target/boot/initrd.img-6.18.65-dracos")
     if mode == "uefi":
         cfg = "/mnt/target/boot/efi/EFI/dracos/grub.cfg"
     else:

@@ -9,11 +9,12 @@
 #   B UEFI Core+TUI: same via OVMF
 # The TUI runs INSIDE the live guest over the serial console
 # (root/dracos on the live media); the driver types every key,
-# then finishes the bootable system from the shell (stage kernel
-# + initramfs, cmdline + grub.cfg console patch — see the
-# driver's docstring for why those are harness steps, not
-# product fixes). No sudo, no loop devices: QEMU reads the raw
-# images directly as the ubuntu user.
+# then finishes the bootable system from the shell (cmdline +
+# grub.cfg console patch — see the driver's docstring for why
+# those are harness steps, not product fixes; the kernel is
+# staged by the engine itself since M6 verify run 3). No sudo,
+# no loop devices: QEMU reads the raw images directly as the
+# ubuntu user.
 # Log: build/phase9/m6-verify.log
 #
 # EXIT REPORTING: this script MUST exit non-zero when any step

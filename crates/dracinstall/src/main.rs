@@ -24,14 +24,14 @@
 //!       [--tool-dir DIR] [--log PATH] [--dry-run]
 //!   dracinstall bootloader --plan FILE --layout FILE
 //!       [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--timeout N]
-//!       [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...
-//!       [--log PATH] [--dry-run]
+//!       [--kernel-dir DIR] [--other PARTITION:DIR]...
+//!       [--other-esp PARTITION:DIR]... [--log PATH] [--dry-run]
 //!   dracinstall tui [--sys-root DIR] [--dev-root DIR]
 //!       --user-password-file FILE [--passphrase-file FILE]
 //!       [--root-password-file FILE] [--repo URL] [--dracpkg-bin PATH]
-//!       [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--channel NAME]
-//!       [--arch ARCH] [--tool-dir DIR] [--target-root DIR] [--log PATH]
-//!       [--timeout N]
+//!       [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--kernel-dir DIR]
+//!       [--channel NAME] [--arch ARCH] [--tool-dir DIR]
+//!       [--target-root DIR] [--log PATH] [--timeout N]
 //!   dracinstall --help | --version
 
 use std::path::PathBuf;
@@ -61,14 +61,14 @@ fn print_usage() {
     eprintln!("      [--tool-dir DIR] [--log PATH] [--dry-run]");
     eprintln!("  dracinstall bootloader --plan FILE --layout FILE");
     eprintln!("      [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--timeout N]");
-    eprintln!("      [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...");
+    eprintln!("      [--kernel-dir DIR] [--other PARTITION:DIR]... [--other-esp PARTITION:DIR]...");
     eprintln!("      [--log PATH] [--dry-run]");
     eprintln!("  dracinstall tui [--sys-root DIR] [--dev-root DIR]");
     eprintln!("      --user-password-file FILE [--passphrase-file FILE]");
     eprintln!("      [--root-password-file FILE] [--repo URL] [--dracpkg-bin PATH]");
-    eprintln!("      [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--channel NAME]");
-    eprintln!("      [--arch ARCH] [--tool-dir DIR] [--target-root DIR] [--log PATH]");
-    eprintln!("      [--timeout N]");
+    eprintln!("      [--grub-pc-dir DIR] [--grub-efi-dir DIR] [--kernel-dir DIR]");
+    eprintln!("      [--channel NAME] [--arch ARCH] [--tool-dir DIR]");
+    eprintln!("      [--target-root DIR] [--log PATH] [--timeout N]");
     eprintln!("  dracinstall --help | --version");
     eprintln!();
     eprintln!("probe lists whole disks and their partition tables (read-only).");
@@ -423,6 +423,9 @@ fn cmd_bootloader(args: &[String]) {
         grub_efi_dir: flag_value(args, "--grub-efi-dir")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(dracinstall::bootloader::DEFAULT_GRUB_EFI_DIR)),
+        // The CLI stages from the shell by default (M5 flow);
+        // --kernel-dir stages inside the bootloader step.
+        kernel_dir: flag_value(args, "--kernel-dir").map(PathBuf::from),
         timeout_secs,
         progress: None,
         dry_run,
@@ -585,6 +588,12 @@ fn cmd_tui(args: &[String]) {
     let grub_efi_dir = flag_value(args, "--grub-efi-dir")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/mnt/cdrom/usr/share/dracos/grub/efi"));
+    // The engine stages the live kernel itself (M6 verify
+    // run 3): the TUI fuses install + bootloader into one
+    // run, so no shell step can stage it between them.
+    let kernel_dir = flag_value(args, "--kernel-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/mnt/cdrom/boot"));
     let channel = flag_value(args, "--channel").unwrap_or_else(|| "stable".to_string());
     let arch = flag_value(args, "--arch").unwrap_or_else(|| "x86_64".to_string());
     let tool_dir = flag_value(args, "--tool-dir").map(PathBuf::from);
@@ -744,6 +753,7 @@ fn cmd_tui(args: &[String]) {
                         bootloader: dracinstall::bootloader::BootloaderConfig {
                             grub_pc_dir: grub_pc_dir.clone(),
                             grub_efi_dir: grub_efi_dir.clone(),
+                            kernel_dir: Some(kernel_dir.clone()),
                             timeout_secs,
                             progress: Some(tx2.clone()),
                             dry_run: false,

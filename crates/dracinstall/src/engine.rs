@@ -4,7 +4,13 @@
 //! GUI) runs in a worker thread: `apply_layout` →
 //! `install_system` → `install_bootloader`, in that order,
 //! with [`ProgressEvent`]s flowing to the front-end over the
-//! channel the caller supplies. The three engine functions
+//! channel the caller supplies. The bootloader step stages
+//! the live kernel into `<target>/boot` first when the
+//! caller set `BootloaderConfig::kernel_dir` (the TUI does:
+//! it fuses install + bootloader into one run, so no shell
+//! step can stage the kernel between them — M6 verify run
+//! 3); the CLI leaves it unset and stages from the shell
+//! (the M5 flow). The three engine functions
 //! emit their own phase events; the runner only adds the two
 //! terminal events — [`ProgressEvent::Done`] on success,
 //! [`ProgressEvent::Failed`] naming the step on failure —
