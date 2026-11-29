@@ -82,6 +82,38 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
    binary NEEDEDs it and the host loader has no 32-bit fallback dir
    (the x86_64 rootfs takes the same file from the host multiarch
    dir instead).
+1e. **i686 rootfs (M1 finding):** the rootfs is built by
+   `build-rootfs-i686.sh` from a copy of the Phase 8 staging
+   (`rootfs-p8/x86_64`), NOT from scratch: every Rust workspace
+   binary is refreshed from the i686 sysroot build (p8 refresh
+   rule — only over an existing regular file, never a symlink),
+   `/lib64` is removed and `/lib` is built from the i686 sysroot
+   (fixed-point NEEDED loop, no host fallback), the kernel modules
+   are replaced with the i686 build, and the packed image is
+   asserted to contain zero 64-bit ELF files. The four TUI
+   binaries keep the p8 Core-state invariant (absent from the
+   image, installed from a freshly built signed i686 repo —
+   `arch="i686"`, `stable/i686` — the x86_64 test repos are removed
+   as uninstallable); the x86_64-only C userland is REMOVED, not
+   shipped broken — bash, iproute2 (ip/ss/bridge/tc), dropbear,
+   wireguard-tools (wg), openvpn, wpa_supplicant/wpa_cli/
+   wpa_passphrase, nft — because no i686 cross-build exists for
+   them yet (M1 completeness debt; the only Rust caller is
+   dracnet's `firewall_up()`, which degrades gracefully to None
+   without `nft`; login shells are /bin/dracsh, so nothing on the
+   boot path needs bash). **Busybox applet delta (M1 finding):**
+   the i686 defconfig installs 401 applets but the p8 staging
+   routes only 376 through busybox — the 25 delta are deliberate
+   replacements, not config drift: 22 are drac-coreutils symlinks
+   (Phase 3), /bin/sh points at /bin/dracsh, ip/tc are real
+   iproute2 binaries. The rootfs script asserts the SUBSET
+   (every staging busybox applet exists in the i686 build), never
+   equality — an equality assertion failed the first rootfs run
+   on exactly this. **SSH-drop lesson (M1 finding):** a foreground
+   build over SSH dies with the connection (its `tee` to the dead
+   pty kills the script AFTER make finished — the busybox binary
+   was built but the install step never ran); long steps go in
+   screen, per rule 7, even the short ones.
 2. **Kernel headers:** from the shared tree, `make ARCH=<arch>
    headers_install INSTALL_HDR_PATH=$SYSROOT/usr` (no full kernel build
    needed for headers). The x86_64 tree/config must stay intact: all
