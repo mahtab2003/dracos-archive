@@ -2,12 +2,13 @@
 //!
 //! dracOS Core uses **no external crates**: every libc entry point used
 //! by the sandbox is declared here, so the exact ABI surface is visible
-//! in one file. Signatures are the x86_64 Linux / glibc ones; other
-//! arches are wired in Phase 10.
+//! in one file. Signatures are the Linux / glibc ones; the arch-specific
+//! constants (`SYS_SECCOMP`, the audit arch) are `cfg`-gated — the
+//! i386 values were wired in Phase 10 M1 (see `seccomp.rs`).
 
 #![allow(non_camel_case_types)]
 
-use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
+use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
 use std::io;
 
 pub type pid_t = c_int;
@@ -57,14 +58,25 @@ pub const SECCOMP_SET_MODE_FILTER: c_uint = 1;
 pub const SECCOMP_RET_KILL_PROCESS: u32 = 0x8000_0000;
 pub const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
 
-/// Raw syscall number for `seccomp(2)` on x86_64. The glibc
-/// `seccomp` wrapper is absent from some libcs (this host's glibc
-/// 2.39 has no `seccomp` symbol), so the filter is installed via
+/// Raw syscall number for `seccomp(2)`: 317 on x86_64, 354 on i386
+/// (`asm/unistd_32.h`). The first i686 cut used 317 on both arches,
+/// so the raw `syscall(2)` invoked the wrong call and the filter
+/// install died EINVAL (Phase 10 M1 verify run 2, proven by strace:
+/// every setup step succeeded, the child died right after the
+/// `prctl(PR_SET_NAME)` — the next step is this install).
+/// The glibc `seccomp` wrapper is absent from some libcs (this host's
+/// glibc 2.39 has no `seccomp` symbol), so the filter is installed via
 /// the raw `syscall(2)` — the same call the wrapper makes.
-pub const SYS_SECCOMP: i64 = 317;
+#[cfg(target_arch = "x86_64")]
+pub const SYS_SECCOMP: c_long = 317;
+#[cfg(target_arch = "x86")]
+pub const SYS_SECCOMP: c_long = 354;
 
 /// Linux audit architecture for x86_64 (`AUDIT_ARCH_X86_64`).
 pub const AUDIT_ARCH_X86_64: u32 = 0xC000_003E;
+
+/// Linux audit architecture for i386 (`AUDIT_ARCH_I386`).
+pub const AUDIT_ARCH_I386: u32 = 0x4000_0003;
 
 /// Signals.
 pub const SIGSYS: c_int = 31;
@@ -86,7 +98,8 @@ pub struct SockFilter {
     pub k: u32,
 }
 
-/// Linux `struct sock_fprog` (16 bytes on x86_64).
+/// Linux `struct sock_fprog` (16 bytes on x86_64, 8 on i386 —
+/// `repr(C)` lays it out per arch, so no `cfg` is needed).
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SockFprog {
@@ -94,12 +107,17 @@ pub struct SockFprog {
     pub filter: *const SockFilter,
 }
 
-/// Linux `struct rlimit` (x86_64: two u64).
+/// Linux `struct rlimit`: two `unsigned long`s — 2x u64 on x86_64,
+/// 2x u32 on i386. The first i686 cut declared u64 fields, which on
+/// i386 hands the kernel a 16-byte struct where it reads 8 bytes:
+/// cur = low 32 bits (right value), max = high 32 bits of cur (0),
+/// so any rlimit set would die EINVAL (max < cur). `c_ulong` is
+/// correct on both arches.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Rlimit {
-    pub rlim_cur: u64,
-    pub rlim_max: u64,
+    pub rlim_cur: c_ulong,
+    pub rlim_max: c_ulong,
 }
 
 extern "C" {
@@ -115,7 +133,11 @@ extern "C" {
     fn umount2(target: *const c_char, flags: c_int) -> c_int;
     fn prctl(option: c_int, arg2: c_ulong, arg3: c_ulong, arg4: c_ulong, arg5: c_ulong) -> c_int;
     fn setrlimit(resource: c_int, rlim: *const Rlimit) -> c_int;
-    fn syscall(num: i64, ...) -> i64;
+    // `long syscall(long, ...)` — declared with `c_long` on purpose:
+    // on i386 glibc reads the varargs as 4-byte longs, so an `i64`
+    // declaration would misalign every argument after the first.
+    // On x86_64 `c_long` is i64, so this is identical there.
+    fn syscall(num: c_long, ...) -> c_long;
     fn fork() -> pid_t;
     fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char)
         -> c_int;
@@ -241,8 +263,16 @@ pub fn set_process_name(name: &str) -> io::Result<()> {
     }
 }
 
-/// `setrlimit(resource, cur)` with max == cur.
+/// `setrlimit(resource, cur)` with max == cur. `cur` is u64 in the
+/// public config; it is narrowed to `c_ulong` here (u32 on i386) and
+/// refused rather than silently truncated when it does not fit.
 pub fn set_rlimit(resource: c_int, cur: u64) -> io::Result<()> {
+    let cur = c_ulong::try_from(cur).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "rlimit value too large for this arch",
+        )
+    })?;
     let lim = Rlimit {
         rlim_cur: cur,
         rlim_max: cur,
@@ -267,9 +297,9 @@ pub fn install_seccomp_filter(prog: &[SockFilter]) -> io::Result<()> {
     let r = unsafe {
         syscall(
             SYS_SECCOMP,
-            SECCOMP_SET_MODE_FILTER as i64,
-            0i64,
-            &fprog as *const SockFprog as i64,
+            SECCOMP_SET_MODE_FILTER as c_long,
+            0 as c_long,
+            &fprog as *const SockFprog as c_long,
         )
     };
     if r == 0 {

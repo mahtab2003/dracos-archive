@@ -56,6 +56,32 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
    and builds with `O=build/kernel-<arch>`. (Headers install from the
    shared tree with `O=` works — 1014 headers — because it does not hit
    the outputmakefile cleanliness check the same way.)
+1d. **dracbox i386 port (M1 finding):** the crate's `sys.rs` header said
+   "other arches are wired in Phase 10" — three x86_64-only assumptions
+   broke the i686 verify, all in the seccomp path: (1) `SYS_SECCOMP`
+   was hardcoded 317 (x86_64; i386 is 354), so the raw `syscall(2)`
+   invoked the wrong call and the filter install died EINVAL — proven
+   by strace (every setup step succeeded; the child died right after
+   `prctl(PR_SET_NAME)`); (2) the filter's arch check used
+   `AUDIT_ARCH_X86_64` and the allowlist was x86_64 syscall numbers —
+   the i386 list is generated from the x86_64 one by
+   `build/phase10/gen-i386-allowlist.py` against `asm/unistd_32.h`
+   (renames where glibc uses the `*64`/`*32`/`mmap2` variant, `ipc`
+   multiplexor for `semop`, `accept4` for `accept`; `arch_prctl` and
+   `kexec_file_load` dropped as non-existent on i386; `socketcall`
+   added alongside the individual socket numbers); (3) `struct rlimit`
+   was two u64 — on i386 the kernel reads 8 bytes, so max would be 0
+   and any rlimit set would die EINVAL — now `c_ulong` fields; and the
+   raw `syscall(2)` FFI is `c_long`, because glibc reads i386 varargs
+   as 4-byte longs. The filter stays arch-specific by design: the
+   i686 verify smoke now runs the sysroot dracsh (32-bit, via the
+   sysroot loader) instead of the host /bin/true, whose 64-bit
+   syscalls would die SIGSYS under the i386 filter. `libgcc_s.so.1`
+   also belongs in the sysroot (`build-sysroot-i686.sh libgcc`,
+   from `/usr/i686-linux-gnu/lib`, libgcc-s1-i386-cross): every Rust
+   binary NEEDEDs it and the host loader has no 32-bit fallback dir
+   (the x86_64 rootfs takes the same file from the host multiarch
+   dir instead).
 2. **Kernel headers:** from the shared tree, `make ARCH=<arch>
    headers_install INSTALL_HDR_PATH=$SYSROOT/usr` (no full kernel build
    needed for headers). The x86_64 tree/config must stay intact: all

@@ -258,15 +258,19 @@ EOF
   echo "drackey init/set/get round-trip + wrong-password refusal: OK"
   rm -rf "$SMOKE2"
   echo "=== dracbox smoke (sysroot loader) ==="
-  # Phase 7 M6 pattern, i686 edition: the sysroot dracbox runs
-  # /bin/true and a shell that must see itself as PID 1; the audit
-  # log is a temp file (DRAC_AUDIT_LOG) so the smoke never touches
-  # /var/log.
+  # Phase 7 M6 pattern, i686 edition: the sysroot dracbox runs the
+  # sysroot dracsh (32-bit, via the sysroot loader) — NOT the host
+  # /bin/true: the i386 seccomp filter is arch-specific by design, so
+  # a 64-bit host binary's syscalls would die SIGSYS under it. The
+  # audit log is a temp file (DRAC_AUDIT_LOG) so the smoke never
+  # touches /var/log.
   SMOKE3=$(mktemp -d /tmp/p10m1-smoke.XXXXXX)
   DRACBOX_RUN="env DRAC_AUDIT_LOG=$SMOKE3/audit.log $LOADER --library-path $LIBPATH $OUT/dracbox"
-  $DRACBOX_RUN -- /bin/true \
-    || { echo "dracbox true smoke FAILED"; rm -rf "$SMOKE3"; exit 1; }
-  $DRACBOX_RUN --net=none --ro-root -- /bin/sh -c 'echo $$' > "$SMOKE3/pid.out" 2>&1 \
+  DRACSH32="$LOADER --library-path $LIBPATH $OUT/dracsh"
+  $DRACBOX_RUN -- $DRACSH32 -c 'echo dracbox-true-ok' > "$SMOKE3/true.out" 2>&1 \
+    || { echo "dracbox true smoke FAILED"; cat "$SMOKE3/true.out"; rm -rf "$SMOKE3"; exit 1; }
+  grep -q "dracbox-true-ok" "$SMOKE3/true.out" || { echo "dracbox true output missing"; cat "$SMOKE3/true.out"; rm -rf "$SMOKE3"; exit 1; }
+  $DRACBOX_RUN --net=none --ro-root -- $DRACSH32 -c 'echo $$' > "$SMOKE3/pid.out" 2>&1 \
     || { echo "dracbox pid-ns smoke FAILED"; cat "$SMOKE3/pid.out"; rm -rf "$SMOKE3"; exit 1; }
   grep -q "^1$" "$SMOKE3/pid.out" || { echo "dracbox did not run as PID 1"; cat "$SMOKE3/pid.out"; rm -rf "$SMOKE3"; exit 1; }
   grep -q "dracbox.run" "$SMOKE3/audit.log" || { echo "dracbox audit record missing"; cat "$SMOKE3/audit.log" 2>/dev/null; rm -rf "$SMOKE3"; exit 1; }
