@@ -2,12 +2,20 @@
 //!
 //! dracOS Core uses **no external crates**: netlink sockets, `poll(2)` and
 //! `mknod(2)` are declared here, so the whole device manager builds
-//! offline. Signatures are the x86_64 Linux / glibc ones; other arches are
-//! wired in Phase 10.
+//! offline. Types that are `unsigned long` in C (`nfds_t`, `dev_t` fields)
+//! are declared as `c_ulong` — u64 on LP64, u32 on ILP32 — never as a
+//! fixed-width `u64`: on 32-bit ARM a u64 `poll` argument shifts the
+//! AAPCS register allocation (the callee reads a garbage `nfds` from r1
+//! and a 1 ms timeout from r2), and the kernel then writes `revents` past
+//! the one `pollfd` supplied, clobbering the stack — observed 2026-11-29
+//! as dracdev dying with SIGSEGV ~2 s after "listening for kernel
+//! uevents" in the armv7 QEMU guest (boot run 1: 51/55) and reproduced
+//! under qemu-arm-static on the VPS host (exit 139, SIGSEGV right after
+//! `poll(..., nfds=4, timeout=1) = 2`).
 
 #![allow(non_camel_case_types)]
 
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
 use std::io;
 
 pub type mode_t = c_uint;
@@ -70,7 +78,7 @@ extern "C" {
         dest_addr: *const SockaddrNl,
         addrlen: socklen_t,
     ) -> isize;
-    fn poll(fds: *mut PollFd, nfds: u64, timeout: c_int) -> c_int;
+    fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
     fn mknod(path: *const c_char, mode: mode_t, dev: dev_t) -> c_int;
     fn unlink(path: *const c_char) -> c_int;
     fn close(fd: c_int) -> c_int;

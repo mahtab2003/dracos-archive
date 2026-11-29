@@ -928,4 +928,57 @@ mod tests {
         assert_eq!(m["DEVNAME"], "null");
         assert_eq!(m["MAJOR"], "1");
     }
+
+    /// Regression test for the armv7 `poll` ABI bug (2026-11-29): the
+    /// FFI declared `nfds: u64`, which on 32-bit ARM shifts the AAPCS
+    /// registers so the kernel sees a garbage `nfds` and a 1 ms timeout —
+    /// the kernel then writes `revents` past the one `pollfd` supplied,
+    /// clobbering the stack, and dracdev died with SIGSEGV ~2 s after
+    /// "listening for kernel uevents" (armv7 boot run 1: 51/55; reproduced
+    /// under qemu-arm-static on the VPS host, exit 139). The timeout half
+    /// of this test fails on the buggy declaration (a 200 ms wait returns
+    /// after ~1 ms); the wakeup half proves a readable fd wakes the poll.
+    /// (Netlink injection is not used here: sending a uevent needs
+    /// CAP_NET_ADMIN, so it cannot run in the unprivileged test suite.)
+    #[test]
+    fn poll_readable_timeout_and_wakeup() {
+        use std::io::Write;
+        use std::os::unix::io::AsRawFd;
+        use std::os::unix::net::UnixStream;
+        let fd = sys::open_uevent_socket().expect("open uevent socket");
+        // Drain any stray kernel uevent queued before the test, so the
+        // timing half measures the timeout, not a pending datagram.
+        let mut buf = vec![0u8; 65536];
+        for _ in 0..8 {
+            if sys::poll_readable(fd, 0).expect("drain poll") {
+                let _ = sys::recv_uevent(fd, &mut buf);
+            } else {
+                break;
+            }
+        }
+        // Nothing queued: a 200 ms wait must actually wait (~200 ms,
+        // not ~1 ms) and report not-ready.
+        let start = std::time::Instant::now();
+        assert_eq!(sys::poll_readable(fd, 200).expect("poll"), false);
+        assert!(
+            start.elapsed() >= std::time::Duration::from_millis(150),
+            "poll returned after {:?}, not ~200 ms — timeout arg lost?",
+            start.elapsed()
+        );
+        sys::do_close(fd);
+        // Wakeup half on a socketpair (no privileges needed): poll must
+        // report ready once a byte is written.
+        let (a, mut b) = UnixStream::pair().expect("socketpair");
+        assert_eq!(
+            sys::poll_readable(a.as_raw_fd(), 0).expect("poll idle"),
+            false
+        );
+        b.write_all(b"x").expect("write wakeup byte");
+        assert_eq!(
+            sys::poll_readable(a.as_raw_fd(), 500).expect("poll ready"),
+            true
+        );
+        drop(a);
+        drop(b);
+    }
 }

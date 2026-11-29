@@ -48,7 +48,14 @@ config() {
     --enable SERIAL_8250_CONSOLE --enable SERIAL_AMBA_PL011 --enable SERIAL_AMBA_PL011_CONSOLE \
     --enable DEVTMPFS --enable DEVTMPFS_MOUNT \
     --enable BLK_DEV_INITRD --enable BLK_DEV_RAM --enable RD_GZIP \
-    --enable TMPFS --enable TMPFS_POSIX_ACL --enable IKCONFIG --enable IKCONFIG_PROC >>"$LOG.config" 2>&1
+    --enable TMPFS --enable TMPFS_POSIX_ACL --enable IKCONFIG --enable IKCONFIG_PROC \
+    --enable USER_NS --enable ZRAM >>"$LOG.config" 2>&1
+  # USER_NS: multi_v7_defconfig leaves it unset, so unshare(CLONE_NEWUSER)
+  # fails EINVAL and dracbox cannot start (armv7 boot run 1: dracbox
+  # 0/2 + audit FAIL). ZRAM: same gap — zram.service failed (exit 1) in
+  # run 1 because the driver was absent; the Phase 4 x86_64 kernel ships
+  # zram, so the armv7 kernel must too (M2 aarch64 has the same latent
+  # gap — its O= tree was deleted after staging, so it is unverified).
   # NOTE: DEBUG_KERNEL is NOT disabled — the defconfigs ship it =y
   # (arm64 defconfig sets it directly; multi_v7 sets EXPERT=y, which
   # selects DEBUG_KERNEL in init/Kconfig), so scripts/config --disable

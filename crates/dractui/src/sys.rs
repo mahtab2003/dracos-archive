@@ -7,7 +7,7 @@
 //! fd 1 (stdout) for output.
 
 use std::io;
-use std::os::raw::{c_int, c_short, c_uint, c_void};
+use std::os::raw::{c_int, c_short, c_ulong, c_void};
 
 pub type Pid = i32;
 
@@ -61,7 +61,11 @@ extern "C" {
     fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
     fn isatty(fd: c_int) -> c_int;
     fn ioctl(fd: c_int, request: c_int, ...) -> c_int;
-    fn poll(fds: *mut PollFd, nfds: c_uint, timeout: c_int) -> c_int;
+    // `nfds_t` is `unsigned long`: c_ulong (u64 on LP64, u32 on ILP32).
+    // A fixed u64 here shifts the AAPCS register allocation on 32-bit
+    // ARM and hands the kernel a garbage nfds — the same bug that
+    // segfaulted dracdev on armv7 (see dracdev/src/sys.rs).
+    fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
     fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
     fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
 }
