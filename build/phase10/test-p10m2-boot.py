@@ -13,6 +13,15 @@ stack over the serial console (ttyAMA0, the virt PL011):
   shell        dracsh -c smoke (arith), busybox applet (echo),
                drac-coreutils applets (ls, uname), `dracinit ctl
                status dracdod.service` against the REAL PID 1.
+  dracbox      in-guest sandbox proof (the sysroot verify skips its
+               dracbox smoke: qemu-user 6.2.0 returns EINVAL for
+               unshare(CLONE_NEWUSER), so it cannot run under
+               qemu-aarch64-static): `dracbox -- dracsh -c` runs,
+               `--net=none --ro-root` runs as PID 1, and the
+               `dracbox.run` audit record lands in
+               /var/log/dracaudit.log. A wrong aarch64 seccomp
+               filter would kill the child with SIGSYS, so this
+               passing proves the filter too.
   core-state   the four TUI binaries absent before group install.
   repo         `dracpkg update` + `group list` + `group install
                drac-tui` from the signed file:// aarch64 repo (real
@@ -185,6 +194,27 @@ def main():
         # --- dracinit ctl against the real PID 1 -------------------
         run_rc(guest, chk, "dracinit ctl status dracdod.service",
                "dracinit ctl status dracdod.service RC=0")
+
+        # --- dracbox in the guest (real kernel) --------------------
+        # The sysroot verify SKIPS its dracbox smoke by design:
+        # qemu-user 6.2.0 returns EINVAL for unshare(CLONE_NEWUSER),
+        # so the smoke cannot run under qemu-aarch64-static (the i686
+        # verify only passed it because i686 runs natively on the
+        # x86_64 host). This is the aarch64 dracbox proof instead:
+        # the same true + pid-1 + audit checks, inside the guest
+        # against the real kernel. dracbox needs the aarch64 seccomp
+        # filter (commit 0251bbc) — a wrong filter kills the child
+        # with SIGSYS, so DRACBOX_OK passing here proves the filter.
+        mark = send_marked(
+            guest, "dracbox -- dracsh -c 'echo DRACBOX_OK'\n")
+        chk.record("dracbox runs dracsh in sandbox (DRACBOX_OK)",
+                   expect_fresh(guest, r"DRACBOX_OK\r\n", mark, timeout=30))
+        mark = send_marked(
+            guest, "dracbox --net=none --ro-root -- dracsh -c 'echo $$'\n")
+        chk.record("dracbox --net=none --ro-root runs as PID 1",
+                   expect_fresh(guest, r"\r\n1\r\n", mark, timeout=30))
+        run_rc(guest, chk, "grep -q dracbox.run /var/log/dracaudit.log",
+               "dracbox audit record present")
 
         # --- Core state: no TUI binary before group install -------
         for b in TUI_BINARIES:
