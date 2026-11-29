@@ -33,6 +33,7 @@
 //! module never has to defend against a missing `/dev/null`.
 
 use std::io::Write;
+use std::os::raw::c_ulong;
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -389,7 +390,9 @@ pub fn setup_root(opts: &BootOptions, cfg: &EarlyConfig) -> Result<(), String> {
     let fstype = blkid_type(&device, cfg)?;
     std::fs::create_dir_all(&cfg.new_root)
         .map_err(|e| format!("create {}: {e}", cfg.new_root.display()))?;
-    let mut flags: u64 = 0;
+    // c_ulong, not u64: on i686 c_ulong is u32 and do_mount takes
+    // c_ulong, so a hardcoded u64 fails to compile there (M1).
+    let mut flags: c_ulong = 0;
     if opts.read_only {
         flags |= sys::MS_RDONLY;
     }
