@@ -119,7 +119,23 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
     assumed anywhere in the M2 scripts — `build-glibc-aarch64.sh`
     reports which dir holds libc.so.6 after install, and every
     downstream script (sysroot, zstd, rootfs) detects it from the
-    sysroot and stages libs into `$LIBDIR`. **CROSS_COMPILE is
+    sysroot and stages libs into `$LIBDIR`. **Loader dir ≠ lib dir on
+    aarch64 (rootfs run-1 failure, 2026-11-29):** this glibc 2.44
+    installs the loader to `lib/` (PT_INTERP
+    `/lib/ld-linux-aarch64.so.1`) but `libc.so.6` to `lib64/`, and the
+    loader's default search path is `/lib64` + `/usr/lib64` ONLY —
+    proven by `qemu-aarch64-static -strace` on the staged loader: it
+    opens `/lib64/libgcc_s.so.1` and `/usr/lib64/...`, never `/lib/...`.
+    Rootfs run 1 staged loader + libs together into `/lib` and the
+    chroot smoke failed on every dynamic binary (`libc.so.6` /
+    `libgcc_s.so.1: cannot open shared object file`) although the
+    files were present. Fix (commit for this finding):
+    `build-rootfs-aarch64.sh` detects `$LOADERDIR` (where the sysroot
+    has the loader) and `$LIBDIR` (where the sysroot has libc.so.6)
+    separately and stages loader → `$DST/$LOADERDIR`, libs →
+    `$DST/$LIBDIR`. The sysroot verify never caught this: it always
+    ran binaries with `--library-path`, bypassing the default search.
+    **CROSS_COMPILE is
     load-bearing on every arm64 kernel make line** (proven 2026-11-29:
     `make ARCH=arm64 prepare` without it compiles
     `scripts/mod/empty.o` with the host gcc plus arm64 flags and
@@ -213,7 +229,11 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
    --disable-werror`, `CC=<triple>-gcc-12`, separate build dir
    `build/glibc-<arch>`, `make -j2` in screen, install into
    `sysroot/<arch>`. Layout note: glibc installs the loader to
-   `lib/` (i686: `ld-linux.so.2`) / `lib64/` (x86_64, aarch64) — the
+   `lib/` for i686 (`ld-linux.so.2`) and for this aarch64 2.44 build
+   (`ld-linux-aarch64.so.1`), but `libc.so.6` to `lib64/` on aarch64
+   (x86_64: loader + libs in `lib64/`) — the loader dir and the lib
+   dir are NOT the same on aarch64, and the loader searches
+   `/lib64` + `/usr/lib64` by default (see §2.1f). The
    sysroot-build scripts must use the arch's real loader path, not the
    x86_64 one hardcoded in `build/phase3/build-sysroot.sh`.
 4. **libxcrypt 4.5.2** into the arch sysroot (same recipe as Phase 3 M4a,

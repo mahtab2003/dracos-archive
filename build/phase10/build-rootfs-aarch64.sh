@@ -9,12 +9,18 @@
 #     only over an existing regular file (the p8 refresh rule: never
 #     create a new entry, never follow a destination symlink — busybox
 #     applets are symlinks and plain cp would clobber the target).
-#   - The runtime lib dir is DETECTED, not assumed: glibc's aarch64
-#     libdir may be lib/ or lib64/ (see build-glibc-aarch64.sh), so the
-#     loader (ld-linux-aarch64.so.1) + the fixed-point NEEDED loop land
-#     in $DST/$LIBDIR, matching the PT_INTERP baked into the sysroot
-#     binaries. The p8 base's x86_64 libs are removed from BOTH lib dirs
-#     first. libgcc_s comes from the sysroot
+#   - The runtime lib dirs are DETECTED, not assumed — and the loader
+#     dir and the lib dir are NOT the same on aarch64: glibc 2.44
+#     installs the loader to lib/ (PT_INTERP /lib/ld-linux-aarch64.so.1)
+#     but libc.so.6 to lib64/, and the loader's default search path is
+#     /lib64 + /usr/lib64 ONLY (proven 2026-11-29 by qemu -strace: the
+#     loader opens /lib64/libgcc_s.so.1 and /usr/lib64/..., never
+#     /lib/...). So the loader is staged to $DST/$LOADERDIR (lib) and
+#     the NEEDED libs to $DST/$LIBDIR (lib64), each detected from the
+#     sysroot. Staging both into one dir was the rootfs run-1 failure:
+#     libs in /lib were invisible to the loader. The p8 base's x86_64
+#     libs are removed from BOTH lib dirs first. libgcc_s comes from
+#     the sysroot
 #     (build-sysroot-aarch64.sh libgcc step) — there is NO host
 #     multiarch fallback for aarch64: a lib missing from the sysroot is
 #     a sysroot defect, and the script fails rather than shipping a
@@ -62,11 +68,17 @@ DST=~/dracos/rootfs-p10m2/aarch64
 OUT=~/dracos/images/aarch64
 BIN=~/dracos/target-sysroot/aarch64-unknown-linux-gnu/release
 SYSROOT=~/dracos/sysroot/aarch64
-# The aarch64 libdir is detected, not assumed (glibc may install to
-# lib/ or lib64/ — see build-glibc-aarch64.sh). The rootfs stages the
-# loader + libs into $LIBDIR, matching the PT_INTERP baked into the
-# sysroot binaries.
-if [ -f "$SYSROOT/lib64/ld-linux-aarch64.so.1" ]; then LIBDIR=lib64; else LIBDIR=lib; fi
+# The aarch64 lib dirs are detected, not assumed — SEPARATELY for the
+# loader and the libs (see header): the loader lives where the sysroot
+# has ld-linux-aarch64.so.1 (lib/ for this glibc 2.44 build, matching
+# PT_INTERP), the libs live where the sysroot has libc.so.6 (lib64/),
+# which is also the dir the loader searches by default.
+if [ -f "$SYSROOT/lib/ld-linux-aarch64.so.1" ]; then LOADERDIR=lib;
+elif [ -f "$SYSROOT/lib64/ld-linux-aarch64.so.1" ]; then LOADERDIR=lib64;
+else echo "FATAL: no aarch64 loader in sysroot"; exit 1; fi
+if [ -f "$SYSROOT/lib64/libc.so.6" ]; then LIBDIR=lib64;
+elif [ -f "$SYSROOT/lib/libc.so.6" ]; then LIBDIR=lib;
+else echo "FATAL: no aarch64 libc in sysroot"; exit 1; fi
 BUSYBOX_STAGING=$PWD/staging/busybox-aarch64
 KERNEL_BUILD=~/dracos/build/phase10/build/kernel-aarch64/arch/arm64/boot/Image
 KERNEL_IMG=$OUT/Image-6.18.65-dracos
@@ -252,6 +264,8 @@ EOF
   echo "aarch64 modules: $MOD_N .ko files, all 64-bit AArch64" | tee -a "$LOG"
 
   # --- Runtime libs: x86_64 out, aarch64 sysroot libs in ($LIBDIR). -----
+  # The loader goes to $LOADERDIR (PT_INTERP), the libs to $LIBDIR
+  # (the loader's default search path) — NOT the same dir on aarch64.
   # The p8 base's x86_64 libs are removed from BOTH lib dirs first
   # (the X86_64_COUNT assertion below would catch a straggler, but an
   # explicit removal keeps the tree clean). /lib/modules was already
@@ -259,10 +273,10 @@ EOF
   # .so files are removed from /lib — subdirectories are untouched.
   sudo -n rm -rf "$DST/lib64"
   sudo -n rm -f "$DST/lib"/*.so* 2>/dev/null || true
-  sudo -n mkdir -p "$DST/$LIBDIR"
+  sudo -n mkdir -p "$DST/$LOADERDIR" "$DST/$LIBDIR"
   # The loader first: every binary's PT_INTERP points at it.
-  sudo -n cp -L "$SYSROOT/$LIBDIR/ld-linux-aarch64.so.1" "$DST/$LIBDIR/ld-linux-aarch64.so.1" || { echo "loader copy failed"; exit 1; }
-  file "$DST/$LIBDIR/ld-linux-aarch64.so.1" | grep -q "ELF 64-bit LSB.*aarch64" || { echo "FATAL: staged loader is not 64-bit AArch64"; exit 1; }
+  sudo -n cp -L "$SYSROOT/$LOADERDIR/ld-linux-aarch64.so.1" "$DST/$LOADERDIR/ld-linux-aarch64.so.1" || { echo "loader copy failed"; exit 1; }
+  file "$DST/$LOADERDIR/ld-linux-aarch64.so.1" | grep -q "ELF 64-bit LSB.*aarch64" || { echo "FATAL: staged loader is not 64-bit AArch64"; exit 1; }
   copy_lib() { # $1 = soname; searches the aarch64 sysroot only — no host fallback.
     local soname="$1" src=""
     for d in "$SYSROOT/lib" "$SYSROOT/usr/lib" "$SYSROOT/lib64" "$SYSROOT/usr/lib64"; do
@@ -324,7 +338,7 @@ EOF
     "$DST/opt/dracpkg-test-repo-v4" "$DST/opt/dracpkg-test-repo-v4-tampered" \
     "$DST/opt/dracpkg-bad" "$DST/opt/dracpkg-test-repo-tui"
   echo "removed inherited x86_64 test repos (arch=x86_64, uninstallable on aarch64)" | tee -a "$LOG"
-  LOADER="$SYSROOT/$LIBDIR/ld-linux-aarch64.so.1"
+  LOADER="$SYSROOT/$LOADERDIR/ld-linux-aarch64.so.1"
   LIBPATH="$SYSROOT/lib:$SYSROOT/usr/lib:$SYSROOT/lib64:$SYSROOT/usr/lib64"
   rm -rf "$WORK"
   mkdir -p "$WORK/bin" "$WORK/repo-tui/stable/aarch64/pool"
@@ -400,7 +414,7 @@ EOF
   sudo -n mount --bind /proc "$DST/proc" || { echo "bind /proc failed"; exit 1; }
   sudo -n mount --bind /dev "$DST/dev" || { sudo -n umount "$DST/proc"; echo "bind /dev failed"; exit 1; }
   SMOKE_RC=0
-  sudo -n chroot "$DST" /$LIBDIR/ld-linux-aarch64.so.1 --list /usr/bin/dracpkg >"$LOG.ldd" 2>&1 || SMOKE_RC=1
+  sudo -n chroot "$DST" /$LOADERDIR/ld-linux-aarch64.so.1 --list /usr/bin/dracpkg >"$LOG.ldd" 2>&1 || SMOKE_RC=1
   grep -q "libc.so.6" "$LOG.ldd" || SMOKE_RC=1
   sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
     /usr/bin/zstd --version >"$LOG.zstd" 2>&1 || SMOKE_RC=1
@@ -457,7 +471,7 @@ EOF
   # NOT grep -q: -q exits on the first match, cpio then dies on
   # SIGPIPE (141), and `set -o pipefail` reports the pipeline as
   # failed even though the entry is present (the p6m6 lesson).
-  for entry in $LIBDIR/ld-linux-aarch64.so.1 $LIBDIR/libc.so.6 $LIBDIR/libgcc_s.so.1 \
+  for entry in $LOADERDIR/ld-linux-aarch64.so.1 $LIBDIR/libc.so.6 $LIBDIR/libgcc_s.so.1 \
       $LIBDIR/libcrypt.so.1 $LIBDIR/libm.so.6 lib/modules/6.18.65-dracos/modules.dep \
       bin/busybox bin/dracsh sbin/dracinit usr/bin/dracpkg \
       usr/bin/dracdisk usr/bin/dracnet usr/bin/zstd \
@@ -472,9 +486,10 @@ EOF
     [ "${n:-0}" -ge 1 ] \
       || { echo "FATAL: $entry missing from packed initramfs" | tee -a "$LOG"; exit 1; }
   done
-  # (lib64/libc.so.6 is NOT in the negative list: when LIBDIR=lib64 the
-  # aarch64 libc.so.6 legitimately lives there — the X86_64_COUNT
-  # assertion above is what catches a stale x86_64 libc.)
+  # (lib64/libc.so.6 is NOT in the negative list: it is the legitimate
+  # aarch64 libc when LIBDIR=lib64 — the X86_64_COUNT assertion above
+  # is what catches a stale x86_64 libc. The positive list above now
+  # asserts it in $LIBDIR.)
   for entry in lib64/ld-linux-x86-64.so.2 bin/bash \
       sbin/ip sbin/ss usr/bin/wg usr/sbin/dropbear usr/sbin/nft \
       usr/sbin/openvpn usr/sbin/wpa_supplicant \
