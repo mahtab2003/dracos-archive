@@ -23,8 +23,19 @@
 #     runs. The dracpkg smoke needs the i686 zstd CLI in the sysroot
 #     (build/phase10/build-zstd-cli-i686.sh) — same dependency as x86_64.
 #
+#   - libgcc_s.so.1 is NOT part of glibc, so the i686 sysroot has none —
+#     and unlike x86_64 the host loader has no 32-bit fallback dir, so
+#     the sysroot loader cannot resolve the libgcc_s NEEDED entry every
+#     Rust binary carries. The i686 cross runtime ships it at
+#     /usr/i686-linux-gnu/lib/libgcc_s.so.1 (libgcc-s1-i386-cross, a
+#     dependency of gcc-12-i686-linux-gnu, already on the VPS); the
+#     `libgcc` step copies it into the sysroot, and the i686 rootfs
+#     build will take it from there — the x86_64 rootfs takes the same
+#     file from the host multiarch dir (build-rootfs-m4b.sh copy_lib).
+#
 # Usage (runs on the VPS in ~/dracos):
 #   build-sysroot-i686.sh libxcrypt   build+install libxcrypt 4.5.2
+#   build-sysroot-i686.sh libgcc      install libgcc_s.so.1 into the sysroot
 #   build-sysroot-i686.sh build       cargo build --release --workspace (sysroot, i686)
 #   build-sysroot-i686.sh verify      linkage + loader smoke tests
 #   build-sysroot-i686.sh all         all three, in order
@@ -85,10 +96,28 @@ step_libxcrypt() {
   echo "LIBXCRYPT DONE: libcrypt.so.1 + crypt.h installed in sysroot"
 }
 
+step_libgcc() {
+  # Every Rust binary NEEDEDs libgcc_s.so.1 (unwinding runtime). It is
+  # not part of glibc, so the sysroot has none — and unlike x86_64 the
+  # host loader has no 32-bit fallback dir, so the verify's sysroot
+  # loader cannot resolve it (verify failed 2026-11-29: "libgcc_s.so.1:
+  # cannot open shared object file"). Source is the i686 cross runtime
+  # dir, /usr/i686-linux-gnu/lib (libgcc-s1-i386-cross, a dependency of
+  # gcc-12-i686-linux-gnu — already on the VPS, no install needed).
+  local src=/usr/i686-linux-gnu/lib/libgcc_s.so.1
+  [ -f "$src" ] || { echo "libgcc_s.so.1 missing: $src (libgcc-s1-i386-cross?)"; exit 1; }
+  [ -d "$SYSROOT/lib" ] || { echo "sysroot missing: $SYSROOT"; exit 1; }
+  cp -L "$src" "$SYSROOT/lib/libgcc_s.so.1" || { echo "libgcc_s copy failed"; exit 1; }
+  readelf -h "$SYSROOT/lib/libgcc_s.so.1" | grep -q "Class:.*ELF32" || { echo "libgcc_s is not 32-bit"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" --list "$SYSROOT/lib/libgcc_s.so.1" 2>&1 | head -3
+  echo "LIBGCC DONE: libgcc_s.so.1 installed in sysroot lib/"
+}
+
 step_build() {
   need cargo; need rustc
   [ -x "$PWD/i686-dracos-gcc" ] || { echo "linker wrapper missing: $PWD/i686-dracos-gcc"; exit 1; }
   [ -f "$SYSROOT/usr/lib/libcrypt.so.1" ] || { echo "libcrypt missing in sysroot — run 'libxcrypt' first"; exit 1; }
+  [ -f "$SYSROOT/lib/libgcc_s.so.1" ] || { echo "libgcc_s missing in sysroot — run 'libgcc' first"; exit 1; }
   cd ~/dracos || exit 1
   echo "=== sysroot cargo build (i686) started $(date -u +%FT%TZ) ==="
   CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER="$PWD/build/phase10/i686-dracos-gcc" \
@@ -334,8 +363,9 @@ EOF
 
 case "${1:-all}" in
   libxcrypt) step_libxcrypt 2>&1 | tee "$LOG.libxcrypt" ;;
+  libgcc)    step_libgcc    2>&1 | tee "$LOG.libgcc" ;;
   build)     step_build     2>&1 | tee "$LOG.build2" ;;
   verify)    step_verify    2>&1 | tee "$LOG.verify" ;;
-  all)       { step_libxcrypt; step_build; step_verify; } 2>&1 | tee "$LOG.all" ;;
-  *) echo "usage: $0 {libxcrypt|build|verify|all}"; exit 1 ;;
+  all)       { step_libxcrypt; step_libgcc; step_build; step_verify; } 2>&1 | tee "$LOG.all" ;;
+  *) echo "usage: $0 {libxcrypt|libgcc|build|verify|all}"; exit 1 ;;
 esac
