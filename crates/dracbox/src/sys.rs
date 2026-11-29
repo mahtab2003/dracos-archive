@@ -4,7 +4,8 @@
 //! by the sandbox is declared here, so the exact ABI surface is visible
 //! in one file. Signatures are the Linux / glibc ones; the arch-specific
 //! constants (`SYS_SECCOMP`, the audit arch) are `cfg`-gated — the
-//! i386 values were wired in Phase 10 M1 (see `seccomp.rs`).
+//! i386 values were wired in Phase 10 M1 and the aarch64 values in
+//! Phase 10 M2 (see `seccomp.rs`).
 
 #![allow(non_camel_case_types)]
 
@@ -59,7 +60,8 @@ pub const SECCOMP_RET_KILL_PROCESS: u32 = 0x8000_0000;
 pub const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
 
 /// Raw syscall number for `seccomp(2)`: 317 on x86_64, 354 on i386
-/// (`asm/unistd_32.h`). The first i686 cut used 317 on both arches,
+/// (`asm/unistd_32.h`), 277 on aarch64 (`asm-generic/unistd.h`).
+/// The first i686 cut used 317 on both arches,
 /// so the raw `syscall(2)` invoked the wrong call and the filter
 /// install died EINVAL (Phase 10 M1 verify run 2, proven by strace:
 /// every setup step succeeded, the child died right after the
@@ -71,12 +73,17 @@ pub const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
 pub const SYS_SECCOMP: c_long = 317;
 #[cfg(target_arch = "x86")]
 pub const SYS_SECCOMP: c_long = 354;
+#[cfg(target_arch = "aarch64")]
+pub const SYS_SECCOMP: c_long = 277;
 
 /// Linux audit architecture for x86_64 (`AUDIT_ARCH_X86_64`).
 pub const AUDIT_ARCH_X86_64: u32 = 0xC000_003E;
 
 /// Linux audit architecture for i386 (`AUDIT_ARCH_I386`).
 pub const AUDIT_ARCH_I386: u32 = 0x4000_0003;
+
+/// Linux audit architecture for aarch64 (`AUDIT_ARCH_AARCH64`).
+pub const AUDIT_ARCH_AARCH64: u32 = 0xC000_00B7;
 
 /// Signals.
 pub const SIGSYS: c_int = 31;

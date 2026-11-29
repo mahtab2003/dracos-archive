@@ -503,7 +503,8 @@ mod tests {
             // Allowed syscall survived the filter: prove it.
             write_one(pipe_w, b'G').expect("pipe write");
             do_close(pipe_w);
-            // Denied syscall: mount(165) is not in the allowlist.
+            // Denied syscall: mount is not in the allowlist
+            // (165 on x86_64, 40 on aarch64, 21 on i386).
             // This must kill us with SIGSYS; reaching the exit
             // below means the filter failed.
             let r = do_mount(Some("proc"), "/tmp", Some("proc"), 0, None);
