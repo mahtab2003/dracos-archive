@@ -49,19 +49,34 @@ config() {
     --enable DEVTMPFS --enable DEVTMPFS_MOUNT \
     --enable BLK_DEV_INITRD --enable BLK_DEV_RAM --enable RD_GZIP \
     --enable TMPFS --enable TMPFS_POSIX_ACL --enable IKCONFIG --enable IKCONFIG_PROC \
-    --enable USER_NS --enable ZRAM >>"$LOG.config" 2>&1
-  # USER_NS: multi_v7_defconfig leaves it unset, so unshare(CLONE_NEWUSER)
-  # fails EINVAL and dracbox cannot start (armv7 boot run 1: dracbox
-  # 0/2 + audit FAIL). ZRAM: same gap — zram.service failed (exit 1) in
-  # run 1 because the driver was absent; the Phase 4 x86_64 kernel ships
-  # zram, so the armv7 kernel must too (M2 aarch64 has the same latent
-  # gap — its O= tree was deleted after staging, so it is unverified).
+    --enable NAMESPACES --enable UTS_NS --enable IPC_NS --enable PID_NS \
+    --enable NET_NS --enable CGROUP_NS --enable USER_NS --enable ZRAM >>"$LOG.config" 2>&1
+  # NAMESPACES: multi_v7_defconfig leaves CONFIG_NAMESPACES unset, and
+  # every namespace option (USER_NS, PID_NS, NET_NS, UTS_NS, IPC_NS,
+  # CGROUP_NS) depends on it — so the 530e2c8 `--enable USER_NS` alone
+  # was a silent no-op: olddefconfig dropped USER_NS, the built kernel
+  # (16:37→21:52Z) shipped `# CONFIG_NAMESPACES is not set`, and
+  # unshare(CLONE_NEWUSER) fails EINVAL in-guest, so dracbox cannot
+  # start (armv7 boot runs 1+2: dracbox 0/3, 52/55). dracbox unshares
+  # NEWNS|NEWUTS|NEWIPC|NEWUSER|NEWPID|NEWNET|NEWCGROUP, so all six
+  # sub-options are enabled, not just USER_NS. ZRAM: same gap —
+  # zram.service failed (exit 1) in run 1 because the driver was
+  # absent; the Phase 4 x86_64 kernel ships zram, so the armv7 kernel
+  # must too (M2 aarch64 has the same latent gap — its O= tree was
+  # deleted after staging, so it is unverified).
   # NOTE: DEBUG_KERNEL is NOT disabled — the defconfigs ship it =y
   # (arm64 defconfig sets it directly; multi_v7 sets EXPERT=y, which
   # selects DEBUG_KERNEL in init/Kconfig), so scripts/config --disable
   # is silently re-enabled by olddefconfig. The M1/M2 kernels shipped
   # with DEBUG_KERNEL=y too. Report the actual value instead:
   make -C "$SRC" ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- CC=arm-linux-gnueabihf-gcc-12 O="$ODIR" olddefconfig >>"$LOG.config" 2>&1
+  # Hard check: a --enable that olddefconfig silently drops (dependency
+  # not met, cf. DEBUG_KERNEL) already cost one 5h kernel build + two
+  # boot runs — the config step must FAIL here, not ship a kernel
+  # without the namespaces dracbox needs.
+  for opt in NAMESPACES UTS_NS IPC_NS PID_NS NET_NS CGROUP_NS USER_NS ZRAM; do
+    grep -q "^CONFIG_${opt}=y" "$ODIR/.config" || { echo "FATAL: CONFIG_${opt} did not stick (=y) after olddefconfig"; exit 1; }
+  done
   echo "config done:"
   grep -E "^(CONFIG_LOCALVERSION|CONFIG_VIRTIO_PCI|CONFIG_VIRTIO_BLK|CONFIG_VIRTIO_NET|CONFIG_VIRTIO_CONSOLE|CONFIG_SERIAL_AMBA_PL011_CONSOLE|CONFIG_BLK_DEV_INITRD|CONFIG_DEVTMPFS_MOUNT|CONFIG_RD_GZIP)=\"?" "$ODIR/.config"
   grep -E "^(CONFIG_DEBUG_KERNEL|# CONFIG_DEBUG_KERNEL)" "$ODIR/.config" || echo "DEBUG_KERNEL: (not present)"
