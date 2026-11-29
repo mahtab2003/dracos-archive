@@ -48,12 +48,16 @@ config() {
     --enable SERIAL_8250_CONSOLE --enable SERIAL_AMBA_PL011 --enable SERIAL_AMBA_PL011_CONSOLE \
     --enable DEVTMPFS --enable DEVTMPFS_MOUNT \
     --enable BLK_DEV_INITRD --enable BLK_DEV_RAM --enable RD_GZIP \
-    --enable TMPFS --enable TMPFS_POSIX_ACL --enable IKCONFIG --enable IKCONFIG_PROC \
-    --disable DEBUG_KERNEL >>"$LOG.config" 2>&1
+    --enable TMPFS --enable TMPFS_POSIX_ACL --enable IKCONFIG --enable IKCONFIG_PROC >>"$LOG.config" 2>&1
+  # NOTE: DEBUG_KERNEL is NOT disabled — the defconfigs ship it =y
+  # (arm64 defconfig sets it directly; multi_v7 sets EXPERT=y, which
+  # selects DEBUG_KERNEL in init/Kconfig), so scripts/config --disable
+  # is silently re-enabled by olddefconfig. The M1/M2 kernels shipped
+  # with DEBUG_KERNEL=y too. Report the actual value instead:
   make -C "$SRC" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 O="$ODIR" olddefconfig >>"$LOG.config" 2>&1
   echo "config done:"
   grep -E "^(CONFIG_LOCALVERSION|CONFIG_VIRTIO_PCI|CONFIG_VIRTIO_BLK|CONFIG_VIRTIO_NET|CONFIG_VIRTIO_CONSOLE|CONFIG_SERIAL_AMBA_PL011_CONSOLE|CONFIG_BLK_DEV_INITRD|CONFIG_DEVTMPFS_MOUNT|CONFIG_RD_GZIP)=\"?" "$ODIR/.config"
-  grep -q "^# CONFIG_DEBUG_KERNEL is not set" "$ODIR/.config" && echo "DEBUG_KERNEL: off (no debug info)"
+  grep -E "^(CONFIG_DEBUG_KERNEL|# CONFIG_DEBUG_KERNEL)" "$ODIR/.config" || echo "DEBUG_KERNEL: (not present)"
 }
 
 buildit() {
