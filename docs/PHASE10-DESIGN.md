@@ -219,6 +219,55 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
     a wrong filter kills the child with SIGSYS — moved to the
     QEMU system-mode boot test (`test-p10m2-boot.py`), run
     inside the guest against the real kernel.
+1g. **dracbox ARM EABI port + the _time64 finding (M3, 2026-11-29,
+    commit 399d91d):** `build/phase10/gen-arm-allowlist.py` mirrors
+    `gen-i386-allowlist.py` against `arch/arm/tools/syscall.tbl`
+    (6.18.65, committed as `build/phase10/syscall-arm.tbl` — only
+    abi `common`/`eabi` count; `oabi` entries are the old ABI and do
+    not exist on EABI). ALLOWLIST_ARM (267) / DENYLIST_ARM (43),
+    disjoint, clone 120 out of the plain list; SYS_SECCOMP=383,
+    AUDIT_ARCH_ARM=0x40000028, CLONE_NR=120, all cfg-gated.
+    ARM-specific facts: there is NO socketcall/ipc multiplexor on
+    EABI (both are oabi-only), so the individual socket syscalls
+    (281+) translate directly and semop (298) is its own syscall
+    — no i386-style extra; the legacy *at-less names exist, but
+    glibc routes stat/fstat/lstat through the *64 variants, so the
+    i386 *64 renames apply (stat→stat64, fcntl→fcntl64,
+    getuid→getuid32, ...); `fadvise64` is `arm_fadvise64_64` (270)
+    and `sync_file_range` is `arm_sync_file_range` (341); `select`,
+    `time`, `alarm` are oabi-only (dropped; glibc routes through
+    pselect6/clock_gettime/setitimer); `set_thread_area` /
+    `get_thread_area` are reserved numbers, unimplemented — ARM TLS
+    uses the private `__ARM_NR_set_tls` (0x0f0005), added as an
+    EXTRA (the loader calls it at startup; without it every
+    filtered child dies SIGSYS — the ARM analogue of i386's
+    `set_thread_area` 252, which the x86_64 list carries
+    verbatim). **383 is `seccomp` on ARM, not `statx` as on i386**
+    (i386: seccomp 354, statx 383) — the dracbox basics test's ARM
+    list deliberately omits 383. **The _time64 finding:** glibc
+    2.44 on 32-bit targets calls the _time64 syscalls, not the
+    plain ones — PROVEN by strace against the i686 sysroot glibc
+    (`clock_getres_time64` and `clock_nanosleep_time64` issued;
+    `clock_gettime`/`gettimeofday` go through the vDSO and never
+    reach the filter). Both the plain number and its _time64 twin
+    are allowed for every affected name (the plain one is what
+    Rust std calls directly, the twin is what glibc calls) — the
+    same reasoning as i386's socketcall extra. Back-ported to
+    `gen-i386-allowlist.py` (same commit): the M1 filter had the
+    same latent gap (it allowed `clock_gettime` 265 but glibc
+    calls `clock_gettime64` 403; the M1 smoke passed only because
+    `dracsh -c` never calls a time64 syscall) — the i386
+    allowlist is now +16 numbers (403, 406–414, 417–419, 421–423),
+    nothing removed, denylist unchanged. **dracdisk E0308 fix
+    (same commit):** the pre-existing 32-bit test failure
+    (`BTRFS_IOC_*` `c_ulong` vs `iow()` `u64`) is fixed by
+    comparing as `u64::from(...)` — compiles on every arch, and
+    also clears the i686 `--tests` check. Local proof: `cargo
+    check` clean on x86_64, i686, aarch64 AND armv7 (all
+    --tests); `cargo test -p dracbox` 10 passed / 2 ignored
+    (host); fmt clean. The live ARM filter is proven only by the
+    VPS M3 verify step + the QEMU boot test (the sysroot verify
+    skips dracbox under qemu-user, as on aarch64).
 2. **Kernel headers:** from the shared tree, `make ARCH=<arch>
    headers_install INSTALL_HDR_PATH=$SYSROOT/usr` (no full kernel build
    needed for headers). The x86_64 tree/config must stay intact: all
