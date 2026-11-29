@@ -720,11 +720,13 @@ mod tests {
         assert_eq!(BTRFS_IOC_DEFAULT_SUBVOL, 1074304019);
         assert_eq!(BTRFS_IOC_GET_SUBVOL_INFO, 2180551740);
         // And the encoding itself, so a transcription error in either
-        // place is caught.
-        assert_eq!(BTRFS_IOC_SNAP_CREATE_V2, iow(23, 4096));
-        assert_eq!(BTRFS_IOC_SNAP_DESTROY_V2, iow(63, 4096));
-        assert_eq!(BTRFS_IOC_DEFAULT_SUBVOL, iow(19, 8));
-        assert_eq!(BTRFS_IOC_GET_SUBVOL_INFO, ior(60, 504));
+        // place is caught. The constants are `c_ulong` (u32 on
+        // 32-bit targets, u64 on 64-bit), while `iow`/`ior` return
+        // u64 — compare as u64 so this compiles on every arch.
+        assert_eq!(u64::from(BTRFS_IOC_SNAP_CREATE_V2), iow(23, 4096));
+        assert_eq!(u64::from(BTRFS_IOC_SNAP_DESTROY_V2), iow(63, 4096));
+        assert_eq!(u64::from(BTRFS_IOC_DEFAULT_SUBVOL), iow(19, 8));
+        assert_eq!(u64::from(BTRFS_IOC_GET_SUBVOL_INFO), ior(60, 504));
     }
 
     #[test]

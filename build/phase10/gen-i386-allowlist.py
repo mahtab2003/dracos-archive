@@ -19,6 +19,18 @@ multiplexor (102) and the individual socket syscalls (359-373). glibc
 because it is semantically identical to them (same operations, same
 args) — allowing it widens nothing beyond the x86_64 allowlist.
 
+_time64 twins (Phase 10 M3 back-port): glibc 2.44 on 32-bit targets
+calls the _time64 syscalls, not the plain ones — PROVEN 2026-11-29
+by strace against this sysroot glibc (clock_getres_time64 and
+clock_nanosleep_time64 issued; clock_gettime/gettimeofday go through
+the vDSO and never reach the filter). TIME64_DUAL therefore allows
+BOTH the plain number and its _time64 twin for every affected name:
+the plain one is what Rust std calls directly (libc crate numbers),
+the twin is what glibc calls. The M1 filter allowed clock_gettime
+265 but glibc calls clock_gettime64 403 — the M1 smoke passed only
+because dracsh -c never calls a time64 syscall. See the ARM
+generator (gen-arm-allowlist.py) for the full reasoning.
+
 Usage: gen-i386-allowlist.py [seccomp.rs] [unistd_32.h]
 """
 import re
@@ -68,6 +80,33 @@ EXTRA_I386 = [
     (102, "socketcall"),  # multiplexor for the socket family (see header)
 ]
 
+# x86_64 name -> i386 _time64 twin, allowed ALONGSIDE the plain
+# number (see the _time64 paragraph in the module docstring).
+TIME64_DUAL = {
+    "clock_gettime": "clock_gettime64",
+    "clock_settime": "clock_settime64",
+    "clock_getres": "clock_getres_time64",
+    "clock_nanosleep": "clock_nanosleep_time64",
+    "nanosleep": "clock_nanosleep_time64",  # glibc nanosleep() routes here
+    "gettimeofday": "clock_gettime64",  # glibc gettimeofday() w/o vDSO
+    "timer_gettime": "timer_gettime64",
+    "timer_settime": "timer_settime64",
+    "timerfd_gettime": "timerfd_gettime64",
+    "timerfd_settime": "timerfd_settime64",
+    "utimensat": "utimensat_time64",
+    "futimesat": "utimensat_time64",
+    "pselect6": "pselect6_time64",
+    "ppoll": "ppoll_time64",
+    "io_pgetevents": "io_pgetevents_time64",
+    "recvmmsg": "recvmmsg_time64",
+    "mq_timedsend": "mq_timedsend_time64",
+    "mq_timedreceive": "mq_timedreceive_time64",
+    "semtimedop": "semtimedop_time64",
+    "rt_sigtimedwait": "rt_sigtimedwait_time64",
+    "futex": "futex_time64",
+    "sched_rr_get_interval": "sched_rr_get_interval_time64",
+}
+
 
 def parse_header(path):
     table = {}
@@ -114,6 +153,13 @@ def translate(entries, table, label):
             missing.append(name)
             continue
         out.append((table[base], name))
+        # The _time64 twin, where glibc calls it instead of the plain
+        # number (TIME64_DUAL is keyed on the x86_64 name).
+        twin = TIME64_DUAL.get(name.split()[0])
+        if twin is not None:
+            if twin not in table:
+                raise SystemExit(f"{label}: no i386 number for time64 twin {twin} (of {name})")
+            out.append((table[twin], f"{twin} (time64 twin of {name.split()[0]})"))
     if missing:
         raise SystemExit(f"{label}: no i386 number for: {', '.join(missing)}")
     for name in dropped:
