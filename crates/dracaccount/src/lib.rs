@@ -1188,4 +1188,37 @@ mod tests {
         assert!(AccountDb::open(&root).is_err());
         fs::remove_dir_all(&root).unwrap();
     }
+
+    #[test]
+    fn open_flag_values_match_kernel_abi() {
+        // Tripwire for the Phase 10 M2 aarch64 bug: O_DIRECTORY and
+        // O_NOFOLLOW are arch-dependent (kernel
+        // arch/arm64/include/uapi/asm/fcntl.h + glibc aarch64
+        // bits/fcntl.h). The asm-generic values are wrong on
+        // aarch64/arm — O_DIRECTORY 00200000 is read by the kernel
+        // as O_DIRECT (fsync_dir fails EINVAL) and O_NOFOLLOW
+        // 00400000 is read as O_LARGEFILE (the account-DB symlink
+        // guard silently stops working). If this test fails on a
+        // target, the constants in sys.rs were "fixed" back to the
+        // x86 values — do not do that; fix the test's expectation
+        // only if the kernel/glibc headers for that arch change.
+        #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+        {
+            assert_eq!(sys::O_DIRECTORY, 0o40000);
+            assert_eq!(sys::O_NOFOLLOW, 0o100000);
+        }
+        #[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
+        {
+            assert_eq!(sys::O_DIRECTORY, 0o200000);
+            assert_eq!(sys::O_NOFOLLOW, 0o400000);
+        }
+        // Universal on every Linux arch we target.
+        assert_eq!(sys::O_RDONLY, 0);
+        assert_eq!(sys::O_WRONLY, 1);
+        assert_eq!(sys::O_RDWR, 2);
+        assert_eq!(sys::O_CREAT, 0o100);
+        assert_eq!(sys::O_EXCL, 0o200);
+        assert_eq!(sys::O_TRUNC, 0o1000);
+        assert_eq!(sys::O_CLOEXEC, 0o2000000);
+    }
 }

@@ -24,7 +24,30 @@ pub const O_RDWR: c_int = 2;
 pub const O_CREAT: c_int = 0o100;
 pub const O_EXCL: c_int = 0o200;
 pub const O_TRUNC: c_int = 0o1000;
+// `O_DIRECTORY` / `O_NOFOLLOW` are NOT the asm-generic values on
+// every arch. AArch64 (and 32-bit ARM) use the ARM flag values —
+// kernel `arch/arm64/include/uapi/asm/fcntl.h` ("Using our own
+// definitions for AArch32 (compat) support") and glibc
+// `sysdeps/unix/sysv/linux/aarch64/bits/fcntl.h` agree:
+// O_DIRECTORY is 040000, O_NOFOLLOW is 0100000, O_DIRECT is
+// 0200000. The asm-generic values (O_DIRECTORY 00200000,
+// O_NOFOLLOW 00400000) are what x86/x86_64 use. Getting this
+// wrong is silent and serious: on aarch64 the asm-generic
+// O_DIRECTORY (0x10000) is read by the kernel as O_DIRECT and
+// `open()` on a directory fails EINVAL (broke the Phase 10 M2
+// sysroot verify's drackey smoke), and the asm-generic
+// O_NOFOLLOW (0x20000) is read as O_LARGEFILE, so the symlink
+// guard on the account-database write silently stops working.
+// QEMU user-mode (qemu-aarch64-static) translates guest flags
+// with the same ARM table, which is why the failure only shows
+// on the aarch64 build, never on x86_64/i686.
+#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+pub const O_NOFOLLOW: c_int = 0o100000;
+#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+pub const O_DIRECTORY: c_int = 0o40000;
+#[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
 pub const O_NOFOLLOW: c_int = 0o400000;
+#[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
 pub const O_DIRECTORY: c_int = 0o200000;
 pub const O_CLOEXEC: c_int = 0o2000000;
 

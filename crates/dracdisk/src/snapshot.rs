@@ -126,6 +126,13 @@ const BTRFS_SUBVOL_NAME_MAX: usize = 4039;
 /// `O_RDONLY`.
 const O_RDONLY: c_int = 0;
 /// `O_DIRECTORY` — fail unless the path is a directory.
+/// Arch-dependent: on AArch64 (and 32-bit ARM) this is 040000, not
+/// the asm-generic 00200000 — see dracaccount/src/sys.rs. The
+/// asm-generic value is read by the aarch64 kernel as O_DIRECT and
+/// `open()` on a directory fails EINVAL.
+#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+const O_DIRECTORY: c_int = 0o40000;
+#[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
 const O_DIRECTORY: c_int = 0o200000;
 
 /// Default rollback state file (guest). Records which snapshot the
