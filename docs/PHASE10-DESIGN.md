@@ -166,6 +166,43 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
     blocker recorded here is cleared. (The live aarch64 filter
     itself is proven only by the VPS e2e in the M2 verify step;
     the local aarch64 check compiles the filter, it cannot run it.)
+    **O_DIRECTORY / O_NOFOLLOW are arch-dependent (M2 finding,
+    2026-11-29, commit 93b67a1):** on AArch64 (and 32-bit ARM)
+    O_DIRECTORY is 040000 and O_NOFOLLOW is 0100000 — NOT the
+    asm-generic 00200000 / 00400000 that x86 uses (kernel
+    `arch/arm64/include/uapi/asm/fcntl.h`, "Using our own
+    definitions for AArch32 (compat) support"; glibc aarch64
+    `bits/fcntl.h` agrees). The hand-rolled constants in
+    `dracaccount/src/sys.rs` and `dracdisk/src/snapshot.rs` used
+    the x86 values, so on aarch64 the kernel read O_DIRECTORY
+    (0x10000) as O_DIRECT and `open()` on a directory failed
+    EINVAL — this broke the M2 sysroot verify at the drackey
+    smoke (`fsync_dir`), and the asm-generic O_NOFOLLOW (0x20000)
+    is read as O_LARGEFILE, so the account-DB symlink guard was
+    silently a no-op (security-relevant). Proven by strace on
+    both sides (guest + host), a raw-`svc` flag matrix, and the
+    C cross-compiler printing O_DIRECTORY=0x4000 for aarch64;
+    qemu-user's flag table matches the kernel (it is NOT a qemu
+    bug — the two wrongs of a C test compiled with the same
+    headers passing under qemu-user proved that). Both constants
+    are now cfg-gated per arch (aarch64/arm vs the rest) with a
+    regression test (`open_flag_values_match_kernel_abi`) that
+    trips if anyone "fixes" them back to the x86 values.
+    **dracbox cannot run under qemu-user (M2 finding,
+    2026-11-29, commit 26e4e83):** qemu-user 6.2.0 returns
+    EINVAL for `unshare(CLONE_NEWUSER)` (proven with a C test:
+    native x86_64 works, qemu-i386-static and
+    qemu-aarch64-static both fail EINVAL), so dracbox's
+    supervisor can never start under qemu-aarch64-static. The
+    i686 verify only passed that smoke because i686 runs
+    NATIVELY on the x86_64 host (no qemu-user in its
+    DRACBOX_RUN). The aarch64 sysroot verify therefore SKIPS
+    the dracbox smoke with the reason recorded (not a pass, not
+    a code failure), and the dracbox proof — true + pid-1 +
+    audit, which also proves the aarch64 seccomp filter, since
+    a wrong filter kills the child with SIGSYS — moved to the
+    QEMU system-mode boot test (`test-p10m2-boot.py`), run
+    inside the guest against the real kernel.
 2. **Kernel headers:** from the shared tree, `make ARCH=<arch>
    headers_install INSTALL_HDR_PATH=$SYSROOT/usr` (no full kernel build
    needed for headers). The x86_64 tree/config must stay intact: all
