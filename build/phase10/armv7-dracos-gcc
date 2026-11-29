@@ -1,0 +1,20 @@
+#!/bin/sh
+# dracOS Phase 10 M2 — linker wrapper: arm-linux-gnueabihf-gcc-12 targeting the
+# dracOS armv7 sysroot glibc 2.44 (~/dracos/sysroot/armv7). Used as rustc's
+# linker for the armv7 target via CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER
+# so the Rust workspace links against the sysroot libc, not the host glibc
+# 2.35. Mirrors build/phase10/i686-dracos-gcc; the armv7 deltas are the
+# cross compiler, the sysroot, and the lib dirs. Both lib/ and lib64/
+# are passed because glibc's armv7 libdir is only known after the
+# install (design §2.3 claims lib64/; the glibc script detects and
+# reports the real one) — gcc silently ignores a -L dir that does not
+# exist, so passing both is safe either way.
+# Override the sysroot with DRACOS_SYSROOT if needed.
+#
+# The -L flags are load-bearing (see x86_64-dracos-gcc): plain
+# `arm-linux-gnueabihf-gcc-12 --sysroot=...` resolves -lc to the HOST
+# /usr/lib/arm-linux-gnueabihf/libc.so first. With the sysroot lib dirs first,
+# -lc finds $SYSROOT/usr/lib/libc.so, whose GROUP paths ld resolves
+# under the sysroot.
+SYSROOT="${DRACOS_SYSROOT:-$HOME/dracos/sysroot/armv7}"
+exec arm-linux-gnueabihf-gcc-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib" -L"$SYSROOT/lib" -L"$SYSROOT/usr/lib64" -L"$SYSROOT/lib64" "$@"
