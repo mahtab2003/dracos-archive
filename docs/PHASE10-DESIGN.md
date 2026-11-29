@@ -119,7 +119,19 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
     assumed anywhere in the M2 scripts — `build-glibc-aarch64.sh`
     reports which dir holds libc.so.6 after install, and every
     downstream script (sysroot, zstd, rootfs) detects it from the
-    sysroot and stages libs into `$LIBDIR`. The sysroot/rootfs smokes
+    sysroot and stages libs into `$LIBDIR`. **CROSS_COMPILE is
+    load-bearing on every arm64 kernel make line** (proven 2026-11-29:
+    `make ARCH=arm64 prepare` without it compiles
+    `scripts/mod/empty.o` with the host gcc plus arm64 flags and
+    fails — `gcc: error: unrecognized command-line option
+    '-mlittle-endian'` — exit=2; the uapi wrappers were already
+    generated, so glibc prep survived, but the kernel build would
+    fail outright). Every M2 script now passes
+    `CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12`
+    on each make invocation (the busybox/sysroot/zstd scripts already
+    did; the kernel + glibc-prep scripts were fixed in commit
+    for this finding — the plain `aarch64-linux-gnu-gcc` is gcc-11.4,
+    so CC pins gcc-12). The sysroot/rootfs smokes
     run through `qemu-aarch64-static` (explicit, not binfmt — the
     host cannot exec aarch64 ELF directly); the rootfs chroot smoke
     is the one place that relies on binfmt `qemu-aarch64` (registered

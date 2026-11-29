@@ -45,7 +45,14 @@ prep() {
   # config creates; run it if absent).
   ODIR=$PWD/build/kernel-aarch64
   [ -f "$ODIR/.config" ] || ./build-kernel-aarch64.sh config
-  ( cd "$SRC/linux-6.18.65" && make ARCH=arm64 O="$ODIR" prepare >"$LOG.prepare" 2>&1 )
+  # CROSS_COMPILE + CC are load-bearing here: without them `make prepare`
+  # compiles scripts/mod/empty.o with the HOST gcc plus arm64 flags
+  # (-mlittle-endian, -msign-return-address=non-leaf), which it rejects
+  # (proven 2026-11-29: prepare exit=2; the uapi wrappers were still
+  # generated, so glibc prep survived, but the kernel build would fail
+  # outright). The plain aarch64-linux-gnu-gcc is gcc-11.4 — CC pins
+  # gcc-12, matching the glibc/busybox scripts.
+  ( cd "$SRC/linux-6.18.65" && make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 O="$ODIR" prepare >"$LOG.prepare" 2>&1 )
   echo "prepare exit=$? (log: $LOG.prepare)"
   [ -f "$ODIR/arch/arm64/include/generated/uapi/asm/errno.h" ] || { echo "FATAL: prepare did not generate uapi asm wrappers"; exit 1; }
   ( cd "$SRC/linux-6.18.65" && make ARCH=arm64 O="$ODIR" headers_install INSTALL_HDR_PATH="$SYSROOT/usr" >"$LOG.headers" 2>&1 )

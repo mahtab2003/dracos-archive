@@ -11,6 +11,11 @@
 #     that M1 used: the tree was only ever built with O= dirs, so it
 #     is still pristine (guarded below: no in-tree .config, no
 #     in-tree Image). The shared Phase 1 tree stays untouched.
+#   - CROSS_COMPILE=aarch64-linux-gnu- + CC=aarch64-linux-gnu-gcc-12
+#     on EVERY make line (load-bearing: without them `make prepare`
+#     compiles scripts/mod/empty.o with the host gcc plus arm64 flags,
+#     which it rejects — proven 2026-11-29, prepare exit=2; the plain
+#     aarch64-linux-gnu-gcc is gcc-11.4, so CC pins gcc-12).
 # Usage: build-kernel-aarch64.sh config   (defconfig + dracOS tweaks, foreground, light)
 #        build-kernel-aarch64.sh build    (make -j2 Image + modules, meant for screen)
 # Disk note: kernel O= dir grows to ~2-3 GB; modules_install is skipped if
@@ -34,7 +39,7 @@ config() {
   [ ! -f "$SRC/.config" ] || { echo "FATAL: kernel source tree has an in-tree .config — refusing (would mix arches)"; exit 1; }
   [ ! -f "$SRC/arch/arm64/boot/Image" ] || { echo "FATAL: kernel source tree has an in-tree Image — refusing"; exit 1; }
   mkdir -p "$ODIR"
-  make -C "$SRC" ARCH=arm64 O="$ODIR" defconfig >"$LOG.config" 2>&1 || { tail -20 "$LOG.config"; exit 1; }
+  make -C "$SRC" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 O="$ODIR" defconfig >"$LOG.config" 2>&1 || { tail -20 "$LOG.config"; exit 1; }
   # dracOS tweaks, applied via scripts/config against the O= .config
   # (no hand-edited .config):
   "$SRC/scripts/config" --file "$ODIR/.config" --set-str LOCALVERSION "-dracos" \
@@ -45,7 +50,7 @@ config() {
     --enable BLK_DEV_INITRD --enable BLK_DEV_RAM --enable RD_GZIP \
     --enable TMPFS --enable TMPFS_POSIX_ACL --enable IKCONFIG --enable IKCONFIG_PROC \
     --disable DEBUG_KERNEL >>"$LOG.config" 2>&1
-  make -C "$SRC" ARCH=arm64 O="$ODIR" olddefconfig >>"$LOG.config" 2>&1
+  make -C "$SRC" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 O="$ODIR" olddefconfig >>"$LOG.config" 2>&1
   echo "config done:"
   grep -E "^(CONFIG_LOCALVERSION|CONFIG_VIRTIO_PCI|CONFIG_VIRTIO_BLK|CONFIG_VIRTIO_NET|CONFIG_VIRTIO_CONSOLE|CONFIG_SERIAL_AMBA_PL011_CONSOLE|CONFIG_BLK_DEV_INITRD|CONFIG_DEVTMPFS_MOUNT|CONFIG_RD_GZIP)=\"?" "$ODIR/.config"
   grep -q "^# CONFIG_DEBUG_KERNEL is not set" "$ODIR/.config" && echo "DEBUG_KERNEL: off (no debug info)"
@@ -53,7 +58,7 @@ config() {
 
 buildit() {
   echo "=== kernel aarch64 make started $(date -u +%FT%TZ) ===" | tee -a "$LOG"
-  make -C "$SRC" ARCH=arm64 O="$ODIR" -j2 Image modules >"$LOG.make" 2>&1
+  make -C "$SRC" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 O="$ODIR" -j2 Image modules >"$LOG.make" 2>&1
   rc=$?
   echo "make exit=$rc" | tee -a "$LOG"
   if [ $rc -ne 0 ]; then tail -30 "$LOG.make"; echo "=== kernel aarch64 make FAILED ===" | tee -a "$LOG"; exit 1; fi
@@ -64,7 +69,7 @@ buildit() {
   free_gb=$(df --output=avail -BG ~/dracos | tail -1 | tr -dc '0-9')
   if [ "${free_gb:-0}" -ge 2 ]; then
     mkdir -p "$ROOTFS"
-    make -C "$SRC" ARCH=arm64 O="$ODIR" INSTALL_MOD_PATH="$ROOTFS" INSTALL_MOD_STRIP=1 modules_install >"$LOG.modules" 2>&1
+    make -C "$SRC" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 O="$ODIR" INSTALL_MOD_PATH="$ROOTFS" INSTALL_MOD_STRIP=1 modules_install >"$LOG.modules" 2>&1
     echo "modules_install exit=$? (log: $LOG.modules), modules: $(find "$ROOTFS/lib/modules" -name '*.ko*' 2>/dev/null | wc -l)"
   else
     echo "SKIPPED modules_install: only ${free_gb}G free (<2G) — recorded as Phase 10 debt" | tee -a "$LOG"
