@@ -1,0 +1,9 @@
+#!/bin/sh
+# dracOS Phase 10 M2 — C++ linker wrapper: aarch64-linux-gnu-g++-12 targeting the
+# dracOS aarch64 sysroot glibc 2.44 (~/dracos/sysroot/aarch64). Companion to
+# aarch64-dracos-gcc; used where a C++ link step needs the sysroot (e.g.
+# libxcrypt's C++ test programs, if any). Same -L reasoning as the gcc
+# wrapper: both lib/ and lib64/ are passed because glibc's aarch64
+# libdir is only known after the install.
+SYSROOT="${DRACOS_SYSROOT:-$HOME/dracos/sysroot/aarch64}"
+exec aarch64-linux-gnu-g++-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib" -L"$SYSROOT/lib" -L"$SYSROOT/usr/lib64" -L"$SYSROOT/lib64" "$@"

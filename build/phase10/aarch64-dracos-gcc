@@ -1,0 +1,20 @@
+#!/bin/sh
+# dracOS Phase 10 M2 — linker wrapper: aarch64-linux-gnu-gcc-12 targeting the
+# dracOS aarch64 sysroot glibc 2.44 (~/dracos/sysroot/aarch64). Used as rustc's
+# linker for the aarch64 target via CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER
+# so the Rust workspace links against the sysroot libc, not the host glibc
+# 2.35. Mirrors build/phase10/i686-dracos-gcc; the aarch64 deltas are the
+# cross compiler, the sysroot, and the lib dirs. Both lib/ and lib64/
+# are passed because glibc's aarch64 libdir is only known after the
+# install (design §2.3 claims lib64/; the glibc script detects and
+# reports the real one) — gcc silently ignores a -L dir that does not
+# exist, so passing both is safe either way.
+# Override the sysroot with DRACOS_SYSROOT if needed.
+#
+# The -L flags are load-bearing (see x86_64-dracos-gcc): plain
+# `aarch64-linux-gnu-gcc-12 --sysroot=...` resolves -lc to the HOST
+# /usr/lib/aarch64-linux-gnu/libc.so first. With the sysroot lib dirs first,
+# -lc finds $SYSROOT/usr/lib/libc.so, whose GROUP paths ld resolves
+# under the sysroot.
+SYSROOT="${DRACOS_SYSROOT:-$HOME/dracos/sysroot/aarch64}"
+exec aarch64-linux-gnu-gcc-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib" -L"$SYSROOT/lib" -L"$SYSROOT/usr/lib64" -L"$SYSROOT/lib64" "$@"

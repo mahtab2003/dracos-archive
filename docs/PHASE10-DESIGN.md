@@ -114,6 +114,28 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
    pty kills the script AFTER make finished — the busybox binary
    was built but the install step never ran); long steps go in
    screen, per rule 7, even the short ones.
+1f. **aarch64 libdir + dracbox port (M2 finding, recorded before the
+    steps run):** glibc's aarch64 libdir (lib/ vs lib64/) is NOT
+    assumed anywhere in the M2 scripts — `build-glibc-aarch64.sh`
+    reports which dir holds libc.so.6 after install, and every
+    downstream script (sysroot, zstd, rootfs) detects it from the
+    sysroot and stages libs into `$LIBDIR`. The sysroot/rootfs smokes
+    run through `qemu-aarch64-static` (explicit, not binfmt — the
+    host cannot exec aarch64 ELF directly); the rootfs chroot smoke
+    is the one place that relies on binfmt `qemu-aarch64` (registered
+    on the VPS, asserted in the script). **dracbox has no aarch64
+    definitions yet** (`SYS_SECCOMP`, `AUDIT_ARCH_NATIVE`, `CLONE_NR`,
+    `ALLOWLIST`/`DENYLIST` are cfg-gated x86_64/x86 only), so the
+    cargo sysroot build FAILS at dracbox until the port lands:
+    SYS_SECCOMP=277, AUDIT_ARCH_AARCH64=0xC00000B7, CLONE_NR=220,
+    ALLOWLIST_AARCH64/DENYLIST_AARCH64 generated from the x86_64
+    lists by a `gen-aarch64-allowlist.py` mirroring
+    `gen-i386-allowlist.py` against `asm-generic/unistd.h` (generic
+    ABI drops the *64/*32 variants and the x86-only calls — open,
+    stat/lstat/fstat, fork/vfork, pipe, dup2, getdents, and friends
+    exist only as their *at/*64/single variants). Port it in code,
+    never by stubbing, before the sysroot build can go green — same
+    pattern as the M1 i386 port (commit 69c0117).
 2. **Kernel headers:** from the shared tree, `make ARCH=<arch>
    headers_install INSTALL_HDR_PATH=$SYSROOT/usr` (no full kernel build
    needed for headers). The x86_64 tree/config must stay intact: all
