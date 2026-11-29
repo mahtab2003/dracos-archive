@@ -50,7 +50,7 @@ config() {
     --enable BLK_DEV_INITRD --enable BLK_DEV_RAM --enable RD_GZIP \
     --enable TMPFS --enable TMPFS_POSIX_ACL --enable IKCONFIG --enable IKCONFIG_PROC \
     --enable NAMESPACES --enable UTS_NS --enable IPC_NS --enable PID_NS \
-    --enable NET_NS --enable CGROUP_NS --enable USER_NS --enable ZRAM >>"$LOG.config" 2>&1
+    --enable NET_NS --enable USER_NS --enable ZRAM >>"$LOG.config" 2>&1
   # NAMESPACES: multi_v7_defconfig leaves CONFIG_NAMESPACES unset, and
   # every namespace option (USER_NS, PID_NS, NET_NS, UTS_NS, IPC_NS,
   # CGROUP_NS) depends on it — so the 530e2c8 `--enable USER_NS` alone
@@ -58,8 +58,11 @@ config() {
   # (16:37→21:52Z) shipped `# CONFIG_NAMESPACES is not set`, and
   # unshare(CLONE_NEWUSER) fails EINVAL in-guest, so dracbox cannot
   # start (armv7 boot runs 1+2: dracbox 0/3, 52/55). dracbox unshares
-  # NEWNS|NEWUTS|NEWIPC|NEWUSER|NEWPID|NEWNET|NEWCGROUP, so all six
-  # sub-options are enabled, not just USER_NS. ZRAM: same gap —
+  # NEWNS|NEWUTS|NEWIPC|NEWUSER|NEWPID (+NEWNET with --net=none), so
+  # those five sub-options are enabled. No CGROUP_NS: that symbol does
+  # not exist in 6.18.65 (cgroup namespaces ride on NAMESPACES), and
+  # dracbox never unshares NEWCGROUP — it appears only in the seccomp
+  # allowlist mask. ZRAM: same gap —
   # zram.service failed (exit 1) in run 1 because the driver was
   # absent; the Phase 4 x86_64 kernel ships zram, so the armv7 kernel
   # must too (M2 aarch64 has the same latent gap — its O= tree was
@@ -74,7 +77,7 @@ config() {
   # not met, cf. DEBUG_KERNEL) already cost one 5h kernel build + two
   # boot runs — the config step must FAIL here, not ship a kernel
   # without the namespaces dracbox needs.
-  for opt in NAMESPACES UTS_NS IPC_NS PID_NS NET_NS CGROUP_NS USER_NS ZRAM; do
+  for opt in NAMESPACES UTS_NS IPC_NS PID_NS NET_NS USER_NS ZRAM; do
     grep -q "^CONFIG_${opt}=y" "$ODIR/.config" || { echo "FATAL: CONFIG_${opt} did not stick (=y) after olddefconfig"; exit 1; }
   done
   echo "config done:"
