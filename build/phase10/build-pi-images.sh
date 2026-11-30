@@ -192,10 +192,19 @@ EOF
     # serial0 DTB alias yields NO console with this kernel/DTB (proven
     # 2026-11-30: console=serial0 produced 0 serial bytes in 120 s,
     # console=ttyAMA0 boots to dracinit; same UART on real Pi 2/3, so
-    # the image stays correct for real hardware). root is the ext4
-    # partition; init= names dracinit explicitly because the rootfs
-    # /sbin/init is busybox and the kernel never tries /init on a real root.
-    printf 'console=ttyAMA0,115200 console=tty1 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait rw init=/sbin/dracinit panic=-1\n' \
+    # the image stays correct for real hardware). console=tty1 is
+    # DELIBERATELY ABSENT: /dev/console is the LAST console listed, so
+    # a second `console=tty1` silently redirects dracinit's banner, the
+    # boot-target messages and getty-console's login prompt to the
+    # framebuffer — a headless Pi then shows kernel messages on serial
+    # and nothing after (proven 2026-11-30 by boot r3: banner + target
+    # checks FAIL, serial silent after "Run /sbin/dracinit"). With the
+    # single serial console, /dev/console IS ttyAMA0; HDMI users still
+    # get a login via getty-tty1.service, which opens tty1 directly.
+    # root is the ext4 partition; init= names dracinit explicitly
+    # because the rootfs /sbin/init is busybox and the kernel never
+    # tries /init on a real root.
+    printf 'console=ttyAMA0,115200 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait rw init=/sbin/dracinit panic=-1\n' \
         > "$bootdir/cmdline.txt"
     cat > "$bootdir/README-pi.txt" <<EOF
 dracOS Pi image ($arch) — 0.1.0

@@ -20,7 +20,11 @@ rejected), clean poweroff.
 
 The cmdline used here is the image's own cmdline.txt verbatim
 (console=ttyAMA0,115200 — the PL011; console=serial0 yields no console
-with this kernel/DTB, proven by the M4 manual runs).
+with this kernel/DTB, proven by the M4 manual runs). It lists a SINGLE
+console on purpose: /dev/console is the last console listed, so
+`console=tty1` would move dracinit's banner and the getty-console
+login prompt to the framebuffer and leave the serial silent after the
+kernel banner (boot r3, 2026-11-30).
 
 Test passwords are the documented fixtures: root `dracos`, drac
 `dracos42`.
@@ -89,8 +93,12 @@ ARCH_CFG = {
         "kernel_img": "kernel7.img",
     },
 }
-# The image's own cmdline.txt, verbatim.
-CMDLINE = ("console=ttyAMA0,115200 console=tty1 "
+# The image's own cmdline.txt, verbatim. Single console on purpose:
+# /dev/console is the LAST console listed, so a `console=tty1` here
+# would silently move dracinit's banner and the getty-console login
+# prompt to the framebuffer and leave the serial silent after the
+# kernel banner (boot r3, 2026-11-30).
+CMDLINE = ("console=ttyAMA0,115200 "
            "root=/dev/mmcblk0p2 rootfstype=ext4 rootwait rw "
            "init=/sbin/dracinit panic=-1")
 

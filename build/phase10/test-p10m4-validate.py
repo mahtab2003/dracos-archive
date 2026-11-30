@@ -177,6 +177,15 @@ def main():
                    "init=/sbin/dracinit" in cmdline)
         chk.record(f"{arch} cmdline console=ttyAMA0,115200",
                    "console=ttyAMA0,115200" in cmdline)
+        # Regression guard (boot r3, 2026-11-30): a second console=
+        # makes /dev/console the LAST one listed, so `console=tty1`
+        # silently moves dracinit's banner and the getty-console login
+        # prompt to the framebuffer and leaves a headless Pi with no
+        # login on serial. The cmdline must list exactly one console.
+        chk.record(f"{arch} cmdline has no console=tty1",
+                   "console=tty1" not in cmdline)
+        chk.record(f"{arch} cmdline lists exactly one console",
+                   cmdline.count("console=") == 1)
 
         # --- root (ext4) partition --------------------------------
         with tempfile.TemporaryDirectory() as td:
