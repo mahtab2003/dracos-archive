@@ -1080,6 +1080,7 @@ pub const ALLOWLIST_ARM: &[u32] = &[
     125,    // mprotect
     132,    // getpgid
     133,    // fchdir
+    140,    // _llseek (twin of lseek)
     143,    // flock
     144,    // msync
     145,    // readv
@@ -1347,7 +1348,7 @@ pub const DENYLIST_ARM: &[u32] = &[
 ];
 
 // ARM clone (arg-checked block, never plain): 120
-// allow 267 syscalls, deny 43
+// allow 268 syscalls, deny 43
 // overlap check: none
 
 /// The allowlist for this build's target arch.
@@ -1517,13 +1518,16 @@ mod tests {
         ];
         // ARM EABI (Phase 10 M3): the x86_64 basics translated by
         // gen-arm-allowlist.py, plus set_tls (983045 — the loader
-        // calls it at startup; without it no filtered child runs).
+        // calls it at startup; without it no filtered child runs)
+        // and _llseek (140 — glibc's loader seeks inside shared
+        // libraries at startup; boot run 3 died SIGSYS without it).
         // NOTE: 383 is seccomp on ARM (denied) — not statx as on
         // i386 — so it is deliberately absent here.
         #[cfg(target_arch = "arm")]
         let basics: &[u32] = &[
-            1, 2, 3, 4, 5, 6, 10, 11, 12, 19, 20, 33, 37, 45, 85, 91, 114, 125, 145, 173, 174, 175,
-            180, 183, 192, 197, 199, 201, 217, 221, 240, 248, 256, 263, 322, 327, 384, 398, 983045,
+            1, 2, 3, 4, 5, 6, 10, 11, 12, 19, 20, 33, 37, 45, 85, 91, 114, 125, 140, 145, 173, 174,
+            175, 180, 183, 192, 197, 199, 201, 217, 221, 240, 248, 256, 263, 322, 327, 384, 398,
+            983045,
         ];
         for &nr in basics {
             assert!(
@@ -1531,6 +1535,19 @@ mod tests {
                 "syscall {nr} missing from allowlist"
             );
         }
+    }
+
+    #[test]
+    fn arm_allowlist_includes_llseek() {
+        // Regression: boot run 3 (53/55) — glibc's loader _llseeks
+        // (140) inside shared libraries at startup, so a filtered
+        // dynamic armv7 child dies SIGSYS before main. This test is
+        // NOT cfg-gated: ALLOWLIST_ARM is a plain const on every
+        // target, so the host suite pins it too.
+        assert!(
+            ALLOWLIST_ARM.contains(&140),
+            "_llseek (140) missing from ARM allowlist"
+        );
     }
 
     #[test]

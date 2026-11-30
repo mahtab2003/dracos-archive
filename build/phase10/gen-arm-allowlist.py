@@ -53,6 +53,12 @@ calls it at startup, before main, so a filtered child dies SIGSYS
 without it. It is the ARM analogue of i386's set_thread_area (252),
 which the x86_64 list carries verbatim.
 
+One more dual: lseek. glibc on 32-bit ARM implements lseek() via
+_llseek (140), while a raw SYS_lseek call uses 19 — DUAL allows
+both, the same operation through either entry point (proven
+2026-11-30: the loader _llseeks at startup; without 140 every
+dynamic armv7 child died SIGSYS before main).
+
 Usage: gen-arm-allowlist.py [seccomp.rs] [syscall.tbl]
 """
 import re
@@ -140,6 +146,18 @@ EXTRA_ARM = [
     (0x0F0005, "set_tls"),
 ]
 
+# x86_64 name -> ARM EABI twin, allowed ALONGSIDE the plain number
+# (same operation, different entry point — cf. TIME64_DUAL above).
+# glibc on 32-bit ARM implements lseek()/lseek64() via _llseek (140):
+# PROVEN 2026-11-30 by qemu -strace of the armv7 sysroot dracsh — the
+# loader _llseeks inside a shared library at startup, so a filtered
+# dynamic child died SIGSYS before main (boot run 3: 53/55, both
+# dracbox checks; static busybox was fine, RC=0). A raw SYS_lseek
+# call uses 19, so both numbers stay allowed.
+DUAL = {
+    "lseek": "_llseek",
+}
+
 
 def parse_table(path):
     """syscall.tbl -> {name: number} for abi common/eabi only."""
@@ -201,6 +219,13 @@ def translate(entries, table, label):
             if twin not in table:
                 raise SystemExit(f"{label}: no ARM number for time64 twin {twin} (of {name})")
             out.append((table[twin], f"{twin} (time64 twin of {name.split()[0]})"))
+        # The DUAL twin, where glibc calls a different entry point for
+        # the same operation (DUAL is keyed on the x86_64 name).
+        dual = DUAL.get(name.split()[0])
+        if dual is not None:
+            if dual not in table:
+                raise SystemExit(f"{label}: no ARM number for twin {dual} (of {name})")
+            out.append((table[dual], f"{dual} (twin of {name.split()[0]})"))
     if missing:
         raise SystemExit(f"{label}: no ARM EABI number for: {', '.join(missing)}")
     for name in dropped:
