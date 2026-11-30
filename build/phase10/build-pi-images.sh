@@ -188,10 +188,14 @@ enable_uart=1
 EOF
     fi
     # One line: the Pi firmware requires cmdline.txt to be a single line.
-    # console=serial0 is the Pi alias for the PL011 (ttyAMA0); root is the
-    # ext4 partition; init= names dracinit explicitly because the rootfs
+    # console=ttyAMA0 is the PL011 (uart0) — NOT console=serial0: the
+    # serial0 DTB alias yields NO console with this kernel/DTB (proven
+    # 2026-11-30: console=serial0 produced 0 serial bytes in 120 s,
+    # console=ttyAMA0 boots to dracinit; same UART on real Pi 2/3, so
+    # the image stays correct for real hardware). root is the ext4
+    # partition; init= names dracinit explicitly because the rootfs
     # /sbin/init is busybox and the kernel never tries /init on a real root.
-    printf 'console=serial0,115200 console=tty1 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait rw init=/sbin/dracinit panic=-1\n' \
+    printf 'console=ttyAMA0,115200 console=tty1 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait rw init=/sbin/dracinit panic=-1\n' \
         > "$bootdir/cmdline.txt"
     cat > "$bootdir/README-pi.txt" <<EOF
 dracOS Pi image ($arch) — 0.1.0

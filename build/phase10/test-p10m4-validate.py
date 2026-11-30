@@ -175,8 +175,8 @@ def main():
                    "root=/dev/mmcblk0p2" in cmdline)
         chk.record(f"{arch} cmdline init=/sbin/dracinit",
                    "init=/sbin/dracinit" in cmdline)
-        chk.record(f"{arch} cmdline console=serial0,115200",
-                   "console=serial0,115200" in cmdline)
+        chk.record(f"{arch} cmdline console=ttyAMA0,115200",
+                   "console=ttyAMA0,115200" in cmdline)
 
         # --- root (ext4) partition --------------------------------
         with tempfile.TemporaryDirectory() as td:

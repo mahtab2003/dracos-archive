@@ -19,7 +19,8 @@ dracpkg group install drac-tui from the bundled signed file:// repo +
 rejected), clean poweroff.
 
 The cmdline used here is the image's own cmdline.txt verbatim
-(console=serial0,115200 — the Pi alias for the PL011 ttyAMA0).
+(console=ttyAMA0,115200 — the PL011; console=serial0 yields no console
+with this kernel/DTB, proven by the M4 manual runs).
 
 Test passwords are the documented fixtures: root `dracos`, drac
 `dracos42`.
@@ -89,7 +90,7 @@ ARCH_CFG = {
     },
 }
 # The image's own cmdline.txt, verbatim.
-CMDLINE = ("console=serial0,115200 console=tty1 "
+CMDLINE = ("console=ttyAMA0,115200 console=tty1 "
            "root=/dev/mmcblk0p2 rootfstype=ext4 rootwait rw "
            "init=/sbin/dracinit panic=-1")
 
