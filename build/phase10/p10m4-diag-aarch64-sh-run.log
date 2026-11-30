@@ -1,0 +1,251 @@
+[09:52:58] copying r5 aarch64 image for diag5 boot
+[09:54:01] starting QEMU (init=/bin/dracsh)
+[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x410fd034]
+[    0.000000] Linux version 6.18.65-dracos (ubuntu@instance-20260517-1406) (aarch64-linux-gnu-gcc-12 (Ubuntu 12.3.0-1ubuntu1~22.04.3) 12.3.0, GNU ld (GNU Binutils) 2.45) #1 SMP PREEMPT 2026-11-29
+[    0.000000] KASLR disabled due to lack of seed
+[    0.000000] Machine model: Raspberry Pi 3 Model B
+[    0.000000] efi: UEFI not found.
+[    0.000000] Reserved memory: created CMA memory pool at 0x0000000038000000, size 64 MiB
+[    0.000000] OF: reserved mem: initialized node linux,cma, compatible id shared-dma-pool
+[    0.000000] OF: reserved mem: 0x0000000038000000..0x000000003bffffff (65536 KiB) map reusable linux,cma
+[    0.000000] NUMA: Faking a node at [mem 0x0000000000000000-0x000000003bffffff]
+[    0.000000] NODE_DATA(0) allocated [mem 0x37e11000-0x37e1367f]
+[    0.000000] Zone ranges:
+[    0.000000]   DMA      [mem 0x0000000000000000-0x000000003bffffff]
+[    0.000000]   DMA32    empty
+[    0.000000]   Normal   empty
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000000000000-0x000000003bffffff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000000000000-0x000000003bffffff]
+[    0.000000] On node 0, zone DMA: 16384 pages in unavailable ranges
+[    0.000000] percpu: Embedded 25 pages/cpu s63384 r8192 d30824 u102400
+[    0.000000] Detected VIPT I-cache on CPU0
+[    0.000000] CPU features: detected: ARM erratum 843419
+[    0.000000] CPU features: detected: ARM erratum 845719
+[    0.000000] alternatives: applying boot alternatives
+[    0.000000] Kernel command line: console=ttyAMA0,115200 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait rw init=/bin/dracsh panic=-1
+[    0.000000] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.000000] Dentry cache hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.000000] software IO TLB: SWIOTLB bounce buffer size adjusted to 0MB
+[    0.000000] software IO TLB: area num 4.
+[    0.000000] software IO TLB: mapped [mem 0x0000000036b00000-0x0000000036c00000] (1MB)
+[    0.000000] Fallback order for Node 0: 0 
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 245760
+[    0.000000] Policy zone: DMA
+[    0.000000] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=4, Nodes=1
+[    0.000000] rcu: Preemptible hierarchical RCU implementation.
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=512 to nr_cpu_ids=4.
+[    0.000000] 	Trampoline variant of Tasks RCU enabled.
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=4
+[    0.000000] RCU Tasks: Setting shift to 2 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=4.
+[    0.000000] RCU Tasks Trace: Setting shift to 2 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=4.
+[    0.000000] NR_IRQS: 64, nr_irqs: 64, preallocated irqs: 0
+[    0.000000] Root IRQ handler: bcm2836_arm_irqchip_handle_irq
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.000000] arch_timer: cp15 timer running at 62.50MHz (phys).
+[    0.000000] clocksource: arch_sys_counter: mask: 0x1ffffffffffffff max_cycles: 0x1cd42e208c, max_idle_ns: 881590405314 ns
+[    0.000211] sched_clock: 57 bits at 63MHz, resolution 16ns, wraps every 4398046511096ns
+[    0.296205] Console: colour dummy device 80x25
+[    0.599453] Calibrating delay loop (skipped), value calculated using timer frequency.. 125.00 BogoMIPS (lpj=250000)
+[    0.601853] pid_max: default: 32768 minimum: 301
+[    0.699151] LSM: initializing lsm=capability
+[    0.811796] VFS: Disk quotas dquot_6.6.0
+[    0.812384] VFS: Dquot-cache hash table entries: 512 (order 0, 4096 bytes)
+[    0.897955] Mount-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.898196] Mountpoint-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    3.197752] rcu: Hierarchical SRCU implementation.
+[    3.197882] rcu: 	Max phase no-delay instances is 1000.
+[    3.204649] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    3.303755] EFI services will not be available.
+[    3.497285] smp: Bringing up secondary CPUs ...
+[    3.607492] Detected VIPT I-cache on CPU1
+[    3.610081] CPU1: Booted secondary processor 0x0000000001 [0x410fd034]
+[    4.096777] Detected VIPT I-cache on CPU2
+[    4.097989] CPU2: Booted secondary processor 0x0000000002 [0x410fd034]
+[    4.106226] Detected VIPT I-cache on CPU3
+[    4.107394] CPU3: Booted secondary processor 0x0000000003 [0x410fd034]
+[    4.195284] smp: Brought up 1 node, 4 CPUs
+[    4.195422] SMP: Total of 4 processors activated.
+[    4.195493] CPU: All CPU(s) started at EL2
+[    4.196286] CPU features: detected: 32-bit EL0 Support
+[    4.196368] CPU features: detected: 32-bit EL1 Support
+[    4.196549] CPU features: detected: CRC32 instructions
+[    4.197019] CPU features: detected: PMUv3
+[    4.709525] alternatives: applying system-wide alternatives
+[    5.496849] Memory: 852776K/983040K available (18176K kernel code, 5442K rwdata, 10852K rodata, 3328K init, 691K bss, 60200K reserved, 65536K cma-reserved)
+[    5.911147] devtmpfs: initialized
+[    6.700472] posixtimers hash table entries: 2048 (order: 3, 32768 bytes, linear)
+[    6.703701] futex hash table entries: 1024 (65536 bytes on 1 NUMA nodes, total 64 KiB, linear).
+[    6.714218] 23088 pages in range for non-PLT usage
+[    6.795040] 514608 pages in range for PLT usage
+[    6.897967] pinctrl core: initialized pinctrl subsystem
+[    7.202135] DMI not present or invalid.
+[    7.605496] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    7.914665] DMA: preallocated 128 KiB GFP_KERNEL pool for atomic allocations
+[    7.999095] DMA: preallocated 128 KiB GFP_KERNEL|GFP_DMA pool for atomic allocations
+[    8.002883] DMA: preallocated 128 KiB GFP_KERNEL|GFP_DMA32 pool for atomic allocations
+[    8.003646] audit: initializing netlink subsys (disabled)
+[    8.098031] audit: type=2000 audit(0.740:1): state=initialized audit_enabled=0 res=1
+[    8.115893] thermal_sys: Registered thermal governor 'step_wise'
+[    8.116042] thermal_sys: Registered thermal governor 'power_allocator'
+[    8.196150] cpuidle: using governor menu
+[    8.200416] hw-breakpoint: found 6 breakpoint and 4 watchpoint registers.
+[    8.203903] ASID allocator initialised with 65536 entries
+[    8.397477] Serial: AMBA PL011 UART driver
+[    9.396179] HugeTLB: registered 1.00 GiB page size, pre-allocated 0 pages
+[    9.396263] HugeTLB: 0 KiB vmemmap can be freed for a 1.00 GiB page
+[    9.396371] HugeTLB: registered 32.0 MiB page size, pre-allocated 0 pages
+[    9.396390] HugeTLB: 0 KiB vmemmap can be freed for a 32.0 MiB page
+[    9.396409] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    9.396423] HugeTLB: 0 KiB vmemmap can be freed for a 2.00 MiB page
+[    9.396442] HugeTLB: registered 64.0 KiB page size, pre-allocated 0 pages
+[    9.396455] HugeTLB: 0 KiB vmemmap can be freed for a 64.0 KiB page
+[    9.701184] ACPI: Interpreter disabled.
+[    9.904034] iommu: Default domain type: Translated
+[    9.904137] iommu: DMA domain TLB invalidation policy: strict mode
+[    9.913758] SCSI subsystem initialized
+[   10.013350] usbcore: registered new interface driver usbfs
+[   10.014537] usbcore: registered new interface driver hub
+[   10.014988] usbcore: registered new device driver usb
+[   10.102607] usb_phy_generic phy: dummy supplies not allowed for exclusive requests (id=vbus)
+[   10.112628] pps_core: LinuxPPS API ver. 1 registered
+[   10.112681] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[   10.112844] PTP clock support registered
+[   10.113808] EDAC MC: Ver: 3.0.0
+[   10.212221] scmi_core: SCMI protocol bus registered
+[   10.308482] FPGA manager framework
+[   10.604108] vgaarb: loaded
+[   10.711183] clocksource: Switched to clocksource arch_sys_counter
+[   10.804848] pnp: PnP ACPI: disabled
+[   11.798388] NET: Registered PF_INET protocol family
+[   11.808823] IP idents hash table entries: 16384 (order: 5, 131072 bytes, linear)
+[   11.907164] tcp_listen_portaddr_hash hash table entries: 512 (order: 1, 8192 bytes, linear)
+[   11.907482] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[   11.907762] TCP established hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[   11.908745] TCP bind hash table entries: 8192 (order: 6, 262144 bytes, linear)
+[   11.909826] TCP: Hash tables configured (established 8192 bind 8192)
+[   11.913229] UDP hash table entries: 512 (order: 3, 32768 bytes, linear)
+[   11.914077] UDP-Lite hash table entries: 512 (order: 3, 32768 bytes, linear)
+[   11.917299] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[   12.007446] RPC: Registered named UNIX socket transport module.
+[   12.007826] RPC: Registered udp transport module.
+[   12.007858] RPC: Registered tcp transport module.
+[   12.007873] RPC: Registered tcp-with-tls transport module.
+[   12.007888] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[   12.009206] PCI: CLS 0 bytes, default 64
+[   12.407461] kvm [1]: nv: 568 coarse grained trap handlers
+[   12.414652] kvm [1]: nv: 664 fine grained trap handlers
+[   12.504682] kvm [1]: IPA Size Limit: 40 bits
+[   12.613149] kvm [1]: Hyp nVHE mode initialized successfully
+[   12.715212] Initialise system trusted keyrings
+[   12.798931] workingset: timestamp_bits=42 max_order=18 bucket_order=0
+[   12.805152] squashfs: version 4.0 (2009/01/31) Phillip Lougher
+[   12.812535] NFS: Registering the id_resolver key type
+[   12.813701] Key type id_resolver registered
+[   12.813829] Key type id_legacy registered
+[   12.814907] nfs4filelayout_init: NFSv4 File Layout Driver Registering...
+[   12.815152] nfs4flexfilelayout_init: NFSv4 Flexfile Layout Driver Registering...
+[   12.896675] 9p: Installing v9fs 9p2000 file system support
+[   14.106585] Key type asymmetric registered
+[   14.107058] Asymmetric key parser 'x509' registered
+[   14.109617] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 244)
+[   14.110122] io scheduler mq-deadline registered
+[   14.110283] io scheduler kyber registered
+[   14.111018] io scheduler bfq registered
+[   15.098662] pinctrl-bcm2835 3f200000.gpio: GPIO_OUT persistence: no
+[   15.607528] ledtrig-cpu: registered to indicate activity on CPUs
+[   17.513205] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[   18.097185] 3f215040.serial: ttyS1 at MMIO 0x3f215040 (irq = 71, base_baud = 50000000) is a 16550
+[   18.211612] msm_serial: driver initialized
+[   18.215069] SuperH (H)SCI(F) driver initialized
+[   18.216208] STM32 USART driver initialized
+[   18.311201] bcm2835-rng 3f104000.rng: hwrng registered
+[   18.408249] random: crng init done
+[   19.413896] brd: module loaded
+[   20.005202] loop: module loaded
+[   20.017301] megasas: 07.734.00.00-rc1
+[   20.499430] tun: Universal TUN/TAP device driver, 1.6
+[   20.608471] thunder_xcv, ver 1.0
+[   20.611281] thunder_bgx, ver 1.0
+[   20.611609] nicpf, ver 1.0
+[   20.717563] e1000: Intel(R) PRO/1000 Network Driver
+[   20.717613] e1000: Copyright (c) 1999-2006 Intel Corporation.
+[   20.803379] e1000e: Intel(R) PRO/1000 Network Driver
+[   20.803428] e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+[   20.804755] igb: Intel(R) Gigabit Ethernet Network Driver
+[   20.804811] igb: Copyright (c) 2007-2014 Intel Corporation.
+[   20.805207] igbvf: Intel(R) Gigabit Virtual Function Network Driver
+[   20.805240] igbvf: Copyright (c) 2009 - 2012 Intel Corporation.
+[   20.807894] sky2: driver version 1.30
+[   20.896401] VFIO - User Level meta-driver version: 0.3
+[   21.011520] usbcore: registered new interface driver usb-storage
+[   21.209580] i2c_dev: i2c /dev entries driver
+[   21.813266] sdhci: Secure Digital Host Controller Interface driver
+[   21.813318] sdhci: Copyright(c) Pierre Ossman
+[   21.895024] Synopsys Designware Multimedia Card Interface Driver
+[   21.905602] sdhci-pltfm: SDHCI platform and OF driver helper
+[   22.218474] usbcore: registered new interface driver usbhid
+[   22.218544] usbhid: USB HID core driver
+[   22.814437] bcm2835-mbox 3f00b880.mailbox: mailbox enabled
+[   22.998885] sdhost-bcm2835 3f202000.mmc: loaded - DMA enabled (>1)
+[   23.997985] mmc0: host does not support reading read-only switch, assuming write-enable
+[   24.004470] hw perfevents: enabled with armv8_cortex_a53 PMU driver, 5 (0,8000000f) counters available
+[   24.008986] mmc0: new high speed SD card at address 4567
+[   24.202614] mmcblk0: mmc0:4567 QEMU! 1.00 GiB
+[   24.500369] NET: Registered PF_PACKET protocol family
+[   24.504683] 9pnet: Installing 9P2000 support
+[   24.505476] Key type dns_resolver registered
+[   25.597352]  mmcblk0: p1 p2
+[   25.909194] registered taskstats version 1
+[   25.913582] Loading compiled-in X.509 certificates
+[   26.115224] Demotion targets for Node 0: null
+[   26.401789] 3f201000.serial: ttyAMA0 at MMIO 0x3f201000 (irq = 99, base_baud = 0) is a PL011 rev2
+[   26.505783] printk: console [ttyAMA0] enabled
+[   26.517280] serial serial0: tty port ttyAMA0 registered
+[   27.903749] raspberrypi-firmware soc:firmware: Attached to firmware from 1970-01-05T00:12:17
+[   27.905578] hrtimer: interrupt took 1309353376 ns
+[   28.403735] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 0 config (0 80)
+[   28.406985] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 1 config (0 81)
+[   28.407464] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 2 config (0 82)
+[   28.408428] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 3 config (0 83)
+[   28.605936] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 4 config (0 84)
+[   28.617269] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 5 config (0 85)
+[   28.813143] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 6 config (0 86)
+[   28.895793] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 7 config (0 87)
+[   29.614702] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 2 config (0 82)
+[   29.708841] raspberrypi-exp-gpio soc:firmware:gpio: Failed to get GPIO 2 state (0 82)
+[   29.709226] leds-gpio leds: probe with driver leds-gpio failed with error -5
+[   32.214155] bcm2835-wdt bcm2835-wdt: Broadcom BCM2835 watchdog timer
+[   32.414046] bcm2835-power bcm2835-power: ASB register ID returned 0x00000000
+[   33.134786] dwc2 3f980000.usb: supply vusb_d not found, using dummy regulator
+[   33.310971] dwc2 3f980000.usb: supply vusb_a not found, using dummy regulator
+[   34.415809] dwc2 3f980000.usb: dwc2_check_params: Invalid parameter max_packet_count=511
+[   34.612650] dwc2 3f980000.usb: dwc2_check_params: Invalid parameter max_transfer_size=65535
+[   35.297374] dwc2 3f980000.usb: DWC OTG Controller
+[   35.500969] dwc2 3f980000.usb: new USB bus registered, assigned bus number 1
+[   35.503636] dwc2 3f980000.usb: irq 51, io mem 0x3f980000
+[   35.607186] hub 1-0:1.0: USB hub found
+[   35.610029] hub 1-0:1.0: 1 port detected
+[   36.104551] clk: Disabling unused clocks
+[   36.107306] PM: genpd: Disabling unused power domains
+[   36.206297] check access for rdinit=/init failed: -2, ignoring
+[   37.409507] EXT4-fs (mmcblk0p2): mounted filesystem 9e96eb4b-3f82-4c87-a169-3793fd11e629 r/w with ordered data mode. Quota mode: none.
+[   37.418522] VFS: Mounted root (ext4 filesystem) on device 179:2.
+[   37.511021] devtmpfs: mounted
+[   38.213966] Freeing unused kernel memory: 3328K
+[   38.421051] Run /bin/dracsh as init process
+[09:55:00] kernel started dracsh as init: YES after 58.3s wall
+[   77.073274] platform wifi-pwrseq: deferred probe pending: pwrseq_simple: reset control not ready
+[   77.073647] raspberrypi-power soc:power: sync_state() pending due to 3fc00000.v3d
+[   77.073680] raspberrypi-power soc:power: sync_state() pending due to 3f902000.hdmi
+[   77.073698] raspberrypi-power soc:power: sync_state() pending due to 3f806000.vec
+[Kdracos# [09:56:12] Phase 1 shell echo+exec: marker seen 0x after send
+[09:56:12] DIAG5-RESULT phase1 raw-shell input: DEAD
+[09:56:12] DIAG5-RESULT: input never reached the guest tty layer — fault is QEMU raspi3b PL011 RX or the aarch64 kernel/DTB, not dracgetty
+DIAG5-SCREEN-EXIT=1

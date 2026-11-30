@@ -1,0 +1,6 @@
+[09:52:58] copying r5 aarch64 image for diag5 boot
+[09:54:01] starting QEMU (init=/bin/dracsh)
+[09:55:00] kernel started dracsh as init: YES after 58.3s wall
+[09:56:12] Phase 1 shell echo+exec: marker seen 0x after send
+[09:56:12] DIAG5-RESULT phase1 raw-shell input: DEAD
+[09:56:12] DIAG5-RESULT: input never reached the guest tty layer — fault is QEMU raspi3b PL011 RX or the aarch64 kernel/DTB, not dracgetty

@@ -1,0 +1,72 @@
+== aarch64: /home/ubuntu/dracos/images/pi/dracos-pi-aarch64-0.1.0.img ==
+[PASS] aarch64 image exists
+[PASS] aarch64 image is 1 GiB (2097152 sectors)
+[PASS] aarch64 sfdisk parses (label dos)
+[PASS] aarch64 p1: start 2048 size 128M type c bootable
+[PASS] aarch64 p2: start 264192 size 895M type 83
+[PASS] aarch64 boot FAT holds kernel8.img
+[PASS] aarch64 boot FAT holds bcm2837-rpi-3-b.dtb
+[PASS] aarch64 boot FAT holds bcm2711-rpi-4-b.dtb
+[PASS] aarch64 boot FAT holds bootcode.bin
+[PASS] aarch64 boot FAT holds start.elf
+[PASS] aarch64 boot FAT holds fixup.dat
+[PASS] aarch64 boot FAT holds start4.elf
+[PASS] aarch64 boot FAT holds fixup4.dat
+[PASS] aarch64 boot FAT holds config.txt
+[PASS] aarch64 boot FAT holds cmdline.txt
+[PASS] aarch64 boot FAT holds README-pi.txt
+[PASS] aarch64 boot FAT holds FIRMWARE.md
+[PASS] aarch64 kernel md5 in FAT == staged kernel
+[PASS] aarch64 config.txt names kernel8.img
+[PASS] aarch64 cmdline.txt is a single line
+[PASS] aarch64 cmdline root=/dev/mmcblk0p2
+[PASS] aarch64 cmdline init=/sbin/dracinit
+[PASS] aarch64 cmdline console=ttyAMA0,115200
+[PASS] aarch64 cmdline has no console=tty1
+[PASS] aarch64 cmdline lists exactly one console
+[PASS] aarch64 p2 bytes == built root partition image
+[PASS] aarch64 root /init is a symlink
+[PASS] aarch64 root /init -> /sbin/dracinit
+[PASS] aarch64 root /sbin/dracinit present + exec
+[PASS] aarch64 root has /etc/passwd
+[PASS] aarch64 root has /etc/shadow
+[PASS] aarch64 root has /usr/bin/dracpkg
+[PASS] aarch64 root has /lib/modules/6.18.65-dracos
+[PASS] aarch64 root has /opt/dracpkg-test-repo-tui/stable
+[PASS] aarch64 root has loader /lib/ld-linux-aarch64.so.1
+== armv7: /home/ubuntu/dracos/images/pi/dracos-pi-armv7-0.1.0.img ==
+[PASS] armv7 image exists
+[PASS] armv7 image is 1 GiB (2097152 sectors)
+[PASS] armv7 sfdisk parses (label dos)
+[PASS] armv7 p1: start 2048 size 128M type c bootable
+[PASS] armv7 p2: start 264192 size 895M type 83
+[PASS] armv7 boot FAT holds kernel7.img
+[PASS] armv7 boot FAT holds bcm2836-rpi-2-b.dtb
+[PASS] armv7 boot FAT holds bcm2837-rpi-3-b.dtb
+[PASS] armv7 boot FAT holds bootcode.bin
+[PASS] armv7 boot FAT holds start.elf
+[PASS] armv7 boot FAT holds fixup.dat
+[PASS] armv7 boot FAT holds config.txt
+[PASS] armv7 boot FAT holds cmdline.txt
+[PASS] armv7 boot FAT holds README-pi.txt
+[PASS] armv7 boot FAT holds FIRMWARE.md
+[PASS] armv7 kernel md5 in FAT == staged kernel
+[PASS] armv7 config.txt names kernel7.img
+[PASS] armv7 cmdline.txt is a single line
+[PASS] armv7 cmdline root=/dev/mmcblk0p2
+[PASS] armv7 cmdline init=/sbin/dracinit
+[PASS] armv7 cmdline console=ttyAMA0,115200
+[PASS] armv7 cmdline has no console=tty1
+[PASS] armv7 cmdline lists exactly one console
+[PASS] armv7 p2 bytes == built root partition image
+[PASS] armv7 root /init is a symlink
+[PASS] armv7 root /init -> /sbin/dracinit
+[PASS] armv7 root /sbin/dracinit present + exec
+[PASS] armv7 root has /etc/passwd
+[PASS] armv7 root has /etc/shadow
+[PASS] armv7 root has /usr/bin/dracpkg
+[PASS] armv7 root has /lib/modules/6.18.65-dracos
+[PASS] armv7 root has /opt/dracpkg-test-repo-tui/stable
+[PASS] armv7 root has loader /lib/ld-linux-armhf.so.3
+SUMMARY 68/68
+VALIDATE-R5-SCREEN-EXIT=0

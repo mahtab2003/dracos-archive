@@ -229,8 +229,12 @@ def main():
                    expect_fresh(guest, r"init=/sbin/dracinit", mark,
                                 timeout=30))
         mark = send_marked(guest, "mount | grep ' on / '\n")
+        # The kernel mounts the root= device as /dev/root (its alias
+        # for the root= device), so /proc/mounts shows "/dev/root on /"
+        # even though root=/dev/mmcblk0p2 is in the cmdline (boot r5:
+        # armv7 61/62 on this check alone). Accept either spelling.
         chk.record("root mounted from /dev/mmcblk0p2",
-                   expect_fresh(guest, r"/dev/mmcblk0p2 on / type ext4",
+                   expect_fresh(guest, r"(/dev/mmcblk0p2|/dev/root) on / type ext4",
                                 mark, timeout=30))
 
         # --- boot FAT partition mounts in-guest ---------------------

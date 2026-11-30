@@ -7,6 +7,7 @@ serial backend is the problem (QEMU raspi3b quirk); if it fails the
 same way, the fault is the raspi3b PL011 emulation or the aarch64 guest.
 """
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -14,7 +15,10 @@ import time
 
 HOME = os.path.expanduser("~")
 PHASE10 = os.path.join(HOME, "dracos/build/phase10")
-IMG = os.path.join(PHASE10, "p10m4-boot-aarch64/dracos-pi-aarch64-test.img")
+# The r5 boot test copies were deleted in the 2026-11-30 disk cleanup,
+# so boot a fresh copy of the DELIVERED r5 image (never the image itself).
+IMG_SRC = os.path.join(HOME, "dracos/images/pi/dracos-pi-aarch64-0.1.0.img")
+IMG = os.path.join(PHASE10, "p10m4-diag-aarch64-telnet-test.img")
 KERNEL = os.path.join(HOME, "dracos/images/aarch64/Image-6.18.65-dracos")
 DTB = os.path.join(PHASE10, "pi/boot-aarch64/bcm2837-rpi-3-b.dtb")
 LOG = os.path.join(PHASE10, "p10m4-diag-aarch64-telnet.log")
@@ -50,6 +54,8 @@ def pump(sock, buf, deadline, needle):
 
 
 def main():
+    log("copying delivered r5 aarch64 image for diag3 boot")
+    shutil.copyfile(IMG_SRC, IMG)
     cmd = ["qemu-system-aarch64", "-machine", "raspi3b",
            "-cpu", "cortex-a53", "-m", "1024",
            "-kernel", KERNEL, "-dtb", DTB,

@@ -8,6 +8,7 @@ CONFIG_ZRAM via /proc/config.gz and the failing dracdisk zram call.
 Logs to p10m4-diag-aarch64.log with wall-clock timestamps.
 """
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -15,7 +16,10 @@ import time
 
 HOME = os.path.expanduser("~")
 PHASE10 = os.path.join(HOME, "dracos/build/phase10")
-IMG = os.path.join(PHASE10, "p10m4-boot-aarch64/dracos-pi-aarch64-test.img")
+# The r5 boot test copies were deleted in the 2026-11-30 disk cleanup,
+# so boot a fresh copy of the DELIVERED r5 image (never the image itself).
+IMG_SRC = os.path.join(HOME, "dracos/images/pi/dracos-pi-aarch64-0.1.0.img")
+IMG = os.path.join(PHASE10, "p10m4-diag-aarch64-test.img")
 KERNEL = os.path.join(HOME, "dracos/images/aarch64/Image-6.18.65-dracos")
 DTB = os.path.join(PHASE10, "pi/boot-aarch64/bcm2837-rpi-3-b.dtb")
 SOCK = "/tmp/dracos-p10m4-diag-aarch64.sock"
@@ -52,6 +56,8 @@ def pump(sock, buf, deadline, needle):
 
 
 def main():
+    log("copying delivered r5 aarch64 image for diag boot")
+    shutil.copyfile(IMG_SRC, IMG)
     if os.path.exists(SOCK):
         os.unlink(SOCK)
     cmd = ["qemu-system-aarch64", "-machine", "raspi3b",

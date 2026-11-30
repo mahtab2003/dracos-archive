@@ -1,0 +1,3 @@
+[10:01:26] starting QEMU (-serial pty)
+[10:01:36] FATAL: no pty path in QEMU stderr
+DIAG2B-SCREEN-EXIT=1
