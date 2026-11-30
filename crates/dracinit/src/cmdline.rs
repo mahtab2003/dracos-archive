@@ -7,7 +7,11 @@
 //! - `root=<device>` — root filesystem device (`/dev/vda2`,
 //!   `UUID=<uuid>`, `/dev/mapper/dracos-root`). When present,
 //!   PID 1 mounts it at `/newroot` and switches into it
-//!   (Phase 9 M3); when absent, the initramfs itself is the root
+//!   (Phase 9 M3); when absent, the initramfs itself is the root.
+//!   Exception (Phase 10 M4): when the kernel already mounted
+//!   that device as `/` itself — a direct disk boot with no
+//!   initramfs — dracinit is the installed init already and
+//!   the switch is skipped (`early::already_on_installed_root`).
 //!   (all QEMU boots so far).
 //! - `dracos.root=<spec>` / `cryptdevice=<spec>` — LUKS root to
 //!   unlock before mounting (`UUID=<uuid>` or `/dev/<dev>`,

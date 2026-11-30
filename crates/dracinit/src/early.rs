@@ -10,6 +10,19 @@
 //! `root=` is given, the initramfs itself is the root and this
 //! module does nothing (every QEMU boot so far).
 //!
+//! Exception (Phase 10 M4): a DIRECT disk boot — the kernel
+//! mounts the installed root itself (`root=/dev/mmcblk0p2`,
+//! no initramfs, as on the Pi images) and execs the installed
+//! dracinit straight from it. There is then nothing to switch
+//! to: dracinit IS the installed init, and the switch would
+//! mount the same device a second time and chroot onto the
+//! same filesystem — pointless, and it needs `blkid`, which
+//! the Core rootfs does not ship. `already_on_installed_root`
+//! detects that case from `/proc/mounts` and the caller skips
+//! the switch (boot r4, 2026-11-30: without the skip dracinit
+//! fell to the rescue shell with "run /usr/bin/blkid: No such
+//! file or directory").
+//!
 //! The passphrase is read with terminal echo off (the
 //! `draclogin` pattern), passed to `cryptsetup` on stdin, and
 //! the buffer is zeroed after use. It is never logged.
@@ -34,6 +47,7 @@
 
 use std::io::Write;
 use std::os::raw::c_ulong;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -214,6 +228,69 @@ fn blkid_type(device: &Path, cfg: &EarlyConfig) -> Result<String, String> {
         return Err(format!("blkid found no filesystem on {}", device.display()));
     }
     Ok(fstype)
+}
+
+/// Source device of the `/` mount in `/proc/mounts` text, if any.
+/// `/proc/mounts` lines are `source mountpoint fstype options …`.
+fn root_mount_source_from(mounts: &str) -> Option<String> {
+    for line in mounts.lines() {
+        let mut fields = line.split_whitespace();
+        let source = fields.next()?;
+        if fields.next() == Some("/") {
+            return Some(source.to_string());
+        }
+    }
+    None
+}
+
+/// Source device of the live `/` mount, if `/proc/mounts` is readable.
+pub fn root_mount_source() -> Option<String> {
+    std::fs::read_to_string("/proc/mounts")
+        .ok()
+        .and_then(|m| root_mount_source_from(&m))
+}
+
+/// True when two paths name the same block device (same rdev).
+/// Follows symlinks, so `/dev/disk/by-uuid/…` matches its target.
+fn same_block_device(a: &Path, b: &Path) -> bool {
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(ma), Ok(mb)) => ma.rdev() != 0 && ma.rdev() == mb.rdev(),
+        _ => false,
+    }
+}
+
+/// True when `root` (a `/dev/…` path) and the `/` mount in
+/// `mounts` text name the same device: the literal path, the
+/// kernel's `/dev/root` alias for the device it mounted as
+/// root, or a different path to the same device (rdev match).
+fn installed_root_already_mounted(root: &str, mounts: &str) -> bool {
+    if !root.starts_with("/dev/") {
+        // UUID= (and anything else) cannot be direct-mounted by
+        // the kernel, so this is an initramfs boot: switch as usual.
+        return false;
+    }
+    let source = match root_mount_source_from(mounts) {
+        Some(s) => s,
+        None => return false,
+    };
+    if source == root || source == "/dev/root" {
+        return true;
+    }
+    same_block_device(Path::new(&source), Path::new(root))
+}
+
+/// True when the kernel already mounted the installed root as
+/// `/` — a direct disk boot (the Pi image's
+/// `root=/dev/mmcblk0p2`, no initramfs). dracinit IS the
+/// installed init in that case, so the caller must skip the
+/// root switch. An initramfs boot has `/` from `rootfs`,
+/// which is not a device, so the switch still runs there;
+/// an unreadable `/proc/mounts` fails closed (no skip).
+pub fn already_on_installed_root(root: &str) -> bool {
+    match std::fs::read_to_string("/proc/mounts") {
+        Ok(mounts) => installed_root_already_mounted(root, &mounts),
+        Err(_) => false,
+    }
 }
 
 /// Read one passphrase from the console with terminal echo off
@@ -587,5 +664,65 @@ mod tests {
         let cfg = test_cfg();
         let opts = BootOptions::default();
         assert!(setup_root(&opts, &cfg).is_err());
+    }
+
+    #[test]
+    fn root_mount_source_parses_proc_mounts() {
+        // Direct disk boot: / is the device the kernel mounted.
+        let mounts = "/dev/root / ext4 rw,relatime 0 0\n\
+                      proc /proc proc rw 0 0\n";
+        assert_eq!(root_mount_source_from(mounts).as_deref(), Some("/dev/root"));
+        let mounts2 = "/dev/mmcblk0p2 / ext4 rw,relatime 0 0\nproc /proc proc rw 0 0\n";
+        assert_eq!(
+            root_mount_source_from(mounts2).as_deref(),
+            Some("/dev/mmcblk0p2")
+        );
+        // Initramfs boot: / is rootfs, not a device.
+        let mounts3 = "rootfs / rootfs rw 0 0\nproc /proc proc rw 0 0\n";
+        assert_eq!(root_mount_source_from(mounts3).as_deref(), Some("rootfs"));
+        assert_eq!(root_mount_source_from("proc /proc proc rw 0 0\n"), None);
+        assert_eq!(root_mount_source_from(""), None);
+    }
+
+    #[test]
+    fn already_on_root_direct_disk_boot() {
+        // Pi image: kernel mounted /dev/mmcblk0p2 itself, so the
+        // switch must be skipped — both the literal source and
+        // the kernel's /dev/root alias for it.
+        let mounts = "/dev/mmcblk0p2 / ext4 rw,relatime 0 0\nproc /proc proc rw 0 0\n";
+        assert!(installed_root_already_mounted("/dev/mmcblk0p2", mounts));
+        let mounts_alias = "/dev/root / ext4 rw,relatime 0 0\n";
+        assert!(installed_root_already_mounted(
+            "/dev/mmcblk0p2",
+            mounts_alias
+        ));
+        // Same device through a different path (rdev match):
+        // /dev/null is a device node, so it stands in for a
+        // disk device without needing one on the host.
+        let mounts_rdev = "/dev/null / ext4 rw 0 0\n";
+        assert!(installed_root_already_mounted("/dev/null", mounts_rdev));
+        assert!(!installed_root_already_mounted("/dev/zero", mounts_rdev));
+    }
+
+    #[test]
+    fn already_on_root_initramfs_boot_switches() {
+        // Initramfs boot: / is rootfs, not a device — the switch
+        // must still run, even with a root= device on the cmdline.
+        let mounts = "rootfs / rootfs rw 0 0\nproc /proc proc rw 0 0\n";
+        assert!(!installed_root_already_mounted("/dev/vda2", mounts));
+        // A different device mounted as / is not the root= device.
+        let mounts_other = "/dev/sda1 / ext4 rw 0 0\n";
+        assert!(!installed_root_already_mounted("/dev/sda2", mounts_other));
+        // UUID= roots can never be direct-mounted by the kernel.
+        let mounts_dev = "/dev/root / ext4 rw 0 0\n";
+        assert!(!installed_root_already_mounted(
+            "UUID=abcd-1234",
+            mounts_dev
+        ));
+        // No / entry at all fails closed (no skip).
+        assert!(!installed_root_already_mounted(
+            "/dev/vda2",
+            "proc /proc proc rw 0 0\n"
+        ));
     }
 }

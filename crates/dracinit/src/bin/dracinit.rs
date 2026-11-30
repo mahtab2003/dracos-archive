@@ -1140,22 +1140,38 @@ fn main() -> ExitCode {
     // Skipped when the exec already happened once
     // (DRACOS_ROOT_MOUNTED=1) or when no root= was given — the
     // initramfs itself is then the root, as in every QEMU boot
-    // so far.
+    // so far. Also skipped (Phase 10 M4) when the kernel already
+    // mounted the installed root itself — a direct disk boot
+    // with no initramfs, as on the Pi images: dracinit IS the
+    // installed init there, and the switch would mount the
+    // same device a second time and need `blkid`, which the
+    // Core rootfs does not ship.
     if std::env::var_os(dracinit::early::ROOT_MOUNTED_ENV).is_none() && opts.root.is_some() {
-        match dracinit::early::setup_root(&opts, &dracinit::early::EarlyConfig::live()) {
-            Ok(()) => {
-                log.error(
-                    "dracinit",
-                    "root switch returned unexpectedly — rescue shell",
-                );
-                rescue_shell(&log);
-            }
-            Err(e) => {
-                log.error(
-                    "dracinit",
-                    &format!("cannot switch to the installed root: {e}"),
-                );
-                rescue_shell(&log);
+        let root = opts.root.clone().unwrap_or_default();
+        if dracinit::early::already_on_installed_root(&root) {
+            log.info(
+                "dracinit",
+                &format!(
+                    "already on the installed root ({} mounted on /) — skipping root switch",
+                    dracinit::early::root_mount_source().unwrap_or_default()
+                ),
+            );
+        } else {
+            match dracinit::early::setup_root(&opts, &dracinit::early::EarlyConfig::live()) {
+                Ok(()) => {
+                    log.error(
+                        "dracinit",
+                        "root switch returned unexpectedly — rescue shell",
+                    );
+                    rescue_shell(&log);
+                }
+                Err(e) => {
+                    log.error(
+                        "dracinit",
+                        &format!("cannot switch to the installed root: {e}"),
+                    );
+                    rescue_shell(&log);
+                }
             }
         }
     }
