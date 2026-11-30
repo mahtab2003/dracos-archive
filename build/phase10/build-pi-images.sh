@@ -260,6 +260,19 @@ EOF
         || log "NOTE: debugfs root listing did not show expected entries (see log)"
     debugfs -R "stat /init" "$rootimg" 2>/dev/null > "$WORK/debugfs-init-$arch.txt" || true
     grep -i "symbolic\|link" "$WORK/debugfs-init-$arch.txt" | tee -a "$LOG" || true
+    # M5 security fix (2026-12-01): assert root-owned system dirs
+    # on the PACKED image itself — the r6 images shipped with the
+    # staging user's uid 1000 owning /bin etc. at 2775 (drac-
+    # writable in the guest). The rootfs scripts normalize before
+    # packing; this is the belt-and-braces check on the image.
+    for p in /bin /sbin /usr /etc; do
+        st=$(debugfs -R "stat $p" "$rootimg" 2>/dev/null)
+        echo "$st" | grep -Eq "Mode: +0755" \
+            || die "$arch rootfs $p mode is not 0755 on the packed image"
+        echo "$st" | grep -Eq "User: +0 +Group:" \
+            || die "$arch rootfs $p is not root:root on the packed image"
+    done
+    log "rootfs ownership: /bin /sbin /usr /etc are 0:0:755 on the packed image ($arch)"
     # The packed rootfs must contain zero wrong-arch ELF files (same
     # assertion as the M2/M3 rootfs builds, re-checked on the image):
     # extract a sample of binaries via debugfs dump is slow; instead

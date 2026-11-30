@@ -422,6 +422,15 @@ EOF
   [ "$SMOKE_RC" = "0" ] || { echo "chroot i686 smoke failed:"; cat "$LOG.ldd" "$LOG.zstd" "$LOG.dracsh" "$LOG.info" "$LOG.update" "$LOG.search" "$LOG.group" "$LOG.busybox"; exit 1; }
   echo "chroot smoke: loader resolves dracpkg + zstd 1.5.7 + dracsh -c (arith=42) + dracpkg info (dracfm-tui 0.1.0 i686) + update/search (file:// i686 TUI repo, default pubkey) + group list (real drac-tui, 4 members) + busybox echo all run" | tee -a "$LOG"
 
+  # M5 security fix (2026-12-01): normalize ownership/permissions
+  # before packing — the staging tree otherwise ships with the VPS
+  # user's uid 1000 owning /bin, /sbin, /lib, /usr, /etc at 2775,
+  # i.e. drac-writable system dirs in the guest. The normalize
+  # script also verifies (0 setuid/setgid, /bin etc. 0:0:755,
+  # /etc/shadow 0:0:600) and fails the build on any violation.
+  "$PWD/normalize-rootfs.sh" "$DST" 2>&1 | tee -a "$LOG" \
+      || { echo "rootfs normalize FAILED"; exit 1; }
+
   # Pack the initramfs. find|cpio runs under sudo: the .ssh and
   # /etc/dropbear dirs are 0700 root-owned (dropbear requires it),
   # so an unprivileged find cannot descend into them (found

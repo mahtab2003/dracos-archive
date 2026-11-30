@@ -268,6 +268,42 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
     (host); fmt clean. The live ARM filter is proven only by the
     VPS M3 verify step + the QEMU boot test (the sysroot verify
     skips dracbox under qemu-user, as on aarch64).
+1h. **Rootfs ownership defect — M5 security review (2026-12-01):**
+    the r6 Pi images shipped with the staging user's uid 1000
+    owning /bin, /sbin, /lib, /lib64, /usr and /etc at 2775
+    (482 setgid dirs on aarch64, 329 on armv7; 0 setuid files,
+    0 setgid files, 0 world-writable files; /tmp 2775+sticky).
+    In the guest uid 1000 IS drac, so the unprivileged drac user
+    could write /bin, /sbin, /usr/bin, /lib and /etc — replace
+    system binaries and, via directory write, replace /etc/shadow
+    itself (its 0600 file mode does not protect it when the
+    directory is writable). Root cause: the staging trees are
+    built as the unprivileged VPS user under a setgid parent
+    with umask 002, and `mkfs.ext4 -d` / cpio copy the tree
+    verbatim — nothing ever chowned it to root. The defect is
+    project-wide: the x86_64 staging (`rootfs/x86_64`) shows the
+    same 2775 ubuntu ownership, so the Phase 9 live ISO carries
+    it too (recorded as open debt in the Phase 10 report; the
+    live-media pipeline needs the same normalize step). Also
+    found in the same review: /home/drac owned by uid 1001
+    (`opc` on the VPS host — no such user in the image, so drac
+    could not write its own $HOME), and two Phase 5 test scripts
+    (`bash-corpus-m4c.sh`, `parity-m4b.sh`) riding along in
+    /root. Fix: new `build/phase10/normalize-rootfs.sh` — chown
+    0:0 (except /home/drac 1000:1000), strip all setuid/setgid,
+    dirs 0755 (/tmp + /var/tmp 1777, /root + /root/.ssh +
+    /home/drac/.ssh 0700), files 0644/0755 by exec bit,
+    /etc/shadow + /etc/gshadow 0600, removes the /root test
+    scripts, and VERIFIES (0 setuid/setgid, /bin etc. 0:0:755,
+    /etc/shadow 0:0:600) — a violation fails the build. Called
+    by all three `build-rootfs-*.sh` just before packing, so the
+    fix lands in the initramfs (virt boots) and the Pi images;
+    `build-pi-images.sh` asserts 0:0:755 on the packed image
+    itself, and `test-p10m4-validate.py` checks the ownership of
+    /bin, /sbin, /usr, /etc, /tmp, /root, /home/drac,
+    /etc/shadow and /etc/passwd on both images (validate r7 is
+    therefore 86 checks, not 68).
+
 2. **Kernel headers:** from the shared tree, `make ARCH=<arch>
    headers_install INSTALL_HDR_PATH=$SYSROOT/usr` (no full kernel build
    needed for headers). The x86_64 tree/config must stay intact: all

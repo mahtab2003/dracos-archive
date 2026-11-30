@@ -241,6 +241,33 @@ def main():
             r = dbg("stat", loader)
             chk.record(f"{arch} root has loader {loader}",
                        "Inode:" in r.stdout)
+            # M5 ownership checks (2026-12-01): system dirs must be
+            # root-owned 0755, /tmp 1777, /root 0700, /home/drac
+            # 1000:1000, /etc/shadow 0600 — the r6 images shipped
+            # ubuntu-owned (uid 1000 = drac) 2775 system dirs.
+            def stat_parts(path):
+                r = dbg("stat", path)
+                mode = re.search(r"Mode:\s*0*(\d+)", r.stdout)
+                uid = re.search(r"User:\s*(\d+)", r.stdout)
+                gid = re.search(r"Group:\s*(\d+)", r.stdout)
+                if not (mode and uid and gid):
+                    return None
+                return (int(mode.group(1), 8), int(uid.group(1)),
+                        int(gid.group(1)))
+
+            for p, want in (("/bin", (0o755, 0, 0)),
+                            ("/sbin", (0o755, 0, 0)),
+                            ("/usr", (0o755, 0, 0)),
+                            ("/etc", (0o755, 0, 0)),
+                            ("/tmp", (0o1777, 0, 0)),
+                            ("/root", (0o700, 0, 0)),
+                            ("/home/drac", (0o755, 1000, 1000)),
+                            ("/etc/shadow", (0o600, 0, 0)),
+                            ("/etc/passwd", (0o644, 0, 0))):
+                got = stat_parts(p)
+                chk.record(
+                    f"{arch} root {p} is {want[1]}:{want[2]} {oct(want[0])}",
+                    got == want)
 
     return 0 if chk.summary() else 1
 
