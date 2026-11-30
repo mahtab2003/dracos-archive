@@ -1,0 +1,7 @@
+copying image for test boot: /home/ubuntu/dracos/build/phase10/p10m4-boot-aarch64/dracos-pi-aarch64-test.img
+CHECK dracinit banner (PID 1): FAIL
+CHECK boot target multi-user: FAIL
+CHECK issue banner on console: FAIL
+CHECK getty prompt for root: FAIL — no login prompt
+FAIL — boot/login failed
+BOOT-AARCH64-R2-EXIT=1

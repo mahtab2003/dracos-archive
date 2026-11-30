@@ -1,0 +1,112 @@
+Phase 10 M4 Pi images: arch=all firmware=46c2fa49622d28b4d48f2c536f9693831b824f8f 2026-11-30T06:59:47Z
+firmware bootcode.bin already present (52624 B)
+firmware start.elf already present (3014528 B)
+firmware fixup.dat already present (7282 B)
+firmware start4.elf already present (2289952 B)
+firmware fixup4.dat already present (5413 B)
+firmware manifest: /home/ubuntu/dracos/build/phase10/pi/FIRMWARE.md
+# dracOS Pi image firmware provenance
+# Proprietary Broadcom blobs dracOS cannot build from source.
+# Source: https://github.com/raspberrypi/firmware
+# Commit: 46c2fa49622d28b4d48f2c536f9693831b824f8f (master HEAD, fetched 2026-11-30)
+# Files: bootcode.bin start.elf fixup.dat (Pi 2/3),
+#        start4.elf fixup4.dat (Pi 4; bootcode.bin unused on Pi 4)
+# License: Broadcom proprietary firmware (redistribution as
+# shipped by Raspberry Pi Ltd; see raspberrypi/firmware LICENSE).
+3d04e3f6b3c62981c38a31429cae62aab14cfd99dedd56403c36216ac08bb16d  bootcode.bin
+783680cae65bedd345531cc98546a4076ef3b8fff0f37bb66bcf8b373d96d43c  start.elf
+2dc1b492825568133cbf8f500f7092eee4e8bc25b194b6f926b7d161ecd7e68a  fixup.dat
+c797485a6272c8724bc72ea965561d5df94d7a46dc675f72361f4487ee3c8c62  start4.elf
+8d3512899f292ca6dbae728ec8fdea6f1870fda42132962f60cf032698d0ded0  fixup4.dat
+=== aarch64: kernel=/home/ubuntu/dracos/images/aarch64/Image-6.18.65-dracos rootfs=/home/ubuntu/dracos/rootfs-p10m2/aarch64 ===
+cpp+dtc bcm2837-rpi-3-b.dts -> bcm2837-rpi-3-b.dtb
+/home/ubuntu/dracos/build/phase10/pi/boot-aarch64/bcm2837-rpi-3-b.dtb: Device Tree Blob version 17, size=15607, boot CPU=0, string block size=1123, DT structure block size=14412
+	compatible = "raspberrypi,3-model-b\0brcm,bcm2837";
+cpp+dtc bcm2711-rpi-4-b.dts -> bcm2711-rpi-4-b.dtb
+/home/ubuntu/dracos/build/phase10/pi/boot-aarch64/bcm2711-rpi-4-b.dtb: Device Tree Blob version 17, size=28723, boot CPU=0, string block size=1603, DT structure block size=27048
+	compatible = "raspberrypi,4-model-b\0brcm,bcm2711";
+boot staging aarch64: FIRMWARE.md README-pi.txt bcm2711-rpi-4-b.dtb bcm2837-rpi-3-b.dtb bootcode.bin cmdline.txt config.txt fixup.dat fixup4.dat kernel8.img start.elf start4.elf 
+boot staging bytes: 44285479
+ Volume in drive : is DRACBOOT   
+ Volume Serial Number is EE5B-412F
+Directory for ::/
+
+FIRMWARE md        865 2026-11-30   6:59 
+README~1 TXT       552 2026-11-30   6:59  README-pi.txt
+BCM271~1 DTB     28723 2026-11-30   6:59  bcm2711-rpi-4-b.dtb
+BCM283~1 DTB     15607 2026-11-30   6:59  bcm2837-rpi-3-b.dtb
+bootcode bin     52624 2026-11-30   6:59 
+cmdline  txt       113 2026-11-30   6:59 
+config   txt       316 2026-11-30   6:59 
+fixup    dat      7282 2026-11-30   6:59 
+fixup4   dat      5413 2026-11-30   6:59 
+kernel8  img  38865408 2026-11-30   6:59 
+start    elf   3014528 2026-11-30   6:59 
+start4   elf   2289952 2026-11-30   6:59 
+       12 files          44 281 383 bytes
+                         87 850 496 bytes free
+
+kernel md5 inside FAT image matches staged kernel (aarch64): 256a0a33e277f4e3b53794cdb96e0f8f
+rootfs staging entries: 2450; root image: 938475520 B
+Inode: 162   Type: symlink    Mode:  0777   Flags: 0x0
+Links: 1   Blockcount: 0
+Fast link dest: "/sbin/dracinit"
+rootfs staging: 0 32-bit ELF files (aarch64)
+assembled /home/ubuntu/dracos/images/pi/dracos-pi-aarch64-0.1.0.img: 1073741824 B (1.1G)
+label: dos
+label-id: 0x477cbee8
+device: /home/ubuntu/dracos/images/pi/dracos-pi-aarch64-0.1.0.img
+unit: sectors
+sector-size: 512
+
+/home/ubuntu/dracos/images/pi/dracos-pi-aarch64-0.1.0.img1 : start=        2048, size=      262144, type=c, bootable
+/home/ubuntu/dracos/images/pi/dracos-pi-aarch64-0.1.0.img2 : start=      264192, size=     1832960, type=83
+assembly md5 OK (aarch64): p1=80345df979ac8f72a10aa54568d4107d p2=a60e166f039959eda73982b355bcf02f
+5cb5e0aa466ad873641c507570dffe43  /home/ubuntu/dracos/images/pi/dracos-pi-aarch64-0.1.0.img
+=== aarch64 DONE: /home/ubuntu/dracos/images/pi/dracos-pi-aarch64-0.1.0.img ===
+=== armv7: kernel=/home/ubuntu/dracos/images/armv7/zImage-6.18.65-dracos rootfs=/home/ubuntu/dracos/rootfs-p10m3/armv7 ===
+cpp+dtc bcm2836-rpi-2-b.dts -> bcm2836-rpi-2-b.dtb
+/home/ubuntu/dracos/build/phase10/pi/boot-armv7/bcm2836-rpi-2-b.dtb: Device Tree Blob version 17, size=15008, boot CPU=3840, string block size=1044, DT structure block size=13892
+	compatible = "raspberrypi,2-model-b\0brcm,bcm2836";
+cpp+dtc bcm2837-rpi-3-b.dts -> bcm2837-rpi-3-b.dtb
+/home/ubuntu/dracos/build/phase10/pi/boot-armv7/bcm2837-rpi-3-b.dtb: Device Tree Blob version 17, size=15607, boot CPU=0, string block size=1123, DT structure block size=14412
+	compatible = "raspberrypi,3-model-b\0brcm,bcm2837";
+boot staging armv7: FIRMWARE.md README-pi.txt bcm2836-rpi-2-b.dtb bcm2837-rpi-3-b.dtb bootcode.bin cmdline.txt config.txt fixup.dat kernel7.img start.elf 
+boot staging bytes: 15133245
+ Volume in drive : is DRACBOOT   
+ Volume Serial Number is FD91-68F5
+Directory for ::/
+
+FIRMWARE md        865 2026-11-30   7:03 
+README~1 TXT       548 2026-11-30   7:03  README-pi.txt
+BCM283~1 DTB     15008 2026-11-30   7:03  bcm2836-rpi-2-b.dtb
+BCM283~2 DTB     15607 2026-11-30   7:03  bcm2837-rpi-3-b.dtb
+bootcode bin     52624 2026-11-30   7:03 
+cmdline  txt       113 2026-11-30   7:03 
+config   txt       302 2026-11-30   7:03 
+fixup    dat      7282 2026-11-30   7:03 
+kernel7  img  12022272 2026-11-30   7:03 
+start    elf   3014528 2026-11-30   7:03 
+       10 files          15 129 149 bytes
+                        117 003 776 bytes free
+
+kernel md5 inside FAT image matches staged kernel (armv7): e67793ac757c1b4b30ef2541fecd0516
+rootfs staging entries: 1767; root image: 938475520 B
+Inode: 162   Type: symlink    Mode:  0777   Flags: 0x0
+Links: 1   Blockcount: 0
+Fast link dest: "/sbin/dracinit"
+rootfs staging: 0 64-bit ELF files (armv7)
+assembled /home/ubuntu/dracos/images/pi/dracos-pi-armv7-0.1.0.img: 1073741824 B (1.1G)
+label: dos
+label-id: 0xe246309f
+device: /home/ubuntu/dracos/images/pi/dracos-pi-armv7-0.1.0.img
+unit: sectors
+sector-size: 512
+
+/home/ubuntu/dracos/images/pi/dracos-pi-armv7-0.1.0.img1 : start=        2048, size=      262144, type=c, bootable
+/home/ubuntu/dracos/images/pi/dracos-pi-armv7-0.1.0.img2 : start=      264192, size=     1832960, type=83
+assembly md5 OK (armv7): p1=f6d15dab0452cd7dfc19c54b48a23a8a p2=d1a6192acebf8f8af288088a14c502bb
+d6854c2d29a38bb9dd65a19b92fb56c1  /home/ubuntu/dracos/images/pi/dracos-pi-armv7-0.1.0.img
+=== armv7 DONE: /home/ubuntu/dracos/images/pi/dracos-pi-armv7-0.1.0.img ===
+PI-IMAGES-SCREEN-EXIT=0
+PI-IMAGES-R2-SCREEN-EXIT=0
