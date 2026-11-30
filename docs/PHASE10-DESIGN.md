@@ -338,7 +338,12 @@ commit f5b91c9). All build/test on the VPN VPS 129.151.46.67 only.
    are deleted after the artefacts (sysroot, bzImage/Image/zImage,
    modules) are staged — the VPS has 13 GB free and each arch's build
    tree costs 2–4 GB. Only this project's own build artefacts may be
-   deleted, and only inside `~/dracos`.
+   deleted, and only inside `~/dracos`. Consequence (found 2026-12-01,
+   r7 rebuild): the rootfs scripts must tolerate the absent build
+   tree — `build-rootfs-armv7.sh` already fell back to the staged
+   zImage, and `build-rootfs-i686.sh` now does the same for the staged
+   bzImage (proven to be the build-tree output: 11,170,304 B, md5
+   e35f3f74… recorded in `rootfs-p10m1-i686.log` at the M1 build).
 
 ## 3. Arch-specific notes
 

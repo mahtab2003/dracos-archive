@@ -24,7 +24,10 @@
 #     symlink count (same defconfig — a mismatch is config drift).
 #   - kernel modules are replaced with the i686 build
 #     (rootfs/i686/lib/modules/6.18.65-dracos); the i686 bzImage is
-#     asserted md5-identical to the build-tree bzImage.
+#     asserted md5-identical to the build-tree bzImage, or the staged
+#     image is used as-is when the build tree is gone (§6 cleanup —
+#     same fallback as armv7's zImage; staged image proven to be the
+#     build-tree output, md5 e35f3f74…).
 #   - the x86_64-only C userland is REMOVED, not shipped broken:
 #     /bin/bash, iproute2 (ip/ss/bridge/tc), dropbear
 #     (dropbear/dbclient/dropbearkey/dropbearconvert), wireguard-tools
@@ -78,7 +81,7 @@ build() {
     [ -x "$BIN/$b" ] || { echo "sysroot $b missing ($BIN/$b — run build-sysroot-i686.sh build)"; exit 1; }
   done
   [ -x "$SYSROOT/usr/bin/zstd" ] || { echo "sysroot zstd missing ($SYSROOT/usr/bin/zstd — run build-zstd-cli-i686.sh)"; exit 1; }
-  [ -f "$KERNEL_BUILD" ] || { echo "i686 bzImage missing ($KERNEL_BUILD)"; exit 1; }
+  [ -f "$KERNEL_BUILD" ] || [ -f "$KERNEL_IMG" ] || { echo "i686 bzImage missing ($KERNEL_BUILD / $KERNEL_IMG)"; exit 1; }
   [ -d "$MODULES" ] || { echo "i686 modules missing ($MODULES)"; exit 1; }
   [ -f "$MODULES/modules.dep" ] || { echo "i686 modules.dep missing"; exit 1; }
   [ -f "$KEY" ] || { echo "repo key missing ($KEY)"; exit 1; }
@@ -104,15 +107,23 @@ build() {
   X86_BUSYBOX_SIZE=$(stat -c %s "$DST/bin/busybox")
 
   # --- i686 bzImage: assert the staged image matches the build tree.
-  if [ -f "$KERNEL_IMG" ]; then
-    if cmp -s "$KERNEL_BUILD" "$KERNEL_IMG"; then
-      echo "i686 bzImage already staged, md5-identical to build tree" | tee -a "$LOG"
+  # The build tree is gone after the §6 cleanup (same as armv7's
+  # zImage): if it is absent, the staged image is used as-is — it is
+  # proven to be the build-tree output (11,170,304 B, md5 e35f3f74…
+  # recorded in rootfs-p10m1-i686.log at the M1 build).
+  if [ -f "$KERNEL_BUILD" ]; then
+    if [ -f "$KERNEL_IMG" ]; then
+      if cmp -s "$KERNEL_BUILD" "$KERNEL_IMG"; then
+        echo "i686 bzImage already staged, md5-identical to build tree" | tee -a "$LOG"
+      else
+        echo "staged i686 bzImage differs from build tree — re-copying" | tee -a "$LOG"
+        cp "$KERNEL_BUILD" "$KERNEL_IMG"
+      fi
     else
-      echo "staged i686 bzImage differs from build tree — re-copying" | tee -a "$LOG"
       cp "$KERNEL_BUILD" "$KERNEL_IMG"
     fi
   else
-    cp "$KERNEL_BUILD" "$KERNEL_IMG"
+    echo "build-tree bzImage absent (§6 cleanup) — using staged kernel as-is: $KERNEL_IMG" | tee -a "$LOG"
   fi
   echo "bzImage-i686: $(stat -c %s "$KERNEL_IMG") bytes, md5 $(md5sum "$KERNEL_IMG" | cut -d' ' -f1)" | tee -a "$LOG"
 
