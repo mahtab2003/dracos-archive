@@ -32,8 +32,12 @@
 #     in the armv7 build — the 25 delta are drac-coreutils/dracsh/
 #     iproute2 replacements in the staging, not busybox symlinks).
 #   - kernel modules are replaced with the armv7 build
-#     (rootfs/armv7/lib/modules/6.18.65-dracos); the armv7 Image is
-#     asserted md5-identical to the build-tree Image.
+#     (rootfs/armv7/lib/modules/6.18.65-dracos); the armv7 zImage is
+#     asserted md5-identical to the build-tree zImage when the build
+#     tree still exists — the kernel build dirs were removed in the
+#     §6 cleanup (2026-11-30), so when the build-tree zImage is gone
+#     the staged copy in images/ (md5-verified at stage time, and
+#     re-verified inside the Pi images by validate r4) is used as-is.
 #   - the x86_64-only C userland is REMOVED, not shipped broken:
 #     /bin/bash, iproute2 (ip/ss/bridge/tc), dropbear
 #     (dropbear/dbclient/dropbearkey/dropbearconvert), wireguard-tools
@@ -98,7 +102,7 @@ build() {
     [ -x "$BIN/$b" ] || { echo "sysroot $b missing ($BIN/$b — run build-sysroot-armv7.sh build)"; exit 1; }
   done
   [ -x "$SYSROOT/usr/bin/zstd" ] || { echo "sysroot zstd missing ($SYSROOT/usr/bin/zstd — run build-zstd-cli-armv7.sh)"; exit 1; }
-  [ -f "$KERNEL_BUILD" ] || { echo "armv7 Image missing ($KERNEL_BUILD)"; exit 1; }
+  [ -f "$KERNEL_BUILD" ] || [ -f "$KERNEL_IMG" ] || { echo "armv7 zImage missing (no build-tree kernel $KERNEL_BUILD and no staged kernel $KERNEL_IMG)"; exit 1; }
   [ -d "$MODULES" ] || { echo "armv7 modules missing ($MODULES)"; exit 1; }
   [ -f "$MODULES/modules.dep" ] || { echo "armv7 modules.dep missing"; exit 1; }
   [ -f "$KEY" ] || { echo "repo key missing ($KEY)"; exit 1; }
@@ -127,16 +131,25 @@ build() {
   # replacement below actually changed it.
   X86_BUSYBOX_SIZE=$(stat -c %s "$DST/bin/busybox")
 
-  # --- armv7 Image: assert the staged image matches the build tree.
-  if [ -f "$KERNEL_IMG" ]; then
-    if cmp -s "$KERNEL_BUILD" "$KERNEL_IMG"; then
-      echo "armv7 zImage already staged, md5-identical to build tree" | tee -a "$LOG"
+  # --- armv7 zImage: assert the staged image matches the build tree.
+  # The kernel build dirs were removed in the §6 cleanup (2026-11-30):
+  # when the build-tree zImage is gone, the staged copy in images/ is
+  # the surviving authoritative kernel (staged from the build tree at
+  # M3, md5 e67793ac…; re-verified inside the Pi images by validate r4)
+  # and is used as-is.
+  if [ -f "$KERNEL_BUILD" ]; then
+    if [ -f "$KERNEL_IMG" ]; then
+      if cmp -s "$KERNEL_BUILD" "$KERNEL_IMG"; then
+        echo "armv7 zImage already staged, md5-identical to build tree" | tee -a "$LOG"
+      else
+        echo "staged armv7 zImage differs from build tree — re-copying" | tee -a "$LOG"
+        cp "$KERNEL_BUILD" "$KERNEL_IMG"
+      fi
     else
-      echo "staged armv7 zImage differs from build tree — re-copying" | tee -a "$LOG"
       cp "$KERNEL_BUILD" "$KERNEL_IMG"
     fi
   else
-    cp "$KERNEL_BUILD" "$KERNEL_IMG"
+    echo "build-tree zImage absent (§6 cleanup) — using staged kernel as-is: $KERNEL_IMG" | tee -a "$LOG"
   fi
   echo "Image-armv7: $(stat -c %s "$KERNEL_IMG") bytes, md5 $(md5sum "$KERNEL_IMG" | cut -d' ' -f1)" | tee -a "$LOG"
 

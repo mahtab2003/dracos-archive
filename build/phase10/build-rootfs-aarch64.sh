@@ -33,7 +33,11 @@
 #     iproute2 replacements in the staging, not busybox symlinks).
 #   - kernel modules are replaced with the aarch64 build
 #     (rootfs/aarch64/lib/modules/6.18.65-dracos); the aarch64 Image is
-#     asserted md5-identical to the build-tree Image.
+#     asserted md5-identical to the build-tree Image when the build
+#     tree still exists — the kernel build dirs were removed in the
+#     §6 cleanup (2026-11-30), so when the build-tree Image is gone
+#     the staged copy in images/ (md5-verified at stage time, and
+#     re-verified inside the Pi images by validate r4) is used as-is.
 #   - the x86_64-only C userland is REMOVED, not shipped broken:
 #     /bin/bash, iproute2 (ip/ss/bridge/tc), dropbear
 #     (dropbear/dbclient/dropbearkey/dropbearconvert), wireguard-tools
@@ -98,7 +102,7 @@ build() {
     [ -x "$BIN/$b" ] || { echo "sysroot $b missing ($BIN/$b — run build-sysroot-aarch64.sh build)"; exit 1; }
   done
   [ -x "$SYSROOT/usr/bin/zstd" ] || { echo "sysroot zstd missing ($SYSROOT/usr/bin/zstd — run build-zstd-cli-aarch64.sh)"; exit 1; }
-  [ -f "$KERNEL_BUILD" ] || { echo "aarch64 Image missing ($KERNEL_BUILD)"; exit 1; }
+  [ -f "$KERNEL_BUILD" ] || [ -f "$KERNEL_IMG" ] || { echo "aarch64 Image missing (no build-tree kernel $KERNEL_BUILD and no staged kernel $KERNEL_IMG)"; exit 1; }
   [ -d "$MODULES" ] || { echo "aarch64 modules missing ($MODULES)"; exit 1; }
   [ -f "$MODULES/modules.dep" ] || { echo "aarch64 modules.dep missing"; exit 1; }
   [ -f "$KEY" ] || { echo "repo key missing ($KEY)"; exit 1; }
@@ -128,15 +132,24 @@ build() {
   X86_BUSYBOX_SIZE=$(stat -c %s "$DST/bin/busybox")
 
   # --- aarch64 Image: assert the staged image matches the build tree.
-  if [ -f "$KERNEL_IMG" ]; then
-    if cmp -s "$KERNEL_BUILD" "$KERNEL_IMG"; then
-      echo "aarch64 Image already staged, md5-identical to build tree" | tee -a "$LOG"
+  # The kernel build dirs were removed in the §6 cleanup (2026-11-30):
+  # when the build-tree Image is gone, the staged copy in images/ is
+  # the surviving authoritative kernel (staged from the build tree at
+  # M2, md5 256a0a33…; re-verified inside the Pi images by validate r4)
+  # and is used as-is.
+  if [ -f "$KERNEL_BUILD" ]; then
+    if [ -f "$KERNEL_IMG" ]; then
+      if cmp -s "$KERNEL_BUILD" "$KERNEL_IMG"; then
+        echo "aarch64 Image already staged, md5-identical to build tree" | tee -a "$LOG"
+      else
+        echo "staged aarch64 Image differs from build tree — re-copying" | tee -a "$LOG"
+        cp "$KERNEL_BUILD" "$KERNEL_IMG"
+      fi
     else
-      echo "staged aarch64 Image differs from build tree — re-copying" | tee -a "$LOG"
       cp "$KERNEL_BUILD" "$KERNEL_IMG"
     fi
   else
-    cp "$KERNEL_BUILD" "$KERNEL_IMG"
+    echo "build-tree Image absent (§6 cleanup) — using staged kernel as-is: $KERNEL_IMG" | tee -a "$LOG"
   fi
   echo "Image-aarch64: $(stat -c %s "$KERNEL_IMG") bytes, md5 $(md5sum "$KERNEL_IMG" | cut -d' ' -f1)" | tee -a "$LOG"
 
