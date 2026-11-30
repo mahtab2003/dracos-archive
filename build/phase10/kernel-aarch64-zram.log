@@ -1,0 +1,6 @@
+=== kernel aarch64 make started 2026-11-30T10:09:26Z ===
+make exit=0
+Image: 40M   Linux kernel ARM64 boot executable Image, little-endian, 4K pages
+modules_install exit=0 (log: /home/ubuntu/dracos/build/phase10/kernel-aarch64.log.modules), modules: 1418
+=== kernel aarch64 make finished 2026-11-30T20:19:18Z ===
+KERNEL-AARCH64-ZRAM-SCREEN-EXIT=0

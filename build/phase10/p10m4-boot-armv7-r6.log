@@ -1,0 +1,66 @@
+copying image for test boot: p10m4-boot-armv7/dracos-pi-armv7-test.img
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target multi-user: PASS
+CHECK issue banner on console: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK guest uname -m is armv7l: PASS
+CHECK cmdline root=/dev/mmcblk0p2: PASS
+CHECK cmdline init=/sbin/dracinit: PASS
+CHECK root mounted from /dev/mmcblk0p2: PASS
+CHECK mkdir /mnt/boot RC=0: PASS
+CHECK mount boot FAT partition RC=0: PASS
+CHECK boot partition holds config.txt: PASS
+CHECK boot partition holds cmdline.txt: PASS
+CHECK boot partition holds kernel7.img: PASS
+CHECK boot partition holds README-pi.txt: PASS
+CHECK boot partition holds .dtb files: PASS
+CHECK in-guest cmdline.txt matches boot cmdline: PASS
+CHECK dracsh -c runs (DRACSH_OK): PASS
+CHECK dracsh arithmetic (arith=42): PASS
+CHECK busybox runs (BUSYBOX_OK): PASS
+CHECK drac-coreutils uname RC=0: PASS
+CHECK dracinit ctl status dracdod.service RC=0: PASS
+CHECK dracbox runs dracsh in sandbox (DRACBOX_OK): PASS
+CHECK dracbox --net=none --ro-root runs as PID 1: PASS
+CHECK dracbox audit record present: PASS
+CHECK Core state: /usr/bin/dracfm-tui absent before group install: PASS
+CHECK Core state: /usr/bin/dracedit absent before group install: PASS
+CHECK Core state: /usr/bin/dracmon-tui absent before group install: PASS
+CHECK Core state: /usr/bin/dracsettings-tui absent before group install: PASS
+CHECK dracpkg update (TUI repo) RC=0: PASS
+CHECK group install drac-tui RC=0: PASS
+CHECK /usr/bin/dracfm-tui present after group install: PASS
+CHECK /usr/bin/dracedit present after group install: PASS
+CHECK /usr/bin/dracmon-tui present after group install: PASS
+CHECK /usr/bin/dracsettings-tui present after group install: PASS
+CHECK verify-installed clean after group install: PASS
+CHECK dracfm-tui --help RC=0: PASS
+CHECK dracfm-tui --help prints usage: PASS
+CHECK dracedit --help RC=0: PASS
+CHECK dracedit --help prints usage: PASS
+CHECK dracmon-tui --help RC=0: PASS
+CHECK dracmon-tui --help prints usage: PASS
+CHECK dracsettings-tui --help RC=0: PASS
+CHECK dracsettings-tui --help prints usage: PASS
+CHECK group remove drac-tui RC=0: PASS
+CHECK /usr/bin/dracfm-tui gone after group remove: PASS
+CHECK /usr/bin/dracedit gone after group remove: PASS
+CHECK /usr/bin/dracmon-tui gone after group remove: PASS
+CHECK /usr/bin/dracsettings-tui gone after group remove: PASS
+CHECK verify-installed clean after group remove: PASS
+CHECK getty prompt for drac: PASS
+CHECK password prompt for drac: PASS
+CHECK wrong drac password rejected: PASS
+CHECK re-prompt after wrong password: PASS
+CHECK drac login with correct password: PASS
+CHECK drac uid=1000: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+serial log: p10m4-boot-armv7/p10m4-boot-armv7.serial
+SUMMARY: 62/62 checks passed
+BOOT-ARMV7-R6-EXIT=0

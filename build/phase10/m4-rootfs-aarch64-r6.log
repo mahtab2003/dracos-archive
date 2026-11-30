@@ -1,0 +1,29 @@
+=== rootfs-p10m2-aarch64 build started 2026-11-30T20:34:14Z ===
+staging copied from p8 rootfs: 705 entries
+aarch64 Image already staged, md5-identical to build tree
+Image-aarch64: 41159168 bytes, md5 fc4ffd65a5fe5b66e69ceabe73620587
+busybox aarch64: 2141536 bytes, 376 staging applet symlinks all covered by the aarch64 build (401 applets; the 25 delta are drac-coreutils/dracsh/iproute2 replacements, kept)
+refreshed workspace binaries from aarch64 sysroot: drac-coreutils dracbox dracdev dracdisk dracdo dracdod dracgetty dracinit drackey draclog draclogin dracnet dracpkg dracpol dracsh
+Core-state invariant holds: no TUI binary in the base image
+all 15 Core workspace binaries present and 64-bit AArch64 in staging
+zstd aarch64: 1080936 bytes
+removed x86_64-only C userland: bin/bash sbin/ip sbin/ss sbin/bridge sbin/tc usr/bin/dbclient usr/bin/dropbearconvert usr/bin/dropbearkey usr/bin/wg usr/sbin/dropbear usr/sbin/nft usr/sbin/openvpn usr/sbin/wpa_cli usr/sbin/wpa_passphrase usr/sbin/wpa_supplicant
+etc/shells: /bin/dracsh /bin/sh 
+aarch64 modules: 1418 .ko files, all 64-bit AArch64
+runtime libs in /lib64: libc.so.6 libcrypt.so.1 libgcc_s.so.1 libm.so.6 
+pubkey present: /usr/share/dracpkg/dracos-repo-signing.pub
+removed inherited x86_64 test repos (arch=x86_64, uninstallable on aarch64)
+built dracfm-tui 0.1.0: 313488 bytes (real binary: 750136 bytes)
+built dracedit 0.1.0: 246768 bytes (real binary: 587128 bytes)
+built dracmon-tui 0.1.0: 282816 bytes (real binary: 667264 bytes)
+built dracsettings-tui 0.1.0: 383192 bytes (real binary: 937512 bytes)
+repo-tui-aarch64 index signed + verified: 4 packages, groups.toml signed + verified
+test repo installed: /opt/dracpkg-test-repo-tui (4 real aarch64 TUI packages, signed drac-tui group)
+staging tree: 0 x86-64 ELF files (all binaries/libs/modules are 64-bit AArch64)
+chroot smoke: loader resolves dracpkg + zstd 1.5.7 + dracsh -c (arith=42) + dracpkg info (dracfm-tui 0.1.0 aarch64) + update/search (file:// aarch64 TUI repo, default pubkey) + group list (real drac-tui, 4 members) + busybox echo all run
+rootfs-p10m2-aarch64 entries: 2450, size: 112M
+cpio+gzip exit=0
+packed initramfs contains the aarch64 Core set + aarch64 TUI repo, no TUI binaries (Core state), and no x86_64 piece
+initramfs-p10m2-aarch64: 33M (34104747 bytes)
+=== rootfs-p10m2-aarch64 build finished 2026-11-30T20:38:16Z ===
+ROOTFS-AARCH64-R6-EXIT=0
