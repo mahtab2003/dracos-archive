@@ -1,0 +1,8 @@
+[20:52:39] copying delivered r6 aarch64 image for sysrq probe
+[20:53:18] starting QEMU (-serial telnet, init=/bin/dracsh)
+[20:53:37] dracsh prompt: YES after 18.6s wall
+[20:53:57] typed echo: NO (fault reproduced, as in diag5)
+[20:53:57] sending IAC BREAK + 'h'
+[20:54:27] SysRq help: NO
+[20:54:27] SYSRQ-RESULT: HELP-NO — even a BREAK never reaches the kernel; raspi3b PL011 RX dead in QEMU 6.2 (next: newer QEMU build; real Pi is the owner-only fallback)
+DIAG6-SYSRQ-SCREEN-EXIT=1

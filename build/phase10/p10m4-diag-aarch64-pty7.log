@@ -1,0 +1,14 @@
+[22:42:59] copying delivered r6 aarch64 image for pty-break probe
+[22:43:39] loop device: /dev/loop2
+[22:43:40] diag7-init injected into test copy (delivered image untouched)
+[22:43:40] starting QEMU (qemu-system-aarch64) -serial pty, init=/sbin/diag7-init
+[22:43:41] serial pty: /dev/pts/37
+[22:44:12] dracsh prompt: YES after 31.0s wall
+[22:44:34] typed echo: NO (fault reproduced over pty)
+[22:44:34] sending tcsendbreak + 'h'
+[22:44:59] SysRq help: NO
+[22:45:05] PL011 IRQ counts seen in transcript: ['99', '99', '99', '99', '99', '99', '99', '99', '99', '99', '99']
+[22:45:05] UART rx counts seen in transcript: ['0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0']
+[22:45:05] PL011 IRQ moved while typing/breaking: NO
+[22:45:05] UART rx counter moved while typing/breaking: NO
+[22:45:05] DIAG7-RESULT: RX-DEAD — even a real break over a pty never reaches the kernel; raspi3b PL011 RX dead in QEMU (real Pi is the remaining test)
