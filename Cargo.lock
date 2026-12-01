@@ -412,6 +412,20 @@ name = "dracsh"
 version = "0.1.0"
 
 [[package]]
+name = "dracstore-gui"
+version = "0.1.0"
+dependencies = [
+ "dracpkg",
+ "dractheme",
+ "fontdue",
+ "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
+]
+
+[[package]]
 name = "dracterm"
 version = "0.1.0"
 dependencies = [
@@ -441,6 +455,7 @@ name = "dracwm"
 version = "0.1.0"
 dependencies = [
  "calloop",
+ "dracpkg",
  "drm",
  "image",
  "libc",

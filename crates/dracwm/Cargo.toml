@@ -33,5 +33,9 @@ wayland-protocols = { version = "0.32", features = ["client"] }
 # Test client only: libc::poll in its event loop (50 ms timed wait on the
 # Wayland socket so --exit-after stays live while blocked on events).
 libc = "0.2"
+# Store test only (Phase 12 M5 step 2): the fixture index + installed
+# records are built with dracpkg's own renderers, so the compositor
+# test drives the store against byte-real repo data.
+dracpkg = { path = "../dracpkg" }
 
 [dev-dependencies]

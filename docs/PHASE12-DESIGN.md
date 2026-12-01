@@ -569,6 +569,92 @@ there is no write path anywhere in this crate.
    Phase 13 owns it); the store never fetches — `dracpkg
    update` owns the network, the store reads the cache.
 
+## 3j. M5 step 2 recipe — live xdg-shell client + install via dracpkg, guest proof (this run)
+
+Step 2 (live, D1): the store as a real xdg-shell toplevel client
+under `dracwm`, plus the guest proof that the store reads real
+installed state written by a real `dracpkg install`. Install /
+Remove / Update stay honestly-labelled stubs in this step: the
+toolbar shows them, the footer says they are not implemented yet,
+and there is no write path anywhere in this crate — the install in
+the guest proof is done BY `dracpkg`, and the store only READS the
+record it wrote. (A GUI Install button that performs a privileged
+install needs a dracdo/polkit path; that is later work, not this
+step.)
+
+1. **Live client** (`crates/dracstore-gui/src/live.rs`, the
+   dracfm-gui live pattern): one `xdg_toplevel` window (`app_id
+   "dracstore-gui"`, title "Software Centre"), no fixed size — so
+   the compositor tiles it and it takes keyboard focus on map like
+   every other toplevel. Renders `render_sized` into a fresh wl_shm
+   buffer per paint; a 0-size first configure paints the lib
+   default 1280x720 so the window maps (the test-client rule), the
+   sized layout configure repaints at 1280x712. Keyboard drives
+   `StoreState::apply_key` via pure unit-tested `key_to_store_key`:
+   Up/Down move the selection, printable characters type into the
+   search field, BackSpace edits it, F2 toggles the installed-only
+   filter, Escape clears the query first, then closes (the desk
+   rule). F2 — not `i` — is the toggle: `i` is a search character,
+   and a query like "firefox" must be typeable in full (the fm
+   client's `h` / `s` toggles have no text field to collide with;
+   this one does). Markers `STORE-READY` / `STORE-KEY-RECEIVED` /
+   `STORE-ROW <name> <status> <n> query=<q>` after every handled
+   key (the row proof — the test reads it, never trusts the frame
+   alone for the selection) / `STORE-CLOSED` / `STORE-EXIT`.
+   `--index PATH` loads a bare index file; without it the client
+   reads the signature-verified cache via `ClientConfig::resolve`
+   + `load_verified` (a missing cache is an honest error line).
+   `--installed-root PATH` loads the installed records under that
+   root (default `/`, the live system).
+2. **Compositor test** (`dracwm --store-test`, new `TestMode::Store`):
+   the fixture index + installed root are built with dracpkg's own
+   `render_index` + `render_db` (byte-real repo data — the same 5
+   packages / 2 records as the step-1 selftest fixture, so the
+   compositor test needs the `dracpkg` dep on `dracwm`). Phases
+   WaitStoreMap (1 window AND `layout_matches`) → TypeStoreQuery
+   (the query "desk", one evdev key per tick — every fixture name
+   contains "drac", so "drac" would match all 5) → WaitStoreEcho
+   (4 echoes + a STORE-ROW naming `dracdesk`) → settle →
+   RenderStoreFrame → SendStoreEscape (first Escape clears the
+   query — the desk rule — so WaitStoreQueryClear waits for the
+   cleared STORE-ROW, then a second Escape closes) →
+   WaitStoreClosed (`STORE-CLOSED`). `validate_store_frame` checks both ember bars
+   + title/repo bands + the search field (bare field colour sampled
+   at x=430, past the "desk" query text) + first-row name +
+   selected-row tick + first-row status + footer (geometry =
+   offscreen render +8 px).
+3. **Guest proof** (`build/phase12/package-guest-store.sh` +
+   `test-p12m5-guest.py`, the M3 guest pattern): the p8-rootfs
+   test initramfs gains the stripped `dracstore-gui` + libxkbcommon
+   closure + DejaVu + the repo's OWN `index.json` and
+   `hello-drac_0.1.0_x86_64.drac` under `/opt/dracstore-test/`
+   (no signing work in the packager — both are the repo's own
+   artefacts; the base staging already carries the repo pubkey at
+   `/usr/share/dracpkg/`, so a local install verifies with no
+   network). The driver boots, logs in as root, runs `dracpkg
+   install <file> --root /tmp/store-root` (expects "installed
+   hello-drac 0.1.0"), `dracpkg list` (hello-drac 0.1.0 x86_64),
+   `dracpkg verify-installed` (clean), then `dracstore-gui --index
+   <repo index> --installed-root /tmp/store-root` and expects
+   `STORE-INDEX-OK 1 packages, 1 installed` — the store's own
+   count line, from the real record the install just wrote. The
+   rendered frame is extracted over serial as base64 (the M3
+   pattern) for local pixel + visual inspection.
+4. **Gate evidence for this step:** `cargo build` + `cargo test -p
+   dracstore-gui` (25 tests: 20 lib + 5 key-map) + `cargo test -p
+   dracwm` + `cargo fmt --check` green on the VPS, store-test
+   `SESSION-TEST-OK`, the live store frame pixel-verified +
+   visually inspected, the guest proof green (install + list +
+   verify + store count + frame), regression (dracwm, greeter,
+   lock, settings-gui, dractheme, dracdesk, dracfm-gui, dracterm)
+   green — only the workspace manifest is shared. Debt: Install /
+   Remove / Update are still stubs — no write path exists; the GUI
+   Install path (privileged install via dracdo/polkit) is later
+   work; the guest check used the host-built debug binary (M5/M7
+   test-image pattern), the from-source sysroot build of the new
+   code is M6-gate work; the index carries no description; the
+   store never fetches — `dracpkg update` owns the network.
+
 ## 3g. M4 recipe — `dracterm` terminal, step 1 offscreen (this run)
 
 Step 1 only (offscreen, D1): the live xdg-shell client is later

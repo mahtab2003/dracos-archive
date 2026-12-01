@@ -187,6 +187,11 @@ pub const TERM_KEYS_EVDEV: &[u32] = &[
 /// evdev keycodes for the term test's exit: `exit` + Return
 /// (e=18 x=45 i=23 t=20).
 pub const TERM_EXIT_EVDEV: &[u32] = &[18, 45, 23, 20, KEY_ENTER_EVDEV];
+/// evdev keycodes for the store test: the query "desk" (d=32 e=18
+/// s=31 k=37), typed one per tick. The query filters the 5-package
+/// fixture index down to `dracdesk` only — every fixture name
+/// contains "drac", so "drac" would match all 5.
+pub const STORE_KEYS_EVDEV: &[u32] = &[32, 18, 31, 37];
 /// Height of the `dracdesk-panel` layer surface in pixels (ember bar
 /// 8 + panel 40 — dracdesk's `BAR_H + PANEL_H`; the compositor cannot
 /// depend on the dracdesk crate, so the value is pinned here and the
@@ -285,6 +290,7 @@ pub enum TestMode {
     Desk,
     Fm,
     Term,
+    Store,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -429,6 +435,32 @@ enum TestPhase {
     TypeExit,
     /// Term mode only: wait for TERM-CHILD-EXIT, then Done.
     WaitTermExit,
+    /// Store mode only (Phase 12 M5 step 2): wait for the store
+    /// toplevel to map AND sit at its layout rectangle with a
+    /// matching buffer (mere existence is not a layout).
+    WaitStoreMap,
+    /// Store mode only: type the query "desk", one key per tick.
+    TypeStoreQuery,
+    /// Store mode only: wait for all keys echoed + a STORE-ROW
+    /// naming `dracdesk` (the filter really narrowed the list).
+    WaitStoreEcho,
+    /// Store mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitStoreSettle,
+    /// Store mode only: render the composited store frame +
+    /// validate it.
+    RenderStoreFrame,
+    /// Store mode only: send Escape to close the store window.
+    /// The first Escape clears the query (the desk rule — the
+    /// query is "desk" at this point), so the close needs a
+    /// second Escape; WaitStoreQueryClear waits for the cleared
+    /// row line before sending it.
+    SendStoreEscape,
+    /// Store mode only: wait for a STORE-ROW line with an empty
+    /// query (the first Escape cleared it), then send Escape again.
+    WaitStoreQueryClear,
+    /// Store mode only: wait for STORE-CLOSED, then Done.
+    WaitStoreClosed,
     Done,
 }
 
@@ -522,6 +554,15 @@ struct TestState {
     term_exit_key_index: usize,
     /// Term mode: PNG filename for the composited terminal frame.
     term_frame_png: &'static str,
+    /// Store mode (Phase 12 M5 step 2): evdev keycodes to send, one
+    /// per tick (the query "desk").
+    store_keys: Vec<u32>,
+    store_key_index: usize,
+    /// Store mode: PNG filename for the composited store frame
+    /// (the index file + installed root live in SessionConfig —
+    /// the spawn arm reads them from there, and the store frame
+    /// must show the filtered `dracdesk` row).
+    store_frame_png: &'static str,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -1827,6 +1868,108 @@ impl DracWm {
             .any(|l| l.starts_with("TERM-LINE ") && l.contains(needle))
     }
 
+    /// Validate the composited store frame (Phase 12 M5 step 2).
+    /// Every band is the offscreen band shifted +8 px by the
+    /// compositor's ember bar: the window sits at y=8, so the
+    /// store's title (baseline 64 -> 72), repo line (100 -> 108),
+    /// search field (112..140 -> 120..148), first row (170..198 ->
+    /// 178..206) and footer (690 -> 698) all move down 8. The
+    /// window's own 8 px bar is checked at y=12, below the
+    /// compositor's bar at y=4.
+    fn validate_store_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("store frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("store frame: window ember bar pixel wrong".to_string());
+        }
+        let bg = [0x1a, 0x1a, 0x1a, 0xff];
+        let field = [0x10, 0x10, 0x10, 0xff];
+        let band = |x0: u32, y0: u32, x1: u32, y1: u32| -> usize {
+            let mut n = 0usize;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    if pixel_at(rgba, self.width, x, y) != bg {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        if band(24, 48, 400, 76) == 0 {
+            return Err("store frame: title text missing".to_string());
+        }
+        if band(24, 88, 900, 112) == 0 {
+            return Err("store frame: repo line missing".to_string());
+        }
+        // Search field: bare field colour sampled at x=430, past
+        // the "desk" query text (drawn from x=36) and inside the
+        // field (x 24..444, y 120..148 after the +8 shift).
+        if pixel_at(rgba, self.width, 430, 134) != field {
+            return Err(format!(
+                "store frame: search field pixel {:?} is not the field colour",
+                pixel_at(rgba, self.width, 430, 134)
+            ));
+        }
+        // First-row name text (dracdesk, the only match for "desk").
+        if band(64, 178, 500, 204) == 0 {
+            return Err("store frame: first row name text missing".to_string());
+        }
+        // Selected-row ember tick (x=14, row_y(0)+15 = 185, +8).
+        if pixel_at(rgba, self.width, 14, 193) != COLOR_EMBER {
+            return Err("store frame: selected-row tick missing".to_string());
+        }
+        // Status text on the first row (dracdesk is not installed:
+        // "-" in muted text — still drawn pixels).
+        if band(860, 178, 1000, 204) == 0 {
+            return Err("store frame: first row status text missing".to_string());
+        }
+        if band(24, 682, 1200, 702) == 0 {
+            return Err("store frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Store client echo count (STORE-KEY-RECEIVED lines).
+    fn store_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("STORE-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last STORE-ROW line carries an empty query —
+    /// the first Escape cleared "desk" (the desk rule), so the
+    /// window is still open and a second Escape is needed to close.
+    fn store_query_cleared(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("STORE-ROW "))
+            .map(|l| l.trim_end().ends_with("query="))
+            .unwrap_or(false)
+    }
+
+    /// The selected package name on the last STORE-ROW line, if any.
+    fn store_last_row(&self) -> Option<String> {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("STORE-ROW "))
+            .map(|l| {
+                l.trim_start_matches("STORE-ROW ")
+                    .split(' ')
+                    .next()
+                    .unwrap_or("")
+                    .to_string()
+            })
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -1954,6 +2097,10 @@ impl DracWm {
                             // (its own RenderTermFrame validates);
                             // same rule as Fm.
                             TestMode::Term => self.validate_term_frame(&rgba),
+                            // Store never enters RenderFirst either
+                            // (its own RenderStoreFrame validates);
+                            // same rule as Fm.
+                            TestMode::Store => self.validate_store_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -2009,6 +2156,16 @@ impl DracWm {
                                         // Same rule as Fm.
                                         self.fail(
                                             "term mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Store => {
+                                        // Unreachable: Store never enters
+                                        // RenderFirst (its own
+                                        // RenderStoreFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "store mode reached RenderFirst (unreachable)"
                                                 .to_string(),
                                         );
                                     }
@@ -2713,6 +2870,126 @@ impl DracWm {
                     self.fail("timeout waiting for term shell exit".to_string());
                 }
             }
+            TestPhase::WaitStoreMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (mere existence
+                // is not a layout: the first paint is the 1280x720
+                // default, the layout configure repaints at 1280x712).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: store window mapped at layout size");
+                    self.test.phase = TestPhase::TypeStoreQuery;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for store window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeStoreQuery => {
+                if self.test.store_key_index < self.test.store_keys.len() {
+                    let evdev = self.test.store_keys[self.test.store_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.store_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: store query typed ({} keys)",
+                        self.test.store_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitStoreEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitStoreEcho => {
+                // All keys echoed AND a STORE-ROW naming dracdesk:
+                // the search really narrowed the list to one row
+                // (the frame alone cannot prove the selection).
+                let echoed = self.store_key_count();
+                let desk = self
+                    .store_last_row()
+                    .map(|n| n == "dracdesk")
+                    .unwrap_or(false);
+                if echoed >= self.test.store_keys.len() && desk {
+                    println!(
+                        "SESSION-TEST: store echoed all {} keys, row is dracdesk",
+                        self.test.store_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitStoreSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for store echo (echoed={}/{} desk={desk})",
+                        echoed,
+                        self.test.store_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitStoreSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the unfiltered list.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: store frame settled");
+                    self.test.phase = TestPhase::RenderStoreFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderStoreFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.store_frame_png),
+                    None => self.render_and_save(self.test.store_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_store_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: store frame validated ({})",
+                                self.test.store_frame_png
+                            );
+                            self.test.phase = TestPhase::SendStoreEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("store frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("store frame render: {e}")),
+                }
+            }
+            TestPhase::SendStoreEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to store window (clears query)");
+                self.test.phase = TestPhase::WaitStoreQueryClear;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitStoreQueryClear => {
+                // The first Escape cleared the query (STORE-ROW with
+                // an empty query, 5 rows again) — the window is still
+                // open, so a second Escape closes it.
+                if self.store_query_cleared() {
+                    println!("SESSION-TEST: store query cleared by Escape");
+                    self.send_key_evdev(KEY_ESC_EVDEV);
+                    println!("SESSION-TEST: Escape sent again to close store window");
+                    self.test.phase = TestPhase::WaitStoreClosed;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for store query to clear".to_string());
+                }
+            }
+            TestPhase::WaitStoreClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("STORE-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: store window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for store window close".to_string());
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -3022,6 +3299,13 @@ pub struct SessionConfig {
     /// composited terminal frame; unused in other modes (set to a
     /// placeholder there).
     pub term_frame_png: &'static str,
+    /// Store mode (Phase 12 M5 step 2): the index file + installed
+    /// root passed to the `dracstore-gui --live` child; PNG
+    /// filename for the composited store frame; unused in other
+    /// modes (set to placeholders there).
+    pub store_index_path: Option<std::path::PathBuf>,
+    pub store_root_path: Option<std::path::PathBuf>,
+    pub store_frame_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -3099,13 +3383,18 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Desk => TestPhase::WaitDeskMap,
                 TestMode::Fm => TestPhase::WaitFmMap,
                 TestMode::Term => TestPhase::WaitTermMap,
+                TestMode::Store => TestPhase::WaitStoreMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
             frame2_png: config.frame2_png,
             lock_frame_png: config.lock_frame_png,
             greeter_keys: match config.mode {
-                TestMode::Session | TestMode::Desk | TestMode::Fm | TestMode::Term => Vec::new(),
+                TestMode::Session
+                | TestMode::Desk
+                | TestMode::Fm
+                | TestMode::Term
+                | TestMode::Store => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -3135,6 +3424,12 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             },
             term_exit_key_index: 0,
             term_frame_png: config.term_frame_png,
+            store_keys: match config.mode {
+                TestMode::Store => STORE_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            store_key_index: 0,
+            store_frame_png: config.store_frame_png,
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -3294,6 +3589,28 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 config.client_exit_after.to_string(),
             ],
         ),
+        TestMode::Store => {
+            let index_path = config
+                .store_index_path
+                .clone()
+                .ok_or("store test has no index file configured")?;
+            let root_path = config
+                .store_root_path
+                .clone()
+                .ok_or("store test has no installed root configured")?;
+            (
+                exe.with_file_name("dracstore-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--index".to_string(),
+                    index_path.to_string_lossy().into_owned(),
+                    "--installed-root".to_string(),
+                    root_path.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
@@ -3441,6 +3758,9 @@ pub fn run_session_test() -> Result<(), String> {
         fm_frame_docs_png: "frame-unused-fm-docs.png",
         fm_frame_root_png: "frame-unused-fm-root.png",
         term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
     })
 }
 
@@ -3497,6 +3817,9 @@ pub fn run_greeter_test() -> Result<(), String> {
         fm_frame_docs_png: "frame-unused-fm-docs.png",
         fm_frame_root_png: "frame-unused-fm-root.png",
         term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
     })
 }
 
@@ -3546,6 +3869,9 @@ pub fn run_lock_test() -> Result<(), String> {
         fm_frame_docs_png: "frame-unused-fm-docs.png",
         fm_frame_root_png: "frame-unused-fm-root.png",
         term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
     })
 }
 
@@ -3626,6 +3952,9 @@ pub fn run_desk_test() -> Result<(), String> {
         fm_frame_docs_png: "frame-unused-fm-docs.png",
         fm_frame_root_png: "frame-unused-fm-root.png",
         term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
     })
 }
 
@@ -3704,6 +4033,9 @@ pub fn run_fm_test() -> Result<(), String> {
         fm_frame_docs_png: "frame-m3-fm-live-docs.png",
         fm_frame_root_png: "frame-m3-fm-live.png",
         term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
     })
 }
 
@@ -3752,6 +4084,117 @@ pub fn run_term_test() -> Result<(), String> {
         fm_frame_docs_png: "frame-unused-fm-docs.png",
         fm_frame_root_png: "frame-unused-fm-root.png",
         term_frame_png: "frame-m4-term-live.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+    })
+}
+
+/// Run the Phase 12 M5 step-2 store test: compositor +
+/// `dracstore-gui --live --index <fixture> --installed-root
+/// <fixture>` as an xdg-shell toplevel client — the window maps at
+/// its tiled layout size, the compositor types the query "desk"
+/// (the row proof is the client's STORE-ROW naming `dracdesk`,
+/// never the frame alone), the composited store frame is validated,
+/// Escape closes the window (STORE-CLOSED). Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_store_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Same 5 packages / 2 installed records as the step-1
+    // selftest fixture, built with dracpkg's own renderers so the
+    // bytes are repo-real: dracnet is installed older (update),
+    // hello-drac is installed at the index version, the rest are
+    // not installed.
+    let store_dir = std::env::temp_dir().join("dracstore-gui-store-test");
+    let _ = std::fs::remove_dir_all(&store_dir);
+    let installed_dir = store_dir.join("root").join("var/lib/dracpkg/installed");
+    std::fs::create_dir_all(&installed_dir).map_err(|e| {
+        format!(
+            "cannot create installed dir {}: {e}",
+            installed_dir.display()
+        )
+    })?;
+    let pkg = |name: &str, version: &str, size: u64, c: char| dracpkg::repo::IndexPackage {
+        name: name.to_string(),
+        version: dracpkg::version::Version::parse(version).unwrap(),
+        arch: dracpkg::manifest::Arch::X86_64,
+        file: format!("pool/{name}_{version}_x86_64.drac"),
+        sha256: c.to_string().repeat(64),
+        size,
+    };
+    let index = dracpkg::repo::RepoIndex {
+        repo: "dracos".to_string(),
+        channel: "stable".to_string(),
+        arch: dracpkg::manifest::Arch::X86_64,
+        generated: "2026-12-01".to_string(),
+        packages: vec![
+            pkg("dracdesk", "0.3.0", 1_258_291, 'a'),
+            pkg("dracfm-gui", "0.2.0", 2048, 'b'),
+            pkg("dracnet", "0.9.1", 475, 'c'),
+            pkg("dracsh", "1.0.0", 307_200, 'd'),
+            pkg("hello-drac", "0.1.0", 475, 'e'),
+        ],
+    };
+    let index_path = store_dir.join("index.json");
+    std::fs::write(&index_path, dracpkg::repo::render_index(&index))
+        .map_err(|e| format!("cannot write index {}: {e}", index_path.display()))?;
+    let installed = |name: &str, version: &str| dracpkg::install::InstalledPackage {
+        name: name.to_string(),
+        version: dracpkg::version::Version::parse(version).unwrap(),
+        arch: dracpkg::manifest::Arch::X86_64,
+        group: None,
+        depends: vec![],
+        provides: vec![],
+        files: vec![],
+    };
+    for (name, version) in [("dracnet", "0.9.0"), ("hello-drac", "0.1.0")] {
+        let path = installed_dir.join(format!("{name}.db"));
+        std::fs::write(
+            &path,
+            dracpkg::install::render_db(&installed(name, version)),
+        )
+        .map_err(|e| format!("cannot write record {}: {e}", path.display()))?;
+    }
+    println!("STORE-TEST-DIR={}", store_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m5-store-unused1.png",
+        frame2_png: "frame-m5-store-unused2.png",
+        lock_frame_png: "frame-m5-store-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Store,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: Some(index_path),
+        store_root_path: Some(store_dir.join("root")),
+        store_frame_png: "frame-m5-store-live.png",
     })
 }
 

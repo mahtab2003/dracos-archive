@@ -9,7 +9,13 @@
 //! says so; the signature-verified path is `dracpkg update`'s
 //! cache, read by the store at runtime).
 //!
+//! `dracstore-gui --live [--index PATH] [--installed-root PATH]`
+//! runs the software centre as a real xdg-shell toplevel client
+//! (Phase 12 M5 step 2).
+//!
 //! `dracstore-gui --help` prints usage.
+
+mod live;
 
 use dracpkg::install::{render_db, InstalledPackage};
 use dracpkg::manifest::Arch;
@@ -263,11 +269,14 @@ fn render_index_mode(
 }
 
 fn usage() -> &'static str {
-    "usage:\n  dracstore-gui --selftest [--fixture-dir PATH] [--font PATH] [--out-dir PATH]\n  dracstore-gui --index PATH [--installed-root PATH] [--font PATH] [--out-dir PATH]\n  dracstore-gui --help"
+    "usage:\n  dracstore-gui --selftest [--fixture-dir PATH] [--font PATH] [--out-dir PATH]\n  dracstore-gui --index PATH [--installed-root PATH] [--font PATH] [--out-dir PATH]\n  dracstore-gui --live [--index PATH] [--installed-root PATH] [--font PATH] [--exit-after N]\n  dracstore-gui --help"
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--live") {
+        return run_live_cli(&args);
+    }
     let mut selftest_flag = false;
     let mut index_path: Option<PathBuf> = None;
     let mut installed_root: Option<PathBuf> = None;
@@ -318,6 +327,54 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     match result {
+        Ok(()) => ExitCode::from(0),
+        Err(e) => fail(&e),
+    }
+}
+
+/// `dracstore-gui --live` — the xdg-shell toplevel client (M5 step 2).
+fn run_live_cli(args: &[String]) -> ExitCode {
+    let mut index_path: Option<PathBuf> = None;
+    let mut installed_root: Option<PathBuf> = None;
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--live" => {}
+            "--index" => {
+                i += 1;
+                index_path = args.get(i).map(PathBuf::from);
+            }
+            "--installed-root" => {
+                i += 1;
+                installed_root = args.get(i).map(PathBuf::from);
+            }
+            "--font" => {
+                i += 1;
+                font_path = args.get(i).map(PathBuf::from).unwrap_or(font_path);
+            }
+            "--exit-after" => {
+                i += 1;
+                exit_after = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(120);
+            }
+            "--help" | "-h" => {
+                println!("{}", usage());
+                return ExitCode::from(0);
+            }
+            other => {
+                eprintln!("unknown argument: {other}\n{}", usage());
+                return ExitCode::from(2);
+            }
+        }
+        i += 1;
+    }
+    match live::run_live(live::LiveArgs {
+        index_path,
+        installed_root,
+        font_path,
+        exit_after,
+    }) {
         Ok(()) => ExitCode::from(0),
         Err(e) => fail(&e),
     }
