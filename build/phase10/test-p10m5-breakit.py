@@ -267,7 +267,15 @@ def inject_wrongarch(img_copy):
               flush=True)
         return False
     mnt = "/mnt/p10m5-wrongarch"
-    os.makedirs(mnt, exist_ok=True)
+    # /mnt is root-owned: the mount point itself must be created
+    # with sudo, like every other privileged step in this function
+    # (losetup/mount/cp/umount). A plain os.makedirs() here fails
+    # with PermissionError as the unprivileged user (gate r7).
+    mk = subprocess.run(["sudo", "mkdir", "-p", mnt],
+                        capture_output=True, text=True)
+    if mk.returncode != 0:
+        print(f"mkdir {mnt} failed: {mk.stderr.strip()}", flush=True)
+        return False
     loop = subprocess.run(
         ["sudo", "losetup", "-f", "--show", "-P", img_copy],
         capture_output=True, text=True)
@@ -301,6 +309,10 @@ def inject_wrongarch(img_copy):
     finally:
         subprocess.run(["sudo", "losetup", "-d", dev],
                        capture_output=True)
+        # Remove the mount point we created, so a later run starts
+        # clean (mkdir -p would tolerate a leftover, but leaving
+        # root-owned dirs in /mnt is untidy).
+        subprocess.run(["sudo", "rmdir", mnt], capture_output=True)
 
 
 def scenario_wrong_arch(chk, logdir):
