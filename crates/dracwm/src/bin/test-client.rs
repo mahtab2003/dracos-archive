@@ -15,20 +15,21 @@
 use std::env;
 use std::fs::File;
 use std::io::Write;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::time::{Duration, Instant};
 
-use wayland_client::globals::{registry_queue_init, GlobalList, GlobalListContents};
+use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
 use wayland_client::protocol::wl_pointer::{self, WlPointer};
-use wayland_client::protocol::wl_registry::WlRegistry;
+use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_seat::{self, WlSeat};
 use wayland_client::protocol::wl_shm::{Format, WlShm};
 use wayland_client::protocol::wl_shm_pool::WlShmPool;
 use wayland_client::protocol::wl_surface::WlSurface;
-use wayland_client::{delegate_dispatch, delegate_noop, Connection, Dispatch, QueueHandle};
+use wayland_client::backend::WaylandError;
+use wayland_client::{delegate_noop, Connection, Dispatch, QueueHandle};
 use wayland_protocols::xdg::shell::client::xdg_surface::{self, XdgSurface};
 use wayland_protocols::xdg::shell::client::xdg_toplevel::{self, XdgToplevel};
 use wayland_protocols::xdg::shell::client::xdg_wm_base::{self, XdgWmBase};
@@ -45,12 +46,10 @@ struct WindowSpec {
 }
 
 struct TestWindow {
-    index: usize,
     kind: Kind,
     colour: [u8; 3],
     surface: WlSurface,
     xdg_surface: XdgSurface,
-    toplevel: XdgToplevel,
     width: i32,
     height: i32,
     pool: Option<WlShmPool>,
@@ -136,10 +135,18 @@ impl ClientState {
         for px in pixels.chunks_exact_mut(4) {
             px.copy_from_slice(&argb.to_le_bytes());
         }
-        // File-backed shm pool: a plain file works as the pool's backing
-        // store, no mmap needed.
+        // File-backed shm pool. The file MUST be opened read+write: the
+        // compositor mmaps the pool fd PROT_READ|PROT_WRITE (Smithay
+        // MemMap::new), and a File::create fd is write-only, so the
+        // server's mmap fails with EACCES and it posts wl_shm InvalidFd.
         let path = format!("/tmp/dracwm-test-client-{}.shm", std::process::id());
-        let mut file = match File::create(&path) {
+        let mut file = match File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+        {
             Ok(f) => f,
             Err(e) => {
                 eprintln!("CLIENT-ERROR: creating shm file: {e}");
@@ -194,12 +201,10 @@ impl ClientState {
             // Empty first commit: the buffer follows the first configure.
             surface.commit();
             self.windows.push(TestWindow {
-                index,
                 kind: spec.kind,
                 colour: spec.colour,
                 surface,
                 xdg_surface,
-                toplevel,
                 width: 0,
                 height: 0,
                 pool: None,
@@ -213,15 +218,34 @@ impl ClientState {
 }
 
 // The registry is owned by the GlobalList (registry_queue_init does its
-// own roundtrip); delegate to it so globals.bind() keeps working.
-delegate_dispatch!(ClientState: [WlRegistry: GlobalListContents] => GlobalList);
+// own roundtrip). The globals list itself is maintained by wayland-client
+// (RegistryState updates GlobalListContents before forwarding events), so
+// the app's Dispatch<WlRegistry, GlobalListContents> impl is a no-op —
+// this is the pattern the wayland-client globals docs show. There is no
+// Dispatch<WlRegistry, GlobalListContents> for GlobalList to delegate to.
+impl Dispatch<WlRegistry, GlobalListContents> for ClientState {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlRegistry,
+        _event: wl_registry::Event,
+        _data: &GlobalListContents,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
 
 delegate_noop!(ClientState: WlCompositor);
-delegate_noop!(ClientState: WlShm);
+// wl_shm emits a `format` event per supported format on bind: ignore them.
+// (Plain delegate_noop! is unreachable!() — the format events panicked the
+// client at startup, before any window mapped.)
+delegate_noop!(ClientState: ignore WlShm);
 // wl_surface can emit PreferredBufferScale/Transform: ignore them.
 delegate_noop!(ClientState: ignore WlSurface);
-delegate_noop!(ClientState: WlShmPool);
-delegate_noop!(ClientState: WlBuffer);
+// wl_shm_pool has no events; wl_buffer emits `release` once the compositor
+// is done with a buffer (the test renders frames, so this fires): ignore.
+delegate_noop!(ClientState: ignore WlShmPool);
+delegate_noop!(ClientState: ignore WlBuffer);
 
 impl Dispatch<WlSeat, ()> for ClientState {
     fn event(
@@ -233,7 +257,10 @@ impl Dispatch<WlSeat, ()> for ClientState {
         qh: &QueueHandle<Self>,
     ) {
         if let wl_seat::Event::Capabilities { capabilities } = event {
-            let caps = capabilities;
+            // Capabilities arrive as WEnum<Capability>: unwrap known values.
+            let Ok(caps) = capabilities.into_result() else {
+                return;
+            };
             if caps.contains(wl_seat::Capability::Keyboard) && state.keyboard.is_none() {
                 state.keyboard = Some(proxy.get_keyboard(qh, ()));
             }
@@ -271,10 +298,18 @@ impl Dispatch<WlPointer, ()> for ClientState {
         _qh: &QueueHandle<Self>,
     ) {
         match event {
-            wl_pointer::Event::Enter { surface_x, surface_y, .. } => {
+            wl_pointer::Event::Enter {
+                surface_x,
+                surface_y,
+                ..
+            } => {
                 println!("POINTER-ENTER x={surface_x} y={surface_y}");
             }
-            wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
+            wl_pointer::Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => {
                 println!("POINTER-MOTION x={surface_x} y={surface_y}");
             }
             wl_pointer::Event::Button { button, state, .. } => {
@@ -428,6 +463,33 @@ fn main() -> Result<(), String> {
             println!("CLIENT-EXIT all windows closed");
             return Ok(());
         }
-        std::thread::sleep(Duration::from_millis(5));
+        // Wait up to 50 ms for the compositor to send something, then loop.
+        // dispatch_pending() alone never reads the socket — the first
+        // version of this loop used it with a sleep, so configure events
+        // sat unread in the socket and no window ever mapped.
+        if let Some(guard) = eq.prepare_read() {
+            let mut pfd = libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ready = unsafe { libc::poll(&mut pfd, 1, 50) };
+            if ready > 0 {
+                // Poll said readable, but the non-blocking read can still
+                // come back WouldBlock (spurious wakeup / already consumed)
+                // — the library's own blocking_read treats that as "0
+                // events, retry", not a fatal error. A fatal mapping here
+                // killed the client mid-test in session run 4.
+                match guard.read() {
+                    Ok(_) => {}
+                    Err(WaylandError::Io(e))
+                        if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(e) => return Err(format!("read events: {e}")),
+                }
+            }
+            // ready <= 0: timed out (or interrupted) — the guard is dropped,
+            // which cancels the prepared read, and the loop re-checks the
+            // exit conditions above.
+        }
     }
 }

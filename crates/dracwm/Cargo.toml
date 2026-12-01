@@ -26,5 +26,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # cargo fetched 0.31.15 from crates.io on 2026-12-01).
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client"] }
+# Test client only: libc::poll in its event loop (50 ms timed wait on the
+# Wayland socket so --exit-after stays live while blocked on events).
+libc = "0.2"
 
 [dev-dependencies]

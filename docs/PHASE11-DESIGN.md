@@ -103,20 +103,59 @@ Phase 10 DONE (gate 12/12, commit 4920409). All build/test on the VPN VPS
    `add_pointer()`; `KeyboardHandle::input` takes an xkb `Keycode`
    (`Keycode::new(evdev + 8)`; KEY_A = 30 → 38) and `set_focus`;
    `PointerHandle::motion` takes `(surface, surface-origin)` focus.
-   `SurfaceCachedState` (in `wayland::shell::xdg`) carries the client's
-   min/max size — a toplevel is **floating when min_size == max_size and
-   both non-zero** (fixed-size window); everything else tiles.
+   A first motion onto a fresh surface produces only an `enter` event
+   (Smithay `PointerInner::motion` sends `motion` only when the focus is
+   unchanged) — the test sends a second 1 px motion with the same focus
+   to prove a real motion event. `SurfaceCachedState` (in
+   `wayland::shell::xdg`) carries the client's min/max size — a toplevel
+   is **floating when min_size == max_size and both non-zero**
+   (fixed-size window); everything else tiles.
+   API corrections proven by the compiler while building M2 (2026-12-01):
+   `BufferHandler` is `smithay::wayland::buffer::BufferHandler` (there is
+   NO `delegate_buffer!` macro in 0.7.0); `ButtonState` lives at
+   `smithay::backend::input::ButtonState`, NOT in
+   `smithay::input::pointer`; `Size` has private fields and `Size::new`
+   is not const (no struct literal, no const size — use a const tuple +
+   `Size::from`); `with_states` returns `T` directly (not `Result`);
+   `WaylandFocus::wl_surface()` returns `Option<Cow<WlSurface>>`;
+   `CachedState::current(&mut self)` needs a `mut` binding;
+   `render_elements_from_surface_tree` must run BEFORE the frame is
+   created (the frame borrows the renderer mutably); serials passed to
+   seat calls must be hoisted into locals first (no `self.next_serial()`
+   inside a call that already borrows `self` mutably).
 2. **Test client is a separate bin** (`dracwm-test-client`, wayland-client
    0.31 + wayland-protocols 0.32 `client` feature). `wayland-client` was
    NOT in the VPS registry cache; `cargo fetch` pulled 0.31.15 from
    crates.io on 2026-12-01 (network is available). Client rules: commit
    the surface empty first, attach the shm buffer only after the first
    configure; file-backed shm pool (`File` in /tmp, unlinked after
-   create); ack every xdg_surface configure; resize the buffer on a
-   sized xdg_toplevel configure; destroy on `Close`; log
-   `KEY-RECEIVED` / `POINTER-MOTION` / `CLIENT-CLOSED` to stdout.
-   Registry handling must `delegate_dispatch!` to `GlobalList` — a
-   hand-written `Dispatch<WlRegistry, …>` would swallow the globals.
+   create) — the file MUST be opened read+write (`File::options().read
+   (true).write(true)`): the compositor mmaps the pool fd
+   PROT_READ|PROT_WRITE (Smithay `MemMap::new`), and a `File::create`
+   fd is write-only, so the server's mmap fails with EACCES and it posts
+   wl_shm `InvalidFd` ("Failed to mmap fd N"); ack every xdg_surface
+   configure; resize the buffer on a sized xdg_toplevel configure;
+   destroy on `Close`; log `KEY-RECEIVED` / `POINTER-MOTION` /
+   `CLIENT-CLOSED` to stdout. Registry handling is a DIRECT no-op
+   `impl Dispatch<WlRegistry, GlobalListContents> for ClientState` —
+   the globals list is maintained by wayland-client's `RegistryState`
+   before forwarding, so a no-op handler swallows nothing; there is NO
+   `Dispatch<WlRegistry, GlobalListContents> for GlobalList` to delegate
+   to (the earlier "must delegate_dispatch! to GlobalList" note was
+   wrong — the compiler proves it). `delegate_noop!` WITHOUT `ignore`
+   generates `unreachable!()`: wl_shm emits `format` events on bind and
+   wl_buffer emits `release` once the compositor renders a frame, so
+   those must be `ignore`. `wl_seat` capabilities arrive as
+   `WEnum<Capability>` — call `.into_result()` before `.contains()`.
+   The client's event loop must actually READ the socket:
+   `dispatch_pending()` only dispatches already-buffered events, so a
+   loop of `dispatch_pending` + sleep never receives configures; use
+   `prepare_read()` + `libc::poll` on `guard.connection_fd()` (50 ms) +
+   `guard.read()`, and treat a `WouldBlock` from `read()` after a
+   readable poll as "0 events, retry" (the library's own `blocking_read`
+   pattern) — a fatal mapping there killed the client mid-test once.
+   `WaylandError` is public only at `wayland_client::backend::
+   WaylandError`.
 3. **Layout (pure, unit-tested in lib.rs):** `work_area` = output minus
    the 8 px ember bar; `tile_layout` splits it into equal columns (last
    column takes the remainder); `centered_rect` centres a floating
@@ -136,10 +175,14 @@ Phase 10 DONE (gate 12/12, commit 4920409). All build/test on the VPN VPS
    stdout is drained by a reader thread into a shared line buffer.
 5. **Rendering:** the M1 Pixman path (one leaked buffer + one Image,
    readback via `Image::data()`), but each mapped window is drawn with
-   `render_elements_from_surface_tree` at its space location, in
-   `space.elements()` order (back-to-front; float mapped last draws on
-   top). Frame callbacks are sent with `send_frames_surface_tree`
-   after every render.
+   `render_elements_from_surface_tree` at its space location, collected
+   in `space.elements().rev()` order (FRONT-to-back):
+   `draw_render_elements` treats the first elements as topmost — it
+   culls any later element fully covered by the opaque regions of
+   earlier ones, then draws in reverse — so back-to-front order makes
+   it wrongly cull the floating window under the tiles (proven by the
+   session-7 frame: 0 green pixels). Frame callbacks are sent with
+   `send_frames_surface_tree` after every render.
 6. **Build:** `cargo build -p dracwm --bins -j2 && cargo test -p dracwm
    --lib -j2` on the VPS in a named screen session
    (`dracos-p11m2-build`), log `build/phase11/p11m2-build.log`, marker

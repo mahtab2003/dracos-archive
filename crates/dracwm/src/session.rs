@@ -29,7 +29,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use smithay::backend::input::KeyState;
+use smithay::backend::input::{ButtonState, KeyState};
 use smithay::backend::renderer::element::surface::{
     render_elements_from_surface_tree, WaylandSurfaceRenderElement,
 };
@@ -40,7 +40,7 @@ use smithay::backend::renderer::{Bind, Color32F, Frame, Renderer};
 use smithay::desktop::space::Space;
 use smithay::desktop::{Window, WindowSurfaceType};
 use smithay::input::keyboard::{FilterResult, Keycode};
-use smithay::input::pointer::{ButtonEvent, ButtonState, CursorImageStatus, MotionEvent};
+use smithay::input::pointer::{ButtonEvent, CursorImageStatus, MotionEvent};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -51,11 +51,13 @@ use smithay::reexports::wayland_server::protocol::wl_buffer;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Display;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Serial, Size, Transform};
+use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     with_states, with_surface_tree_downward, CompositorClientState, CompositorHandler,
     CompositorState, SurfaceAttributes, TraversalAction,
 };
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
+use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
     XdgShellState,
@@ -78,8 +80,9 @@ pub const TILE1_COLOR: [u8; 4] = [0x2e, 0x6f, 0xe2, 0xff];
 pub const TILE2_COLOR: [u8; 4] = COLOR_EMBER;
 /// Solid colour of the floating window (green) — must match `--window float:3fae6a`.
 pub const FLOAT_COLOR: [u8; 4] = [0x3f, 0xae, 0x6a, 0xff];
-/// Fixed size of the floating test window.
-pub const FLOAT_SIZE: Size<i32, Logical> = Size { w: 480, h: 300 };
+/// Fixed size of the floating test window (a const tuple: `Size::new` is
+/// not const in Smithay 0.7.0, so callers convert with `Size::from`).
+pub const FLOAT_SIZE: (i32, i32) = (480, 300);
 /// Number of windows the session test expects the client to map.
 pub const TEST_WINDOW_COUNT: usize = 3;
 /// evdev keycode for KEY_A (30) as an xkb keycode (evdev + 8).
@@ -126,18 +129,14 @@ pub fn send_frames_surface_tree(surface: &WlSurface, time: u32) {
 /// (both non-zero): such a window floats instead of tiling.
 pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
     with_states(surface, |states| {
-        let s = states
-            .cached_state
-            .get::<SurfaceCachedState>()
-            .current();
+        let mut cached = states.cached_state.get::<SurfaceCachedState>();
+        let s = cached.current();
         if s.min_size.w > 0 && s.min_size.h > 0 && s.min_size == s.max_size {
             Some(s.min_size)
         } else {
             None
         }
     })
-    .ok()
-    .flatten()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,9 +215,21 @@ impl XdgShellHandler for DracWm {
 
     fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {}
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: smithay::reexports::wayland_server::protocol::wl_seat::WlSeat, _serial: Serial) {}
+    fn grab(
+        &mut self,
+        _surface: PopupSurface,
+        _seat: smithay::reexports::wayland_server::protocol::wl_seat::WlSeat,
+        _serial: Serial,
+    ) {
+    }
 
-    fn reposition_request(&mut self, _surface: PopupSurface, _positioner: PositionerState, _token: u32) {}
+    fn reposition_request(
+        &mut self,
+        _surface: PopupSurface,
+        _positioner: PositionerState,
+        _token: u32,
+    ) {
+    }
 }
 
 impl CompositorHandler for DracWm {
@@ -226,7 +237,10 @@ impl CompositorHandler for DracWm {
         &mut self.compositor_state
     }
 
-    fn client_compositor_state<'a>(&self, client: &'a smithay::reexports::wayland_server::Client) -> &'a CompositorClientState {
+    fn client_compositor_state<'a>(
+        &self,
+        client: &'a smithay::reexports::wayland_server::Client,
+    ) -> &'a CompositorClientState {
         &client.get_data::<ClientState>().unwrap().compositor_state
     }
 
@@ -305,7 +319,7 @@ impl DracWm {
             let size = window
                 .toplevel()
                 .and_then(|t| fixed_size(t.wl_surface()))
-                .unwrap_or(FLOAT_SIZE);
+                .unwrap_or(Size::from(FLOAT_SIZE));
             out.push((window.clone(), centered_rect(size, area)));
         }
         out
@@ -371,7 +385,8 @@ impl DracWm {
                 .map_element(window.clone(), (0, ACCENT_BAR_HEIGHT as i32), true);
             self.layout_windows();
             if let Some(keyboard) = self.seat.get_keyboard() {
-                keyboard.set_focus(self, Some(surface.clone()), self.next_serial());
+                let serial = self.next_serial();
+                keyboard.set_focus(self, Some(surface.clone()), serial);
             }
         }
     }
@@ -405,49 +420,70 @@ impl DracWm {
         let time = self.test.started.elapsed().as_millis() as u32;
         if let Some((surface, surface_loc)) = self.pointer_focus_at(centre) {
             if let Some(pointer) = self.seat.get_pointer() {
+                let motion_serial = self.next_serial();
                 pointer.motion(
                     self,
                     Some((surface.clone(), surface_loc)),
                     &MotionEvent {
                         location: centre,
-                        serial: self.next_serial(),
+                        serial: motion_serial,
                         time,
                     },
                 );
+                // A first motion onto a fresh surface only produces an
+                // `enter` in Smithay (PointerInner::motion sends `motion`
+                // only when the focus is unchanged), so move 1 px more with
+                // the same focus to prove a real motion event is delivered.
+                let centre2 = Point::<f64, Logical>::from((centre.x + 1.0, centre.y + 1.0));
+                let motion2_serial = self.next_serial();
+                pointer.motion(
+                    self,
+                    Some((surface.clone(), surface_loc)),
+                    &MotionEvent {
+                        location: centre2,
+                        serial: motion2_serial,
+                        time,
+                    },
+                );
+                let press_serial = self.next_serial();
                 pointer.button(
                     self,
                     &ButtonEvent {
                         button: BTN_LEFT,
                         state: ButtonState::Pressed,
-                        serial: self.next_serial(),
+                        serial: press_serial,
                         time,
                     },
                 );
+                let release_serial = self.next_serial();
                 pointer.button(
                     self,
                     &ButtonEvent {
                         button: BTN_LEFT,
                         state: ButtonState::Released,
-                        serial: self.next_serial(),
+                        serial: release_serial,
                         time,
                     },
                 );
             }
             if let Some(keyboard) = self.seat.get_keyboard() {
-                keyboard.set_focus(self, Some(surface.clone()), self.next_serial());
+                let focus_serial = self.next_serial();
+                keyboard.set_focus(self, Some(surface.clone()), focus_serial);
+                let press_key_serial = self.next_serial();
                 keyboard.input::<(), _>(
                     self,
                     Keycode::new(KEY_A_XKB),
                     KeyState::Pressed,
-                    self.next_serial(),
+                    press_key_serial,
                     time,
                     |_, _, _| FilterResult::Forward,
                 );
+                let release_key_serial = self.next_serial();
                 keyboard.input::<(), _>(
                     self,
                     Keycode::new(KEY_A_XKB),
                     KeyState::Released,
-                    self.next_serial(),
+                    release_key_serial,
                     time,
                     |_, _, _| FilterResult::Forward,
                 );
@@ -480,11 +516,32 @@ impl DracWm {
     fn render_frame(&mut self) -> Result<Vec<u8>, String> {
         let width = DEFAULT_WIDTH;
         let height = DEFAULT_HEIGHT;
+        let size = Size::<i32, Physical>::from((width as i32, height as i32));
+        // Collect the render elements FIRST (the minimal.rs pattern): the
+        // frame borrows the renderer mutably, so no second mutable borrow
+        // of it may happen while the frame is alive. Iterate the space
+        // REVERSED (front to back): draw_render_elements treats the first
+        // elements as topmost — it culls any later element fully covered by
+        // the opaque regions of earlier ones — so back-to-front order makes
+        // it wrongly cull the floating window under the tiles.
+        let mut elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = Vec::new();
+        for window in self.space.elements().rev() {
+            let loc = self.space.element_location(window).unwrap_or((0, 0).into());
+            if let Some(surface) = window.wl_surface() {
+                elements.extend(render_elements_from_surface_tree(
+                    &mut self.renderer,
+                    &surface,
+                    (loc.x, loc.y),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                ));
+            }
+        }
         let mut target = self
             .renderer
             .bind(&mut self.image)
             .map_err(|e| format!("PixmanRenderer::bind: {e:?}"))?;
-        let size = Size::<i32, Physical>::from((width as i32, height as i32));
         let mut frame = self
             .renderer
             .render(&mut target, size, Transform::Normal)
@@ -502,30 +559,11 @@ impl DracWm {
             )
             .map_err(|e| format!("frame.clear accent bar: {e:?}"))?;
 
-        let mut elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = Vec::new();
-        for window in self.space.elements() {
-            let loc = self
-                .space
-                .element_location(window)
-                .unwrap_or((0, 0).into());
-            if let Some(surface) = window.wl_surface() {
-                elements.extend(render_elements_from_surface_tree(
-                    &mut self.renderer,
-                    surface,
-                    (loc.x, loc.y),
-                    1.0,
-                    1.0,
-                    Kind::Unspecified,
-                ));
-            }
-        }
         let damage = Rectangle::from_size(size);
         draw_render_elements(&mut frame, 1.0, &elements, &[damage])
             .map_err(|e| format!("draw_render_elements: {e:?}"))?;
 
-        let sync = frame
-            .finish()
-            .map_err(|e| format!("frame.finish: {e:?}"))?;
+        let sync = frame.finish().map_err(|e| format!("frame.finish: {e:?}"))?;
         drop(sync);
         drop(target);
 
@@ -738,8 +776,7 @@ impl DracWm {
 /// Run the M2 session test: compositor + test client + composited
 /// screenshots, headless. Returns Ok on `SESSION-TEST-OK`.
 pub fn run_session_test() -> Result<(), String> {
-    let mut display: Display<DracWm> =
-        Display::new().map_err(|e| format!("Display::new: {e:?}"))?;
+    let display: Display<DracWm> = Display::new().map_err(|e| format!("Display::new: {e:?}"))?;
     let dh = display.handle();
 
     let compositor_state = CompositorState::new::<DracWm>(&dh);
@@ -821,15 +858,13 @@ pub fn run_session_test() -> Result<(), String> {
         .insert_source(
             ListeningSocketSource::with_name("dracwm-0")
                 .map_err(|e| format!("ListeningSocketSource: {e:?}"))?,
-            |stream, _, data: &mut LoopData| {
-                match data
-                    .display
-                    .handle()
-                    .insert_client(stream, Arc::new(ClientState::default()))
-                {
-                    Ok(_) => println!("SESSION-TEST: client connected"),
-                    Err(e) => eprintln!("SESSION-TEST: insert_client failed: {e:?}"),
-                }
+            |stream, _, data: &mut LoopData| match data
+                .display
+                .handle()
+                .insert_client(stream, Arc::new(ClientState::default()))
+            {
+                Ok(_) => println!("SESSION-TEST: client connected"),
+                Err(e) => eprintln!("SESSION-TEST: insert_client failed: {e:?}"),
             },
         )
         .map_err(|e| format!("insert ListeningSocketSource: {e:?}"))?;
