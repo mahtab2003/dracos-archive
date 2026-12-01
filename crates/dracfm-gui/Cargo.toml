@@ -1,0 +1,25 @@
+[package]
+name = "dracfm-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical file manager (dracfm-gui) — real directory listing + navigation, offscreen render first; copy/move/delete are honestly-labelled stubs (Phase 12 M3 step 1)"
+
+[[bin]]
+name = "dracfm-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracfm_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+dracfm-tui = { path = "../dracfm-tui" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]

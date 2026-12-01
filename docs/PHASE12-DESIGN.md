@@ -272,3 +272,56 @@ to the launcher when a side panel closes**.
    inspected, regression (session/greeter/lock tests +
    settings-gui + dractheme) green — the refactored focus
    path is shared with the lock test.
+
+## 3e. M3 recipe — `dracfm-gui` file manager, step 1 offscreen (this run)
+
+Step 1 only (offscreen, D1): the live xdg-shell client is later
+work, like M1's step 2. The listing + navigation are real; the
+write operations are honestly-labelled stubs.
+
+1. **Crate:** `crates/dracfm-gui`, added to workspace members;
+   deps `dractheme`, `dracfm-tui` (the listing model — names,
+   sizes, kinds, symlink targets, dirs-first name sort — is
+   reused, not re-implemented), `fontdue = "0.9"`, `image` (png
+   only). No smithay yet (offscreen first, D1).
+2. **State:** `FmState { theme, path, entries, skipped,
+   dir_error, selected, show_hidden, sort, status }`.
+   `load` via `dracfm_tui::list_dir`; a missing/unreadable
+   directory sets `dir_error` (shown on screen, never a
+   crash); unreadable entries are counted in `skipped`.
+   `enter_selected` enters real dirs and symlinks-to-dirs,
+   stays put (with a status message) on files and broken
+   symlinks; `go_parent` stays at the filesystem root;
+   `move_selection` clamps; `FmKey` (Up/Down/Enter/Parent/
+   ToggleHidden/SortCycle) + `apply_key` keep the state
+   machine unit-testable without Wayland.
+3. **Render (1280x720):** ember 8 px bar, "Files" title, current
+   path (truncated from the start — the tail is the useful
+   part), toolbar Copy / Move / Delete / New Folder (field
+   colour, muted text — visibly not primary actions), column
+   headers Name / Size / Type, rows (kind letter tile in
+   accent, name, size hint, type label; selected row = selected
+   fill + ember tick; max 16 rows, then "+ N more"), empty
+   directory and load-error states as honest lines, status
+   message + footer at fixed y (the settings Users-page
+   lesson: a long list must never push the footer off the
+   frame). The footer carries the count, the sort key, and
+   the stub note: "Copy / Move / Delete / New Folder are not
+   implemented yet".
+4. **Selftest:** `dracfm-gui --selftest` builds a fixture tree
+   under `build/phase12/fm-fixture/` (docs/ + src/ + empty/,
+   files of known sizes, a symlink to a directory, a broken
+   symlink, a hidden file) and renders three frames — root
+   (7 visible entries), subdir (enter docs, 2 entries), empty
+   — each pixel-validated + written to `build/phase12/` as
+   `frame-m3-*.png`. `FM-SELFTEST-OK` is the final line.
+   `--dir PATH` renders one real directory instead (the
+   guest-listing-check path for step 2).
+5. **Gate evidence for this step:** `cargo build` + `cargo test
+   -p dracfm-gui` (18 lib tests) + `cargo fmt --check` green
+   on the VPS, selftest `FM-SELFTEST-OK`, the three M3 frames
+   pixel-verified + visually inspected, regression (dracwm,
+   greeter, lock, settings-gui, dractheme, dracdesk) green —
+   only the workspace manifest is shared. The guest listing
+   check (real directory inside the QEMU guest) is M3 step 2,
+   not this step.
