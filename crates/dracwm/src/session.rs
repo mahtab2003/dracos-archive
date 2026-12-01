@@ -157,11 +157,13 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 }
 
 /// Which client the session test drives: the M2 xdg test client
-/// (`Session`) or the M4 layer-shell greeter (`Greeter`).
+/// (`Session`), the M4 layer-shell greeter (`Greeter`), or the M5
+/// layer-shell lock over a running session (`Lock`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
     Greeter,
+    Lock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,6 +197,39 @@ enum TestPhase {
     /// Greeter mode only (M4 step 3): wait for the session-request
     /// file the greeter writes on auth, then verify it.
     WaitHandoff,
+    /// Lock mode only (M5 step 2): ask the run loop to spawn
+    /// `draclock --live --fixture` over the running session.
+    SpawnLock,
+    /// Lock mode only: wait for the lock layer to map + grab.
+    WaitLockMap,
+    /// Lock mode only: close the floating window while locked and
+    /// prove the lock layer survives (the compositor must not drop
+    /// it when session windows close).
+    CloseFloatLocked,
+    /// Lock mode only: send synthetic input while locked; the lock
+    /// client must echo the key, the session client must get nothing.
+    GrabProof,
+    /// Lock mode only: clear the GrabProof key from the password
+    /// buffer (BackSpace) before typing the real password.
+    ClearLockPassword,
+    /// Lock mode only: type the fixture password, one key per tick.
+    TypeLockPassword,
+    /// Lock mode only: wait for the lock client to echo every typed key.
+    WaitLockKeyEcho,
+    /// Lock mode only: let the client's last commits reach the
+    /// compositor before rendering (same lag rule as the greeter's
+    /// WaitSettle).
+    WaitLockSettle,
+    /// Lock mode only: render the composited lock frame + validate it.
+    RenderLockFrame,
+    /// Lock mode only: send Enter to submit the password.
+    SendLockEnter,
+    /// Lock mode only: wait for LOCK-UNLOCK-OK + layer unmap + grab release.
+    WaitUnlock,
+    /// Lock mode only: send synthetic input again after the unlock.
+    InputAgain,
+    /// Lock mode only: wait for the session client to echo input again.
+    WaitInputEchoAgain,
     Done,
 }
 
@@ -212,6 +247,34 @@ struct TestState {
     /// PNG filenames for the two composited frames (M2 vs M3 names differ).
     frame1_png: &'static str,
     frame2_png: &'static str,
+    /// Lock mode: PNG for the composited lock frame (RenderLockFrame).
+    lock_frame_png: &'static str,
+    /// Lock mode: set by the SpawnLock tick; the run loop spawns the
+    /// draclock child (the tick cannot own the Child handle).
+    lock_spawn_requested: bool,
+    /// Lock mode: true once the run loop spawned the draclock child.
+    lock_client_spawned: bool,
+    /// Lock mode: LOCK-KEY-RECEIVED count when TypeLockPassword starts
+    /// (GrabProof + ClearLockPassword echoes already counted).
+    lock_key_baseline: usize,
+    /// Lock mode: test-client KEY-RECEIVED / POINTER-MOTION counts when
+    /// GrabProof sends input under the lock (must not grow).
+    grab_key_baseline: usize,
+    grab_ptr_baseline: usize,
+    /// Lock mode: when GrabProof sent its input (1 s settle before
+    /// judging the drop — the client lines arrive async).
+    grab_sent_at: Option<Instant>,
+    /// Lock mode: one-shot guards for the close / grab / clear sends.
+    float_close_sent: bool,
+    grab_sent: bool,
+    clear_sent: bool,
+    /// Lock mode: test-client echo counts when InputAgain sends input
+    /// after the unlock (must grow again).
+    input_again_key_baseline: usize,
+    input_again_ptr_baseline: usize,
+    /// Overall deadline in seconds (Lock mode runs longer: 28-key type
+    /// + repaint lag + unlock + re-input).
+    deadline_secs: u64,
     /// Greeter mode: evdev keycodes left to type, one per tick.
     greeter_keys: Vec<u32>,
     greeter_key_index: usize,
@@ -255,6 +318,16 @@ pub struct DracWm {
     /// Layer-surface commits with a buffer, counted for the greeter
     /// test (diagnoses stale-buffer vs dispatch-lag failures).
     layer_commits: u32,
+    /// True when the mapped layer surface is the lock screen (M5 step
+    /// 2): layer Overlay + namespace "draclock" (set in
+    /// `new_layer_surface`).
+    layer_is_lock: bool,
+    /// Grab mode (M5 step 2): true while the lock layer is mapped.
+    /// While set, keyboard + pointer focus are pinned to the lock
+    /// surface, session windows get no input, the lock layer renders
+    /// topmost, and it is cleared only when the lock client exits
+    /// (its layer surface is destroyed) after a successful unlock.
+    lock_active: bool,
     /// The single virtual output; kept for M3 (DRM) and the gate.
     pub output: Output,
     /// Output size in pixels (headless: 1280x720; DRM: the KMS mode size).
@@ -319,6 +392,12 @@ impl WlrLayerShellHandler for DracWm {
         namespace: String,
     ) {
         println!("SESSION-TEST: new layer surface layer={layer:?} namespace={namespace}");
+        // The lock screen is the Overlay layer with namespace
+        // "draclock" (D5 / §3.5 step 2); the greeter is Background.
+        // Recorded here so the grab + render order know which layer
+        // they are dealing with; `lock_active` itself is set on map
+        // (handle_layer_commit), not on bind.
+        self.layer_is_lock = layer == Layer::Overlay && namespace == "draclock";
         // A layer surface with all anchors and no requested size fills
         // the output: suggest the full output size.
         surface.with_pending_state(|state| {
@@ -335,8 +414,28 @@ impl WlrLayerShellHandler for DracWm {
             .map(|l| l.wl_surface() == surface.wl_surface())
             .unwrap_or(false)
         {
+            // The lock layer unmaps ONLY via its own client's exit
+            // (the compositor has no API to unmap a layer surface):
+            // clearing the grab here is the unlock path. Focus
+            // returns to the topmost session window, if one is mapped.
+            let was_lock = self.layer_is_lock;
             self.layer_surface = None;
             self.layer_mapped = false;
+            self.layer_is_lock = false;
+            if was_lock {
+                self.lock_active = false;
+                println!("SESSION-TEST: lock layer unmapped, grab released");
+                if let Some(window) = self.space.elements().last().cloned() {
+                    if let Some(surface) = window.wl_surface() {
+                        if let Some(keyboard) = self.seat.get_keyboard() {
+                            let serial = self.next_serial();
+                            // Window::wl_surface() returns Option<Cow<_>> (M2):
+                            // set_focus wants the owned surface.
+                            keyboard.set_focus(self, Some(surface.into_owned()), serial);
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -489,7 +588,14 @@ impl DracWm {
             return;
         }
         self.layer_mapped = true;
-        println!("SESSION-TEST: layer surface mapped (greeter)");
+        if self.layer_is_lock {
+            // Grab mode engages on map: from here until the lock
+            // client exits, input is pinned to the lock surface.
+            self.lock_active = true;
+            println!("SESSION-TEST: lock layer mapped, grab active");
+        } else {
+            println!("SESSION-TEST: layer surface mapped (greeter)");
+        }
         let interactivity = with_states(surface, |states| {
             states
                 .cached_state
@@ -567,9 +673,13 @@ impl DracWm {
             self.space
                 .map_element(window.clone(), (0, ACCENT_BAR_HEIGHT as i32), true);
             self.layout_windows();
-            if let Some(keyboard) = self.seat.get_keyboard() {
-                let serial = self.next_serial();
-                keyboard.set_focus(self, Some(surface.clone()), serial);
+            // Grab mode: a toplevel mapping while locked must NOT
+            // steal keyboard focus from the lock surface.
+            if !self.lock_active {
+                if let Some(keyboard) = self.seat.get_keyboard() {
+                    let serial = self.next_serial();
+                    keyboard.set_focus(self, Some(surface.clone()), serial);
+                }
             }
         }
     }
@@ -588,7 +698,14 @@ impl DracWm {
 
     /// Synthetic input for the test: move the pointer to the centre of the
     /// topmost window, click, focus it, and press + release KEY_A.
+    /// Grab mode (M5 step 2): while the lock is active the same input is
+    /// routed to the lock surface instead — session windows receive
+    /// nothing, which is the whole point of the grab.
     fn send_synthetic_input(&mut self) {
+        if self.lock_active {
+            self.send_input_to_lock();
+            return;
+        }
         let Some(window) = self.space.elements().last().cloned() else {
             return;
         };
@@ -678,6 +795,91 @@ impl DracWm {
         }
     }
 
+    /// Grab-mode synthetic input (M5 step 2): the same pointer motion +
+    /// click + KEY_A as `send_synthetic_input`, but aimed at the lock
+    /// surface. The lock client binds no wl_pointer, so the pointer
+    /// events have nowhere to go client-side (Smithay drops them for a
+    /// client with no pointer resource); the keyboard events are what
+    /// the test proves — the lock client must echo the key, the session
+    /// client must stay silent.
+    fn send_input_to_lock(&mut self) {
+        let Some(layer) = self.layer_surface.clone() else {
+            return;
+        };
+        let surface = layer.wl_surface().clone();
+        let centre =
+            Point::<f64, Logical>::from((self.width as f64 / 2.0, self.height as f64 / 2.0));
+        let time = self.test.started.elapsed().as_millis() as u32;
+        if let Some(pointer) = self.seat.get_pointer() {
+            let motion_serial = self.next_serial();
+            pointer.motion(
+                self,
+                Some((surface.clone(), (0.0, 0.0).into())),
+                &MotionEvent {
+                    location: centre,
+                    serial: motion_serial,
+                    time,
+                },
+            );
+            // Same enter-then-motion rule as the session path: a first
+            // motion onto a fresh surface only produces an `enter`.
+            let centre2 = Point::<f64, Logical>::from((centre.x + 1.0, centre.y + 1.0));
+            let motion2_serial = self.next_serial();
+            pointer.motion(
+                self,
+                Some((surface.clone(), (0.0, 0.0).into())),
+                &MotionEvent {
+                    location: centre2,
+                    serial: motion2_serial,
+                    time,
+                },
+            );
+            let press_serial = self.next_serial();
+            pointer.button(
+                self,
+                &ButtonEvent {
+                    button: BTN_LEFT,
+                    state: ButtonState::Pressed,
+                    serial: press_serial,
+                    time,
+                },
+            );
+            let release_serial = self.next_serial();
+            pointer.button(
+                self,
+                &ButtonEvent {
+                    button: BTN_LEFT,
+                    state: ButtonState::Released,
+                    serial: release_serial,
+                    time,
+                },
+            );
+        }
+        if let Some(keyboard) = self.seat.get_keyboard() {
+            let focus_serial = self.next_serial();
+            keyboard.set_focus(self, Some(surface.clone()), focus_serial);
+            let press_key_serial = self.next_serial();
+            keyboard.input::<(), _>(
+                self,
+                Keycode::new(KEY_A_XKB),
+                KeyState::Pressed,
+                press_key_serial,
+                time,
+                |_, _, _| FilterResult::Forward,
+            );
+            let release_key_serial = self.next_serial();
+            keyboard.input::<(), _>(
+                self,
+                Keycode::new(KEY_A_XKB),
+                KeyState::Released,
+                release_key_serial,
+                time,
+                |_, _, _| FilterResult::Forward,
+            );
+        }
+        println!("SESSION-TEST: synthetic input sent to lock layer (grab)");
+    }
+
     /// Ask the floating window(s) to close via xdg_toplevel.close.
     fn close_float_window(&mut self) {
         let floating: Vec<Window> = self
@@ -708,6 +910,22 @@ impl DracWm {
     /// it is the background, drawn first, under every toplevel.
     pub fn collect_elements(&mut self) -> Vec<WaylandSurfaceRenderElement<PixmanRenderer>> {
         let mut elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = Vec::new();
+        // Grab mode (M5 step 2): the lock layer is topmost, so its
+        // elements go FIRST (draw_render_elements treats the first
+        // elements as topmost). The greeter layer stays LAST: it is
+        // the background, drawn first, under every toplevel.
+        if self.lock_active && self.layer_is_lock {
+            if let Some(layer) = self.layer_surface.clone() {
+                elements.extend(render_elements_from_surface_tree(
+                    &mut self.renderer,
+                    layer.wl_surface(),
+                    (0, 0),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                ));
+            }
+        }
         for window in self.space.elements().rev() {
             let loc = self.space.element_location(window).unwrap_or((0, 0).into());
             if let Some(surface) = window.wl_surface() {
@@ -721,7 +939,7 @@ impl DracWm {
                 ));
             }
         }
-        if self.layer_mapped {
+        if self.layer_mapped && !self.lock_active {
             if let Some(layer) = self.layer_surface.clone() {
                 elements.extend(render_elements_from_surface_tree(
                     &mut self.renderer,
@@ -927,6 +1145,77 @@ impl DracWm {
         Ok(())
     }
 
+    /// Lock frame: ember bar, the card colour at the centre of the
+    /// card, and mask dots in the password field (the fixture password
+    /// was typed before this render). Geometry is the same as the
+    /// greeter's (same card/field layout, §3.5 step 1); the lock
+    /// layer covers the whole output, so the composited frame IS the
+    /// lock screen when the grab is active.
+    fn validate_lock_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("ember bar pixel wrong".to_string());
+        }
+        let card = pixel_at(rgba, self.width, self.width / 2, 300);
+        if card != [0x24, 0x24, 0x24, 0xff] {
+            return Err(format!("lock card pixel {card:?} is not the card colour"));
+        }
+        // Password field band y 400..444, INSIDE the field rect
+        // x 480..800 (same span rule as the greeter: a count alone
+        // passes with 5 dots; 28 dots at ~10 px advance span ~270 px).
+        let field_bg = [0x10, 0x10, 0x10, 0xff];
+        let mut dots = 0usize;
+        let mut min_x = u32::MAX;
+        let mut max_x = 0u32;
+        for y in 400..444 {
+            for x in 480..800 {
+                if pixel_at(rgba, self.width, x, y) != field_bg {
+                    dots += 1;
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                }
+            }
+        }
+        if dots <= 200 {
+            return Err(format!("lock password mask dots missing ({dots})"));
+        }
+        if max_x - min_x < 150 {
+            return Err(format!(
+                "lock password dots span too narrow ({} px, want >= 150)",
+                max_x - min_x
+            ));
+        }
+        Ok(())
+    }
+
+    /// Test-client (xdg) echo counts, excluding the lock client's own
+    /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
+    /// substring, so a bare contains() would count lock echoes as
+    /// session echoes and the grab proof would be vacuous.
+    fn test_client_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("KEY-RECEIVED") && !l.contains("LOCK-KEY-RECEIVED"))
+            .count()
+    }
+
+    fn test_client_ptr_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("POINTER-MOTION"))
+            .count()
+    }
+
+    fn lock_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("LOCK-KEY-RECEIVED"))
+            .count()
+    }
+
     pub(crate) fn fail(&mut self, reason: String) {
         eprintln!("SESSION-TEST-FAIL: {reason}");
         self.test.phase = TestPhase::Done;
@@ -1007,7 +1296,7 @@ impl DracWm {
                 match rendered {
                     Ok(rgba) => {
                         let valid = match self.test.mode {
-                            TestMode::Session => self.validate_frame1(&rgba),
+                            TestMode::Session | TestMode::Lock => self.validate_frame1(&rgba),
                             TestMode::Greeter => self.validate_greeter_frame(&rgba),
                         };
                         match valid {
@@ -1027,6 +1316,11 @@ impl DracWm {
                                     }
                                     TestMode::Greeter => {
                                         self.test.phase = TestPhase::SendEnter;
+                                    }
+                                    TestMode::Lock => {
+                                        // Session proven (3 windows, input
+                                        // echo, frame 1); now lock it.
+                                        self.test.phase = TestPhase::SpawnLock;
                                     }
                                 }
                                 self.test.phase_started = Instant::now();
@@ -1252,11 +1546,247 @@ impl DracWm {
                     }
                 }
             }
+            TestPhase::SpawnLock => {
+                // The run loop spawns the draclock child when it sees
+                // this flag (the tick cannot own the Child handle).
+                self.test.lock_spawn_requested = true;
+                self.test.phase = TestPhase::WaitLockMap;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitLockMap => {
+                if self.layer_mapped && self.lock_active {
+                    println!("SESSION-TEST: lock layer mapped, grab active");
+                    self.test.phase = TestPhase::CloseFloatLocked;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for lock layer (mapped={} grab={})",
+                        self.layer_mapped, self.lock_active
+                    ));
+                }
+            }
+            TestPhase::CloseFloatLocked => {
+                // Refusal proof, part 1: closing a session window must
+                // NOT unmap the lock layer.
+                if !self.test.float_close_sent {
+                    self.close_float_window();
+                    self.test.float_close_sent = true;
+                    self.test.phase_started = Instant::now();
+                } else if self.space.elements().count() == TEST_WINDOW_COUNT - 1 {
+                    if !self.layer_mapped || !self.lock_active {
+                        self.fail("lock layer lost while closing a session window".to_string());
+                    } else {
+                        println!("SESSION-TEST: float closed while locked, lock layer held");
+                        self.layout_windows();
+                        self.test.phase = TestPhase::GrabProof;
+                        self.test.phase_started = Instant::now();
+                    }
+                } else if self.phase_timeout(5) {
+                    self.fail(format!(
+                        "timeout waiting for float unmap while locked (have {} windows)",
+                        self.space.elements().count()
+                    ));
+                }
+            }
+            TestPhase::GrabProof => {
+                if !self.test.grab_sent {
+                    // Baselines BEFORE the input: the session client
+                    // must not gain a single echo while locked.
+                    self.test.grab_key_baseline = self.test_client_key_count();
+                    self.test.grab_ptr_baseline = self.test_client_ptr_count();
+                    self.send_synthetic_input(); // routes to the lock layer
+                    self.test.grab_sent = true;
+                    self.test.grab_sent_at = Some(Instant::now());
+                    self.test.phase_started = Instant::now();
+                } else {
+                    let lock_echo = self
+                        .test
+                        .client_lines
+                        .iter()
+                        .any(|l| l.contains("LOCK-KEY-RECEIVED key=30"));
+                    let settled = self
+                        .test
+                        .grab_sent_at
+                        .map(|t| t.elapsed() > Duration::from_secs(1))
+                        .unwrap_or(false);
+                    if lock_echo && settled {
+                        let keys = self.test_client_key_count();
+                        let ptrs = self.test_client_ptr_count();
+                        if keys != self.test.grab_key_baseline
+                            || ptrs != self.test.grab_ptr_baseline
+                        {
+                            self.fail(format!(
+                                "grab failed: session client echoed input while locked (keys {keys} vs {} ptrs {ptrs} vs {})",
+                                self.test.grab_key_baseline, self.test.grab_ptr_baseline
+                            ));
+                        } else {
+                            println!("SESSION-TEST: grab proof passed (lock echoed KEY_A, session silent)");
+                            self.test.phase = TestPhase::ClearLockPassword;
+                            self.test.phase_started = Instant::now();
+                        }
+                    } else if self.phase_timeout(10) {
+                        self.fail(format!(
+                            "timeout waiting for grab proof (lock echo={lock_echo} settled={settled})"
+                        ));
+                    }
+                }
+            }
+            TestPhase::ClearLockPassword => {
+                // GrabProof typed KEY_A ('a') into the password field;
+                // clear it before the real password (evdev 14 = BackSpace).
+                if !self.test.clear_sent {
+                    self.send_key_evdev(14);
+                    self.test.clear_sent = true;
+                    self.test.phase_started = Instant::now();
+                } else if self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("LOCK-KEY-RECEIVED key=14"))
+                {
+                    // Baseline HERE, before the first password key is
+                    // sent: capturing it when typing ENDS (as run 1
+                    // did) already counts the early echoes and makes
+                    // WaitLockKeyEcho under-count (21/28 with all 28
+                    // actually echoed — a harness bug, not a product
+                    // bug). At this point the count is exactly the
+                    // GrabProof + BackSpace echoes.
+                    self.test.lock_key_baseline = self.lock_key_count();
+                    self.test.phase = TestPhase::TypeLockPassword;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for BackSpace echo from lock client".to_string());
+                }
+            }
+            TestPhase::TypeLockPassword => {
+                if self.test.greeter_key_index < self.test.greeter_keys.len() {
+                    let evdev = self.test.greeter_keys[self.test.greeter_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.greeter_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: lock password typed ({} keys)",
+                        self.test.greeter_keys.len()
+                    );
+                    // The baseline was captured when typing STARTED
+                    // (ClearLockPassword transition), so WaitLockKeyEcho
+                    // counts only the password keys — early echoes
+                    // arriving mid-type are not lost.
+                    self.test.phase = TestPhase::WaitLockKeyEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitLockKeyEcho => {
+                // Same lag rule as the greeter: the lock client
+                // repaints (full fontdue re-rasterize) per keystroke,
+                // ~500 ms/key on this VM, so it lags the 100 ms tick.
+                let echoed = self.lock_key_count() - self.test.lock_key_baseline;
+                if echoed >= self.test.greeter_keys.len() {
+                    println!(
+                        "SESSION-TEST: lock echoed all {} keys (layer commits so far: {})",
+                        self.test.greeter_keys.len(),
+                        self.layer_commits
+                    );
+                    self.test.phase = TestPhase::WaitLockSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(60) {
+                    self.fail(format!(
+                        "timeout waiting for lock key echo (got {echoed}/{})",
+                        self.test.greeter_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitLockSettle => {
+                // 3 s for the client's last paints to flush + the
+                // compositor to dispatch their commits; the render
+                // must see the final buffer, not an early paint.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!(
+                        "SESSION-TEST: lock settled (layer commits: {})",
+                        self.layer_commits
+                    );
+                    self.test.phase = TestPhase::RenderLockFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderLockFrame => match self.render_and_save(self.test.lock_frame_png) {
+                Ok(rgba) => match self.validate_lock_frame(&rgba) {
+                    Ok(()) => {
+                        println!("SESSION-TEST: lock frame validated");
+                        self.test.phase = TestPhase::SendLockEnter;
+                        self.test.phase_started = Instant::now();
+                    }
+                    Err(e) => self.fail(format!("lock frame validation: {e}")),
+                },
+                Err(e) => self.fail(format!("lock frame render: {e}")),
+            },
+            TestPhase::SendLockEnter => {
+                self.send_key_evdev(KEY_ENTER_EVDEV);
+                println!("SESSION-TEST: Enter sent to lock");
+                self.test.phase = TestPhase::WaitUnlock;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitUnlock => {
+                if self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("LOCK-UNLOCK-OK"))
+                {
+                    // The unlock is real only when the layer unmaps
+                    // AND the grab releases — both happen on the lock
+                    // client's exit, not on the auth line alone.
+                    if !self.layer_mapped && !self.lock_active {
+                        println!("SESSION-TEST: lock unlocked, layer unmapped, grab released");
+                        self.test.phase = TestPhase::InputAgain;
+                        self.test.phase_started = Instant::now();
+                    } else if self.phase_timeout(10) {
+                        self.fail(format!(
+                            "lock unlocked but layer did not unmap (mapped={} grab={})",
+                            self.layer_mapped, self.lock_active
+                        ));
+                    }
+                } else if self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("LOCK-AUTH-FAIL"))
+                {
+                    self.fail("lock client reported auth failure".to_string());
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for lock unlock".to_string());
+                }
+            }
+            TestPhase::InputAgain => {
+                self.test.input_again_key_baseline = self.test_client_key_count();
+                self.test.input_again_ptr_baseline = self.test_client_ptr_count();
+                self.send_synthetic_input();
+                self.test.phase = TestPhase::WaitInputEchoAgain;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitInputEchoAgain => {
+                let key = self.test_client_key_count() > self.test.input_again_key_baseline;
+                let ptr = self.test_client_ptr_count() > self.test.input_again_ptr_baseline;
+                if key && ptr {
+                    println!("SESSION-TEST: input echo received again after unlock");
+                    self.test.phase = TestPhase::RenderSecond;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(5) {
+                    self.fail(format!(
+                        "timeout waiting for input echo after unlock (key={key} pointer={ptr})"
+                    ));
+                }
+            }
             TestPhase::Done => {}
         }
 
-        if !self.test.done && self.test.started.elapsed() > Duration::from_secs(90) {
-            self.fail("overall 90s deadline exceeded".to_string());
+        if !self.test.done
+            && self.test.started.elapsed() > Duration::from_secs(self.test.deadline_secs)
+        {
+            self.fail(format!(
+                "overall {}s deadline exceeded",
+                self.test.deadline_secs
+            ));
         }
     }
 }
@@ -1285,8 +1815,13 @@ pub struct SessionConfig {
     /// PNG filenames for the two composited frames.
     pub frame1_png: &'static str,
     pub frame2_png: &'static str,
-    /// Test-client lifetime in seconds (must exceed the 90 s deadline).
+    /// Lock mode: PNG for the composited lock frame (RenderLockFrame).
+    pub lock_frame_png: &'static str,
+    /// Test-client lifetime in seconds (must exceed the run's deadline).
     pub client_exit_after: u64,
+    /// Lock mode: overall deadline in seconds (longer than Session /
+    /// Greeter: 28-key type + repaint lag + unlock + re-input).
+    pub deadline_secs: u64,
     /// DRM backend + its page-flip event source, or `None` for headless.
     pub drm: Option<(DrmBackend, DrmDeviceNotifier)>,
     /// Which client the test drives (xdg test client or greeter).
@@ -1354,6 +1889,8 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
         layer_surface: None,
         layer_mapped: false,
         layer_commits: 0,
+        layer_is_lock: false,
+        lock_active: false,
         output,
         width,
         height,
@@ -1363,18 +1900,31 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
         test: TestState {
             mode: config.mode,
             phase: match config.mode {
-                TestMode::Session => TestPhase::WaitMap,
+                TestMode::Session | TestMode::Lock => TestPhase::WaitMap,
                 TestMode::Greeter => TestPhase::WaitLayerMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
             frame2_png: config.frame2_png,
+            lock_frame_png: config.lock_frame_png,
             greeter_keys: match config.mode {
                 TestMode::Session => Vec::new(),
-                TestMode::Greeter => GREETER_PASSWORD_EVDEV.to_vec(),
+                TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
             handoff_dir: config.handoff_dir.clone(),
+            lock_spawn_requested: false,
+            lock_client_spawned: false,
+            lock_key_baseline: 0,
+            grab_key_baseline: 0,
+            grab_ptr_baseline: 0,
+            grab_sent_at: None,
+            float_close_sent: false,
+            grab_sent: false,
+            clear_sent: false,
+            input_again_key_baseline: 0,
+            input_again_ptr_baseline: 0,
+            deadline_secs: config.deadline_secs,
             started: Instant::now(),
             phase_started: Instant::now(),
             client_lines: Vec::new(),
@@ -1439,6 +1989,9 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
     // cannot race the bind. Session mode spawns the xdg test client;
     // greeter mode spawns `dracgreeter --live --fixture` (same target
     // dir as this binary; both crates are built by the test command).
+    // Lock mode spawns the xdg test client first and `draclock --live
+    // --fixture` mid-run (SpawnLock phase); the greeter test's
+    // handoff-dir comment below applies to greeter mode only.
     // Greeter mode also passes `--handoff-dir`: the greeter writes its
     // session request there on auth (M4 step 3), and the test verifies
     // it after GREETER-AUTH-OK.
@@ -1454,7 +2007,7 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
         greeter_args.push(dir.to_string_lossy().into_owned());
     }
     let (client_exe, client_args): (std::path::PathBuf, Vec<String>) = match config.mode {
-        TestMode::Session => (
+        TestMode::Session | TestMode::Lock => (
             exe.with_file_name("dracwm-test-client"),
             vec![
                 "--window".to_string(),
@@ -1493,6 +2046,11 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
         });
     }
 
+    // Lock mode: the draclock child is spawned mid-run, when the tick
+    // sets lock_spawn_requested (after the session frame validated).
+    // The tick cannot own the Child handle, so the run loop spawns it
+    // here and kills it with the test client at the end.
+    let mut lock_child: Option<Child> = None;
     let mut loop_data = LoopData {
         state,
         display,
@@ -1510,10 +2068,56 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             .display
             .flush_clients()
             .map_err(|e| format!("display.flush_clients: {e:?}"))?;
+        if loop_data.state.test.lock_spawn_requested && !loop_data.state.test.lock_client_spawned {
+            loop_data.state.test.lock_client_spawned = true;
+            let lock_exe = exe.with_file_name("draclock");
+            let lock_args = vec![
+                "--live".to_string(),
+                "--fixture".to_string(),
+                "--exit-after".to_string(),
+                config.client_exit_after.to_string(),
+            ];
+            match Command::new(&lock_exe)
+                .args(&lock_args)
+                .env("WAYLAND_DISPLAY", "dracwm-0")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+            {
+                Ok(mut lock) => {
+                    if let Some(stdout) = lock.stdout.take() {
+                        let lines = Arc::clone(&loop_data.state.test.lines);
+                        std::thread::spawn(move || {
+                            let reader = BufReader::new(stdout);
+                            for line in reader.lines() {
+                                match line {
+                                    Ok(l) => {
+                                        println!("CLIENT: {l}");
+                                        lines.lock().unwrap().push(l);
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                        });
+                    }
+                    lock_child = Some(lock);
+                    println!("SESSION-TEST: draclock child spawned");
+                }
+                Err(e) => {
+                    loop_data
+                        .state
+                        .fail(format!("spawning draclock {lock_exe:?}: {e}"));
+                }
+            }
+        }
     }
 
     let _ = child.kill();
     let _ = child.wait();
+    if let Some(mut lock) = lock_child {
+        let _ = lock.kill();
+        let _ = lock.wait();
+    }
 
     match loop_data.state.test.outcome {
         Some(TestOutcome::Ok) => {
@@ -1549,7 +2153,9 @@ pub fn run_session_test() -> Result<(), String> {
         output,
         frame1_png: "frame-m2-composited.png",
         frame2_png: "frame-m2-after-unmap.png",
+        lock_frame_png: "frame-m2-lock-unused.png",
         client_exit_after: 75,
+        deadline_secs: 90,
         drm: None,
         mode: TestMode::Session,
         handoff_dir: None,
@@ -1594,9 +2200,51 @@ pub fn run_greeter_test() -> Result<(), String> {
         output,
         frame1_png: "frame-m4-greeter-live.png",
         frame2_png: "frame-m4-greeter-live-after.png",
+        lock_frame_png: "frame-m4-lock-unused.png",
         client_exit_after: 75,
+        deadline_secs: 90,
         drm: None,
         mode: TestMode::Greeter,
         handoff_dir: Some(handoff_dir),
+    })
+}
+
+/// Run the M5 step-2 lock test: the full M2 session first (test client,
+/// tiling + floating layout, synthetic input, composited frame 1), then
+/// `draclock --live --fixture` maps over it on the Overlay layer:
+/// the grab pins input to the lock, a session window closes while
+/// locked without dropping the lock layer, synthetic input to the
+/// session is dropped (lock echoes, session silent), the fixture
+/// password unlocks it, the layer unmaps, and the session receives
+/// input again (frame 2 proves the windows are back). Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_lock_test() -> Result<(), String> {
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m5-lock-session.png",
+        frame2_png: "frame-m5-lock-after-unlock.png",
+        lock_frame_png: "frame-m5-lock-live.png",
+        client_exit_after: 140,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Lock,
+        handoff_dir: None,
     })
 }

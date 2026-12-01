@@ -23,3 +23,13 @@ dracaccount = { path = "../dracaccount" }
 # at runtime — never embedded, never fontconfig.
 fontdue = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Live layer-shell client only (M5 step 2): wayland-client + the wlr
+# layer-shell protocol + xkbcommon keymap decoding for wl_keyboard.
+# wayland-protocols-wlr 0.3.12 was already in Cargo.lock as a smithay dep;
+# the plain wayland-protocols 0.32 crate ships NO wlr protocols.
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+xkbcommon = "0.8"
+# Live client only: libc::poll in its event loop (50 ms timed wait on the
+# Wayland socket, the same pattern as the dracwm test client).
+libc = "0.2"

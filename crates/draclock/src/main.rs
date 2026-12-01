@@ -2,6 +2,13 @@
 //! frames offscreen, write PNGs, pixel-validate, exit 0 on success.
 //! No compositor, no auth against the live system: the demo user is
 //! a fixture, so the selftest proves layout + text + error state.
+//!
+//! `draclock --live` — the lock screen as a real layer-shell client
+//! (see `live.rs`): connects to the compositor, renders the lock
+//! screen fullscreen on the Overlay layer, takes keyboard input,
+//! unlocks via dracpam, and exits on a successful unlock.
+
+mod live;
 
 use draclock::{
     default_font_path, load_font, render, Frame, LockReason, LockState, LockedUser, BAR_H, BG,
@@ -24,9 +31,61 @@ fn fail(msg: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
+/// `draclock --live [--root PATH] [--font PATH] [--fixture]
+/// [--user NAME] [--reason manual|idle:N|suspend] [--exit-after SECS]`:
+/// the layer-shell client (live.rs). `--fixture` builds the lib-test
+/// fixture root (alice / "correct horse battery staple") so the
+/// compositor test can type a known-good password; `--root` + `--user`
+/// select a real root and locked user instead.
+fn run_live_mode(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut live_args = live::LiveArgs {
+        root: PathBuf::from("/"),
+        font_path: default_font_path(),
+        fixture: false,
+        user: "alice".to_string(),
+        reason: LockReason::Idle(10),
+        exit_after: 140,
+    };
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--root" => live_args.root = PathBuf::from(args.next().unwrap_or_default()),
+            "--font" => live_args.font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--fixture" => live_args.fixture = true,
+            "--user" => live_args.user = args.next().unwrap_or_default(),
+            "--reason" => {
+                let text = args.next().unwrap_or_default();
+                match live::parse_reason(&text) {
+                    Ok(r) => live_args.reason = r,
+                    Err(e) => return fail(&e),
+                }
+            }
+            "--exit-after" => {
+                live_args.exit_after = args.next().unwrap_or_default().parse().unwrap_or(140);
+            }
+            "--help" | "-h" => {
+                println!("usage: draclock --live [--root PATH] [--font PATH] [--fixture] [--user NAME] [--reason manual|idle:N|suspend] [--exit-after SECS]");
+                return ExitCode::SUCCESS;
+            }
+            other => return fail(&format!("unknown argument {other}")),
+        }
+    }
+    match live::run_live(live_args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("LOCK-FAIL: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     // std::env::Args is not Clone: collect once, then dispatch.
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.iter().any(|a| a == "--live") {
+        return run_live_mode(argv.into_iter());
+    }
     let mut font_path = default_font_path();
     let mut out_dir = PathBuf::from("build/phase11");
     let mut args = argv.into_iter();

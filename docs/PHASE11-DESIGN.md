@@ -481,7 +481,29 @@ unmap it except via the lock client's own exit after a successful
 unlock. Live test = lock maps over a running `--session-test`
 session, synthetic input to other windows is dropped, correct
 password → `LOCK-UNLOCK-OK` + layer unmaps + session windows receive
-input again. **Step 3 — dracinit wiring + QEMU guest:** dracinit gains
+input again. **Step 2 DONE 2026-12-01 (`dracwm --lock-test`,
+`SESSION-TEST-OK`):** `crates/draclock/src/live.rs` (Overlay,
+namespace `draclock`, Exclusive; `LOCK-UNLOCK-OK` + exit 0 only on a
+successful `attempt_auth`, `LOCK-AUTH-FAIL` + repaint + stay locked
+otherwise — no other exit path) + dracwm grab mode (`lock_active`
+set on lock-layer map, cleared in `layer_destroyed` only; focus
+pinning in `handle_toplevel_commit`/`send_synthetic_input`;
+`collect_elements` puts the lock layer FIRST = topmost, the greeter
+layer stays LAST = background; the compositor has no API to unmap a
+layer surface at all, so "refuses to unmap" is structural — proven
+by the lock layer surviving a float close while locked).
+Test run 2 green after run 1 exposed a HARNESS bug (not a product
+bug): the `lock_key_baseline` was captured when typing ENDED, so the
+7 echoes that arrived mid-type were subtracted and WaitLockKeyEcho
+reported 21/28 with all 28 actually echoed — the baseline is now
+captured when typing STARTS and the echo timeout is 60 s (run 1's
+last echo arrived at ~30 s: ~1.4 s/key with the per-keystroke
+full-frame repaint). Run 2: session frame 1 validated → lock mapped
+(28 layer commits) → float closed while locked, layer held → grab
+proof (lock echoed KEY_A, session silent) → 28/28 keys echoed →
+lock frame validated → `LOCK-UNLOCK-OK user=alice` → layer unmapped,
+grab released → session input echoed again → frame 2 validated.
+**Step 3 — dracinit wiring + QEMU guest:** dracinit gains
 a `lock` trigger (idle timer + suspend signal → start
 `draclock.service` for the session user; the greeter's one-shot
 limitation from M4 step 3 is M5 territory — after logout the greeter
