@@ -1,0 +1,120 @@
+=== linkage (readelf -d NEEDED) ===
+-- dracsh: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- drac-coreutils: [libcrypt.so.1] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracinit: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracgetty: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draclogin: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracdev: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draclog: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracpkg: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- drackey: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracpol: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracbox: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracnet: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracdisk: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracfm-tui: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracedit: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracmon-tui: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracsettings-tui: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracwm: [libgbm.so.1] [libseat.so.1] [libpixman-1.so.0] [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracwm-test-client: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracgreeter: [libcrypt.so.1] [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draclock: [libcrypt.so.1] [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracsettings-gui: [libcrypt.so.1] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracdesk: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracfm-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracterm: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracstore-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+=== max GLIBC version required (must be <= 2.44) ===
+dracsh: max GLIBC_2.34
+drac-coreutils: max GLIBC_2.39
+dracinit: max GLIBC_2.39
+dracgetty: max GLIBC_2.34
+draclogin: max GLIBC_2.39
+dracdev: max GLIBC_2.34
+draclog: max GLIBC_2.34
+dracpkg: max GLIBC_2.39
+drackey: max GLIBC_2.34
+dracpol: max GLIBC_2.39
+dracbox: max GLIBC_2.34
+dracnet: max GLIBC_2.39
+dracdisk: max GLIBC_2.39
+dracfm-tui: max GLIBC_2.39
+dracedit: max GLIBC_2.34
+dracmon-tui: max GLIBC_2.34
+dracsettings-tui: max GLIBC_2.39
+dracwm: max GLIBC_2.39
+dracwm-test-client: max GLIBC_2.34
+dracgreeter: max GLIBC_2.39
+draclock: max GLIBC_2.39
+dracsettings-gui: max GLIBC_2.34
+dracdesk: max GLIBC_2.39
+dracfm-gui: max GLIBC_2.34
+dracterm: max GLIBC_2.34
+dracstore-gui: max GLIBC_2.34
+=== link-time proof: some binary must require GLIBC > 2.35 ===
+drac-coreutils requires GLIBC_2.39 (> host 2.35) — sysroot link proven
+dracinit requires GLIBC_2.39 (> host 2.35) — sysroot link proven
+draclogin requires GLIBC_2.39 (> host 2.35) — sysroot link proven
+=== negative control: host loader must NOT run drac-coreutils ===
+host loader refuses as expected: /home/ubuntu/dracos/target-sysroot/release/drac-coreutils: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.39' not found (required by /home/ubuntu/dracos/target-sysroot/release/drac-coreutils)
+=== positive: sysroot loader runs dracsh ===
+SYSROOT-DRACSH-OK
+arith=42
+=== dracsh smoke corpus under sysroot loader ===
+loop-1
+loop-2
+loop-3
+if-ok
+hello world
+glob-ok
+heredoc-line
+cmdsubst=sub-out
+pipe-ok
+=== drac-coreutils applets under sysroot loader ===
+/home/ubuntu
+bin
+boot
+dev
+a
+b
+5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03  -
+b1946ac92492d2347c6235b4d2611184  -
+hello
+Linux 6.8.0-1057-oracle
+1
+2
+3
+      1 /etc/hostname
+2026
+=== draclogin resolves libcrypt from the sysroot ===
+	libcrypt.so.1 => /home/ubuntu/dracos/sysroot/x86_64/usr/lib/libcrypt.so.1 (0x00007e6cc1088000)
+	libc.so.6 => /home/ubuntu/dracos/sysroot/x86_64/lib64/libc.so.6 (0x00007e6cc0e83000)
+=== dracpkg + zstd smoke (sysroot loader) ===
+warning: no --key given; signing with the throwaway test seed
+built /tmp/p6m6-smoke.bzybBR/smoke.drac (482 bytes)
+dracpkg build+info round-trip: OK (482 bytes, zstd framing)
+tampered .drac refused by info: OK
+=== drackey smoke (sysroot loader) ===
+vault created at /tmp/p7m4-smoke.vyfkLy/home/drac/.drackey/vault
+drackey init/set/get round-trip + wrong-password refusal: OK
+=== dracbox smoke (sysroot loader) ===
+dracbox true + pid-1 + audit: OK
+=== dracfm-tui smoke (sysroot loader) ===
+dracfm-tui --help + non-tty refusal under sysroot loader: OK
+=== dracedit smoke (sysroot loader) ===
+dracedit --help + non-tty refusal under sysroot loader: OK
+=== dracmon-tui + draclog view smoke (sysroot loader) ===
+dracmon-tui --help + non-tty refusal + draclog view --help under sysroot loader: OK
+=== dracpkg tui smoke (sysroot loader) ===
+dracpkg tui --help + non-tty refusal under sysroot loader: OK
+=== dracnet + dracdisk tui smoke (sysroot loader) ===
+dracnet tui + dracdisk tui --help + non-tty refusal under sysroot loader: OK
+=== dracsettings-tui smoke (sysroot loader) ===
+dracsettings-tui --help + non-tty refusal under sysroot loader: OK
+=== dracinit ctl smoke (sysroot loader) ===
+dracinit ctl --help + no-server refusal under sysroot loader: OK
+=== Phase 12 GUI selftests (sysroot loader) ===
+Phase 12 GUI selftests under sysroot loader: OK (dracdesk + dracfm-gui + dracterm + dracstore-gui)
+=== SYSROOT VERIFY DONE ===
+P12M6-SYSROOT-VERIFY3-EXIT=0

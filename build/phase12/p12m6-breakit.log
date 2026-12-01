@@ -1,0 +1,23 @@
+=== case 1: kill shell mid-render ===
+PASS kill: no stale dracdesk/dracwm before start — stale pids=[]
+PASS kill: shell mapped before kill
+PASS kill: dracdesk child present to kill — pids=[1585636]
+FAIL kill: SIGKILL landed (no dracdesk left)
+PASS kill: compositor still alive 5s after shell death — dracwm rc=None
+PASS kill: restart desk-test SESSION-TEST-OK — rc=0
+=== case 2: corrupt .desktop files ===
+PASS corrupt-desktop: 1 valid + 4 skipped reported — DESK-SELFTEST: apps=1 skipped=4
+FAIL corrupt-desktop: exit 0 + DESK-SELFTEST-OK — rc=1
+FAIL corrupt-desktop: frames rendered — 0 PNGs
+=== case 3: bad repo index ===
+PASS bad-index: truncated fails honestly — rc=1 tail=["SELFTEST-FAIL: index load failed: JSON: expected ',' or '}' at 83"]
+PASS bad-index: wrong-schema fails honestly — rc=1 tail=['SELFTEST-FAIL: index load failed: index: index has 1 keys, expected 5 (repo, channel, arch, generated, packages)']
+PASS bad-index: bad-sha256 fails honestly — rc=1 tail=['SELFTEST-FAIL: index load failed: index: package aaa has a bad sha256']
+PASS bad-index: lib bad-index test passes — ['    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.97s', '     Running unittests src/lib.rs (target/debug/build/dracstore-gui/b72328ffe459db82/out/dracstore_gui-b72328ffe459db82)']
+PASS bad-index: bad signature fails closed (dracpkg lib) — ['    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s', '     Running unittests src/lib.rs (target/debug/build/dracpkg/162564609dac610c/out/dracpkg-162564609dac610c)']
+PASS bad-index: tampered pool rejected (dracpkg lib) — ['    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s', '     Running unittests src/lib.rs (target/debug/build/dracpkg/162564609dac610c/out/dracpkg-162564609dac610c)']
+=== case 4: terminal flood ===
+PASS flood: 10,000 lines cap at 1000, render completes — ['    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.50s', '     Running unittests src/lib.rs (target/debug/build/dracterm/8a5ec30afc27e1e3/out/dracterm-8a5ec30afc27e1e3)']
+PASS flood: real PTY selftest still green after flood test — rc=0
+SUMMARY 14/17
+P12M6-BREAKIT-EXIT=1

@@ -1,0 +1,35 @@
+=== sysroot cargo build started 2026-12-01T18:34:26Z ===
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+   Compiling dracterm v0.1.0 (/home/ubuntu/dracos/crates/dracterm)
+   Compiling dracdesk v0.1.0 (/home/ubuntu/dracos/crates/dracdesk)
+    Finished `release` profile [optimized] target(s) in 4m 05s
+=== cargo build exit 0 ===
+dracsh: 1307576 bytes
+drac-coreutils: 1467984 bytes
+dracinit: 919672 bytes
+dracgetty: 481096 bytes
+draclogin: 729120 bytes
+dracdev: 534768 bytes
+draclog: 622192 bytes
+dracbuild: 447808 bytes
+dracpkg: 1606008 bytes
+drackey: 659144 bytes
+dracpol: 708656 bytes
+dracbox: 549664 bytes
+dracnet: 1134536 bytes
+dracdisk: 1109208 bytes
+dracfm-tui: 747112 bytes
+dracedit: 573984 bytes
+dracmon-tui: 660944 bytes
+dracsettings-tui: 937192 bytes
+dracwm: 4753592 bytes
+dracwm-test-client: 1158360 bytes
+dracgreeter: 1587536 bytes
+draclock: 1568144 bytes
+dracsettings-gui: 1405968 bytes
+dracdesk: 1598544 bytes
+dracfm-gui: 1575920 bytes
+dracterm: 1542976 bytes
+dracstore-gui: 1712160 bytes
+SYSROOT BUILD DONE
+P12M6-SYSROOT-BUILD2-EXIT=0

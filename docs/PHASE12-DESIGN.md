@@ -731,3 +731,150 @@ stub, not a terminal (D6).
    not add — later work); the shell path in the
    footer is the host debug path on the VPS, not the guest
    `/bin/dracsh`.
+
+## 3k. M6 recipe — gate (this run)
+
+The Phase 12 gate, following the Phase 11 M7 pattern
+(`docs/PHASE11-REPORT.md` §7). Eight items; the phase is DONE only
+when all eight are green, then `PHASE12-REPORT.md` + commit.
+
+1. **`cargo fmt --check`** — EXIT=0 on the VPS; format on the VPS
+   and pull the formatted files back md5-verified if it is not.
+2. **Workspace host suite** — `cargo test --workspace --no-fail-fast
+   -j2` in screen `dracos-p12m6-suite`, log
+   `build/phase12/p12m6-suite.log`, exit marker
+   `P12M6-SUITE-SCREEN-EXIT`. Count `test result: ok` lines and
+   total passed; 0 failed. (M7 was 965; Phase 12 adds the four new
+   crates' tests.)
+3. **Sysroot build (x86_64)** — `build/phase3/build-sysroot.sh
+   build` in screen. Two script changes first (committed with the
+   gate): the build/verify binary lists gain `dracdesk dracfm-gui
+   dracterm dracstore-gui`, and `step_verify` gains the Phase 12 GUI
+   selftest smokes under the sysroot loader (`--selftest` with
+   `--out-dir` in a temp dir so the milestone frames are untouched;
+   dracterm gets `--shell` = the sysroot dracsh, so the PTY
+   round-trip is sysroot-end-to-end). Before the build, re-run
+   `build/phase11/install-gui-libs-sysroot.sh` with the binary list
+   extended to all eight GUI binaries (idempotent — it only copies
+   what the new crates add; the new crates are pure Rust + libc
+   except dracstore-gui, which needs libxkbcommon from the closure).
+   Cross-arch GUI sysroot build: attempted in design only in M7 and
+   recorded honestly as future work — the same rule applies here:
+   attempt it only if the x86_64 build is green and time allows,
+   and record the result honestly, never claim it.
+4. **Sysroot verify** — `build/phase3/build-sysroot.sh verify` in
+   screen. Linkage + GLIBC max ≤ 2.44 for all 27 binaries incl. the
+   four new ones; host-loader refusal + sysroot-loader smokes incl.
+   the four new GUI selftests (markers `DESK-SELFTEST-OK`,
+   `FM-SELFTEST-OK`, `TERM-SELFTEST-OK`, `STORE-SELFTEST-OK`).
+5. **Break-it** — new `build/phase12/test-p12m6-breakit.py`,
+   modelled on `build/phase11/test-p11m7-breakit.py`:
+   (a) kill the shell mid-render — SIGKILL `dracdesk` while the
+   compositor is compositing, then restart and re-run
+   `--desk-test` to SESSION-TEST-OK (the shell must not wedge
+   the compositor);
+   (b) corrupt `.desktop` file — a directory with 1 valid + N
+   corrupt `.desktop` files (missing Name, missing Exec, empty
+   file, garbage) → the launcher lists 1 app, N skipped, exit 0;
+   (c) bad repo index — `dracstore-gui --index` on a truncated
+   index, a wrong-schema index, and a bad-sha256 index → honest
+   error, exit non-zero, never a crash and never a fake package
+   list; the signature-verified cache path with a bad signature
+   fails closed;
+   (d) terminal flood — 10,000 lines into `dracterm`'s PTY at
+   once → scrollback caps at 1000, no unbounded memory growth,
+   the window still renders and closes cleanly.
+   Each case is a lib test where the behaviour is unit-testable
+   (the flood cap, the corrupt-desktop skip, the bad-index error)
+   plus the driver-level proof where only a live run proves it
+   (the kill-mid-render restart).
+
+   Break-it run 1 was 14/17 and found two real issues, both fixed
+   before the re-run:
+   (a) a killed shell lingered as a zombie — `run_session` only
+   `wait()`ed its children when the session ended, so a SIGKILLed
+   `dracdesk` stayed `<defunct>` under `dracwm` for the rest of
+   the session. Fix: `child.try_wait()` (+ the lock child) on
+   every dispatch-loop iteration — `try_wait` reaps and caches
+   the status, so the final `wait()` stays safe. This is the
+   production loop too (`drm.rs` calls `run_session`), not a
+   test-only path.
+   (b) the selftest hard-coded the M1 fixture counts (5 apps + 2
+   skipped), so the corrupt fixture's honest `apps=1 skipped=4`
+   line failed its own assertion and rendered no frames. Fix:
+   `dracdesk --selftest` gains `--expect-apps N` /
+   `--expect-skipped N` (defaults 5/2); the launcher frame
+   validates against the actual app count, and the "set" filter
+   frame runs only when the fixture has exactly one "set" match,
+   otherwise it is skipped with a note. The driver passes
+   `--expect-apps 1 --expect-skipped 4` for the corrupt fixture.
+   The other three run-1 failures were the same two causes
+   (the corrupt case's exit-0 + frames checks follow from (b)).
+6. **QEMU guest compositor + shell run + PNG** — headless
+   compositor + shell inside the guest: package a guest image
+   (p8 staging + the sysroot-built GUI binaries + the GUI .so
+   closure + DejaVu, following `build/phase12/package-guest-fm.sh`
+   / `package-guest-store.sh`), boot under KVM 512 MB with serial,
+   run `dracwm --session-test` (headless Pixman) plus the shell
+   under it, extract the composited frame, pixel-verify + visually
+   inspect. The guest proves the sysroot-built GUI stack runs on
+   the real dracOS userland, not just the host debug binaries.
+   Guest run 1 was 17/23 (screen `dracos-p12m6-guest`,
+   `P12M6-GUEST-EXIT=1`) and found two real issues, both fixed
+   before the re-run:
+   (a) `dracwm --session-test` / `--desk-test` failed RC=127:
+   `libzstd.so.1: cannot open shared object file` — a transitive
+   dep of libsystemd (with libgcrypt.so.20 and libgpg-error.so.0)
+   that the packager's loader `--list` check had resolved from
+   the HOST /etc/ld.so.cache, so the check passed while the guest
+   had no such lib. Fix: `package-guest-m6.sh` step 5b now
+   completes the closure from the loader's resolved paths —
+   every lib resolving outside the staging is copied in (from
+   the sysroot copy first when one exists — libzstd 1.5.7,
+   libgcrypt, libgpg-error are all from-source in
+   sysroot/usr/lib64 — else the host copy), and the re-run
+   `--list` fails unless every lib resolves from the staging
+   except the guest-provided set from the sysroot lib64. The
+   host-cache false pass is the lesson: a loader `--list` check
+   is only honest when no resolved path lies outside the tree
+   being packaged.
+   (b) `dracterm --selftest` failed RC=1 in the guest:
+   `SELFTEST-FAIL: no dracos$ prompt within 10 s` — dracsh
+   prints `dracos# ` for root and `dracos$ ` otherwise, and the
+   guest selftest runs as root. Fix: `dracterm --selftest` gains
+   `wait_for_any` and accepts `dracos$` or `dracos#` as the
+   prompt needle (host re-test green: lib 20/20 + bin 7/7,
+   `TERM-SELFTEST-OK`, `P12M6-SELFTEST3-EXIT=0`). The other
+   three selftests passed in the guest on run 1 (desk / fm /
+   store), as did boot, login, binaries-present, and clean
+   poweroff — the sysroot-built GUI stack itself loads and runs
+   on the guest libc; only the compositor entry point (a) and
+   the root prompt (b) were missing.
+   (c) Guest run 2 was 19/24: the dracterm selftest now passes in
+   the guest (the root-prompt fix works) and all four selftests
+   are green, but `--session-test` / `--desk-test` failed RC=1
+   with `SESSION-TEST-FAIL: ListeningSocketSource:
+   RuntimeDirNotSet` — Smithay needs `XDG_RUNTIME_DIR` for the
+   Wayland socket, and the guest login shell sets none (on the
+   VPS host it comes from the systemd user session,
+   /run/user/1001). Fix (harness, not product): the driver
+   creates /tmp/xdg-runtime (0700) and exports
+   `XDG_RUNTIME_DIR` before running the compositor. The M7 DRM
+   guest never hit this because dracinit sets the runtime dir
+   for the graphical session; the headless guest driver must do
+   it itself. Run 3: 27/27 (`P12M6-GUEST3-EXIT=0`) — session-test
+   SESSION-TEST-OK, desk-test SESSION-TEST-OK + marker file,
+   all four selftests green in the guest, both frames extracted
+   (session 19,599 B, desk 29,459 B), clean poweroff, QEMU exit
+   0. Gate item 6 GREEN.
+7. **Security review** — read-only scans, the M7 pattern: sysroot
+   tree (0 setuid/setgid files, 0 world-writable files), Phase 12
+   crates (no secrets), guest image extracted read-only (0
+   setuid/setgid / world-writable files; ownership defect recorded
+   honestly if present; any SSH credentials found are identified by
+   fingerprint, never exposed, and removed from staging).
+8. **Report + commit** — `docs/PHASE12-REPORT.md` (gate table with
+   real counts, artefact table with sizes + md5s, debt carried
+   forward) + local commit, no remote, no push. The owner is told
+   only because a phase completed (the watchdog reporting rule) —
+   terse, with real numbers.

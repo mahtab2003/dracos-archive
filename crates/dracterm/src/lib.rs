@@ -930,6 +930,28 @@ mod tests {
     }
 
     #[test]
+    fn flood_ten_thousand_lines_in_one_chunk_caps_scrollback() {
+        // Break-it (Phase 12 M6): a flood — 10,000 lines arriving in
+        // one feed, the shape a runaway program produces — must cap
+        // the scrollback at SCROLLBACK_CAP, evict the oldest lines,
+        // and still render (no unbounded growth, no panic).
+        let mut s = TermState::new(theme(), "dracsh");
+        let mut flood = String::with_capacity(10_000 * 13);
+        for i in 0..10_000 {
+            flood.push_str(&format!("flood {i:04}\n"));
+        }
+        s.feed_bytes(flood.as_bytes());
+        assert_eq!(s.scrollback.len(), SCROLLBACK_CAP);
+        assert!(
+            !s.contains("flood 0000"),
+            "the oldest flood line must be evicted"
+        );
+        assert!(s.contains("flood 9999"));
+        let frame = render(&s, &test_font());
+        assert_eq!(frame.pixels.len(), 1280 * 720);
+    }
+
+    #[test]
     fn feed_bytes_holds_split_utf8() {
         let mut s = TermState::new(theme(), "dracsh");
         let snowman = "☃".as_bytes(); // 3 bytes: E2 98 83

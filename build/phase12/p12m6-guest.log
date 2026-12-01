@@ -1,0 +1,30 @@
+kernel: /home/ubuntu/dracos/images/x86_64/bzImage-6.18.65-dracos
+initrd: /home/ubuntu/dracos/images/x86_64/initramfs-p12m6-6.18.65-dracos.cpio.gz (40601926 B)
+QEMU: qemu-system-x86_64 -enable-kvm -cpu host -m 512 -kernel /home/ubuntu/dracos/images/x86_64/bzImage-6.18.65-dracos -initrd /home/ubuntu/dracos/images/x86_64/initramfs-p12m6-6.18.65-dracos.cpio.gz -append console=ttyS0 panic=-1 -display none -serial unix:/tmp/dracos-p12m6-serial.sock,server,nowait -monitor none -net none
+PASS QEMU started (serial socket up)
+PASS dracinit banner (PID 1)
+PASS boot target multi-user
+PASS issue banner on console
+PASS getty prompt for root
+PASS password prompt for root
+PASS shell for root
+PASS sysroot-built GUI binaries exist in guest
+PASS guest work dir ready
+FAIL dracwm --session-test RC=0 command exited RC=127
+FRAME-PNG /home/ubuntu/dracos/build/phase12/frame-m6-guest-session.png 0 B
+FAIL session frame extracted from guest frame file was 0 B in guest (test never rendered a frame)
+FAIL dracwm --desk-test RC=0 command exited RC=127
+FAIL desk marker file exists (Marker app really launched) command exited RC=1
+FRAME-PNG /home/ubuntu/dracos/build/phase12/frame-m6-guest-desk.png 0 B
+FAIL desk frame extracted from guest frame file was 0 B in guest (test never rendered a frame)
+PASS dracdesk --selftest RC=0 in guest
+PASS dracdesk --selftest RC=0 in guest (output shows DESK-SELFTEST-OK)
+PASS dracfm-gui --selftest RC=0 in guest
+PASS dracfm-gui --selftest RC=0 in guest (output shows FM-SELFTEST-OK)
+FAIL dracterm --selftest RC=0 in guest command exited RC=1
+PASS dracstore-gui --selftest RC=0 in guest
+PASS dracstore-gui --selftest RC=0 in guest (output shows STORE-SELFTEST-OK)
+PASS PID 1 SIGTERM acted on (dracdev stopped)
+PASS clean poweroff (QEMU exit 0)
+SUMMARY 17/23
+P12M6-GUEST-EXIT=1

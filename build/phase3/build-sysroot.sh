@@ -87,7 +87,7 @@ step_build() {
     cargo build --release --workspace 2>&1 | tee "$LOG.build"
   test "${PIPESTATUS[0]}" -eq 0 || { echo "CARGO BUILD FAILED"; exit 1; }
   echo "=== cargo build exit 0 ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui; do
     [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
     echo "$b: $(stat -c %s "$OUT/$b") bytes"
   done
@@ -99,11 +99,11 @@ step_verify() {
   [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== linkage (readelf -d NEEDED) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui; do
     echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui; do
     max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "$b: max $max"
     case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
@@ -342,6 +342,27 @@ EOF
   grep -q "is dracinit (PID 1) running?" "$SMOKE10/status.err" || { echo "dracinit ctl no-server message missing"; cat "$SMOKE10/status.err"; rm -rf "$SMOKE10"; exit 1; }
   echo "dracinit ctl --help + no-server refusal under sysroot loader: OK"
   rm -rf "$SMOKE10"
+  echo "=== Phase 12 GUI selftests (sysroot loader) ==="
+  # Phase 12 M6: the four new GUI apps run their --selftest under the
+  # sysroot loader, writing frames into a temp dir (never the milestone
+  # build/phase12 frames). dracterm gets the sysroot dracsh explicitly,
+  # so the PTY round-trip is sysroot-end-to-end; the store and fm
+  # selftests get a temp fixture dir so nothing lands under the cwd.
+  SMOKE11=$(mktemp -d /tmp/p12m6-smoke.XXXXXX)
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracdesk" --selftest --out-dir "$SMOKE11/desk" > "$SMOKE11/desk.out" 2>&1 \
+    || { echo "dracdesk --selftest smoke FAILED"; cat "$SMOKE11/desk.out"; rm -rf "$SMOKE11"; exit 1; }
+  grep -q "DESK-SELFTEST-OK" "$SMOKE11/desk.out" || { echo "dracdesk selftest marker missing"; cat "$SMOKE11/desk.out"; rm -rf "$SMOKE11"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracfm-gui" --selftest --out-dir "$SMOKE11/fm" --fixture-dir "$SMOKE11/fm-fixture" > "$SMOKE11/fm.out" 2>&1 \
+    || { echo "dracfm-gui --selftest smoke FAILED"; cat "$SMOKE11/fm.out"; rm -rf "$SMOKE11"; exit 1; }
+  grep -q "FM-SELFTEST-OK" "$SMOKE11/fm.out" || { echo "dracfm-gui selftest marker missing"; cat "$SMOKE11/fm.out"; rm -rf "$SMOKE11"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracterm" --selftest --shell "$OUT/dracsh" --out-dir "$SMOKE11/term" > "$SMOKE11/term.out" 2>&1 \
+    || { echo "dracterm --selftest smoke FAILED"; cat "$SMOKE11/term.out"; rm -rf "$SMOKE11"; exit 1; }
+  grep -q "TERM-SELFTEST-OK" "$SMOKE11/term.out" || { echo "dracterm selftest marker missing"; cat "$SMOKE11/term.out"; rm -rf "$SMOKE11"; exit 1; }
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracstore-gui" --selftest --out-dir "$SMOKE11/store" --fixture-dir "$SMOKE11/store-fixture" > "$SMOKE11/store.out" 2>&1 \
+    || { echo "dracstore-gui --selftest smoke FAILED"; cat "$SMOKE11/store.out"; rm -rf "$SMOKE11"; exit 1; }
+  grep -q "STORE-SELFTEST-OK" "$SMOKE11/store.out" || { echo "dracstore-gui selftest marker missing"; cat "$SMOKE11/store.out"; rm -rf "$SMOKE11"; exit 1; }
+  echo "Phase 12 GUI selftests under sysroot loader: OK (dracdesk + dracfm-gui + dracterm + dracstore-gui)"
+  rm -rf "$SMOKE11"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 

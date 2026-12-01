@@ -1,6 +1,10 @@
 #!/bin/bash
-# dracOS Phase 11 M7 — install the GUI shared-library closure into the
-# x86_64 sysroot so dracwm links against it.
+# dracOS Phase 11 M7 (extended Phase 12 M6) — install the GUI
+# shared-library closure into the x86_64 sysroot so dracwm links
+# against it. M6 adds the four Phase 12 GUI binaries (dracdesk,
+# dracfm-gui, dracterm, dracstore-gui) to the ldd union; the script
+# is idempotent (sysroot-provided sonames are skipped), so re-running
+# it only copies what the new crates add.
 #
 # Problem (proven 2026-12-01, build2): the sysroot build links every
 # crate except dracwm. The final dracwm link fails with undefined
@@ -13,7 +17,8 @@
 #
 # Fix (two parts, both in this script + the linker wrapper):
 #   1. This script copies the GUI .so closure (ldd of the host-built
-#      dracwm + test client + greeter + lock) into
+#      GUI binaries — dracwm + test client + greeter + lock + the four
+#      Phase 12 apps) into
 #      $SYSROOT/usr/lib/x86_64-linux-gnu, skipping any soname the
 #      sysroot already provides from source (from-source wins), plus
 #      the .pc files for the libs the -sys build scripts probe
@@ -43,7 +48,7 @@
 # Log: build/phase11/p11m7-gui-libs-sysroot.log
 set -u
 cd ~/dracos
-LOG=build/phase11/p11m7-gui-libs-sysroot.log
+LOG=build/phase11/p12m6-gui-libs-sysroot.log
 mkdir -p build/phase11
 exec > >(tee "$LOG") 2>&1
 echo "=== p11m7 gui-libs-sysroot started $(date -u +%FT%TZ) ==="
@@ -67,9 +72,10 @@ sysroot_has() {
   return 1
 }
 
-# 1. .so closure: union of ldd over the four GUI binaries.
+# 1. .so closure: union of ldd over the eight GUI binaries (Phase 11
+# four + Phase 12 four).
 n_copied=0; n_skipped=0
-for bin in target/debug/dracwm target/debug/dracwm-test-client target/debug/dracgreeter target/debug/draclock; do
+for bin in target/debug/dracwm target/debug/dracwm-test-client target/debug/dracgreeter target/debug/draclock target/debug/dracdesk target/debug/dracfm-gui target/debug/dracterm target/debug/dracstore-gui; do
   [ -x "$bin" ] || { echo "FAIL: $bin missing (build the workspace first)"; exit 1; }
   while read -r _ _ path _; do
     [ -n "$path" ] || continue
@@ -121,4 +127,4 @@ for pc in libseat gbm libdrm pixman-1 xkbcommon wayland-client wayland-server; d
   case "$libs" in *"$DEST"*) ;; *) echo "FAIL: $pc did not resolve to the sysroot dir"; exit 1;; esac
 done
 echo "=== GUI LIBS INSTALLED: $DEST ($(ls "$DEST"/*.so.* 2>/dev/null | wc -l) versioned libs, $(ls "$DEST/pkgconfig"/*.pc 2>/dev/null | wc -l) .pc files) ==="
-echo "P11M7-GUI-LIBS-SYSROOT-EXIT=0"
+echo "P12M6-GUI-LIBS-SYSROOT-EXIT=0"

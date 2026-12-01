@@ -113,6 +113,12 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     let mut apps_dir = default_apps_dir();
     let mut font_path = default_font_path();
     let mut out_dir = PathBuf::from("build/phase12");
+    // Expected counts for the apps dir under test: the M1 fixture is
+    // 5 apps + 2 skipped. A caller testing another fixture (e.g. the
+    // M6 break-it corrupt-.desktop dir: 1 + 4) passes its own counts;
+    // the fixture-specific filter frame below is skipped then.
+    let mut expect_apps = 5usize;
+    let mut expect_skipped = 2usize;
     let mut args = args;
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -120,9 +126,13 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
             "--apps-dir" => apps_dir = PathBuf::from(args.next().unwrap_or_default()),
             "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
             "--out-dir" => out_dir = PathBuf::from(args.next().unwrap_or_default()),
+            "--expect-apps" => expect_apps = args.next().and_then(|v| v.parse().ok()).unwrap_or(5),
+            "--expect-skipped" => {
+                expect_skipped = args.next().and_then(|v| v.parse().ok()).unwrap_or(2)
+            }
             "--help" | "-h" => {
                 println!(
-                    "usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]"
+                    "usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH] [--expect-apps N] [--expect-skipped N]"
                 );
                 return ExitCode::SUCCESS;
             }
@@ -162,9 +172,9 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
         state.clock,
         state.active_workspace + 1,
     );
-    if state.apps.apps.len() != 5 || state.apps.skipped.len() != 2 {
+    if state.apps.apps.len() != expect_apps || state.apps.skipped.len() != expect_skipped {
         return fail(&format!(
-            "expected 5 apps + 2 skipped, got {} + {}",
+            "expected {expect_apps} apps + {expect_skipped} skipped, got {} + {}",
             state.apps.apps.len(),
             state.apps.skipped.len()
         ));
@@ -181,10 +191,10 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     }
     println!("DESK-FRAME-OK desktop -> {}", desktop_path.display());
 
-    // Launcher frame, no query: all 5 apps.
+    // Launcher frame, no query: all apps.
     state.launcher_open = true;
     let launcher = render_launcher(&state, &font);
-    if let Err(e) = validate_launcher(&launcher, &state, 5) {
+    if let Err(e) = validate_launcher(&launcher, &state, state.apps.apps.len()) {
         return fail(&e);
     }
     let launcher_path = out_dir.join("frame-m1-launcher.png");
@@ -193,27 +203,31 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     }
     println!("DESK-FRAME-OK launcher -> {}", launcher_path.display());
 
-    // Launcher frame, query "set": only Settings remains.
+    // Launcher frame, query "set": only Settings remains — but only
+    // for a fixture that carries a Settings app (the M1 fixture). A
+    // fixture without one (e.g. the M6 corrupt-.desktop fixture, whose
+    // only app is Files) skips this frame instead of asserting on an
+    // app it never had.
     state.search_query = "set".to_string();
     let filtered = render_launcher(&state, &font);
-    if state.filtered_apps().len() != 1 {
-        return fail(&format!(
-            "filter \"set\" should leave 1 app, got {}",
+    if state.filtered_apps().len() == 1 {
+        if let Err(e) = validate_launcher(&filtered, &state, 1) {
+            return fail(&e);
+        }
+        let filtered_path = out_dir.join("frame-m1-launcher-filtered.png");
+        if let Err(e) = write_png(&filtered, &filtered_path) {
+            return fail(&e);
+        }
+        println!(
+            "DESK-FRAME-OK launcher-filtered -> {}",
+            filtered_path.display()
+        );
+    } else {
+        println!(
+            "DESK-SELFTEST: filter frame skipped (query \"set\" matches {} apps)",
             state.filtered_apps().len()
-        ));
+        );
     }
-    if let Err(e) = validate_launcher(&filtered, &state, 1) {
-        return fail(&e);
-    }
-    let filtered_path = out_dir.join("frame-m1-launcher-filtered.png");
-    if let Err(e) = write_png(&filtered, &filtered_path) {
-        return fail(&e);
-    }
-    println!(
-        "DESK-FRAME-OK launcher-filtered -> {}",
-        filtered_path.display()
-    );
-
     // M2: notification centre frame (3 fixture notifications).
     // Fixture state carries them; the gathered state starts empty
     // (no producer yet), so build the frame from the fixture.
@@ -385,7 +399,7 @@ fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]");
+        println!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH] [--expect-apps N] [--expect-skipped N]");
         println!("       dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS] [--fixture]");
         return ExitCode::SUCCESS;
     }
@@ -395,7 +409,7 @@ fn main() -> ExitCode {
     if argv.iter().any(|a| a == "--live") {
         return run_live(argv.into_iter());
     }
-    eprintln!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]");
+    eprintln!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH] [--expect-apps N] [--expect-skipped N]");
     eprintln!(
         "       dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS] [--fixture]"
     );

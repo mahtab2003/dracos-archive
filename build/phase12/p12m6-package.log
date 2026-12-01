@@ -1,0 +1,91 @@
+=== p12m6 package started 2026-12-01T18:55:19Z ===
+du: cannot read directory 'build/phase12/rootfs-p12m6/home/drac/.ssh': Permission denied
+du: cannot read directory 'build/phase12/rootfs-p12m6/root': Permission denied
+du: cannot read directory 'build/phase12/rootfs-p12m6/etc/dropbear': Permission denied
+staging copied: 77M
+guest-provided libs present (ld-linux, libc, libm, libgcc_s)
+guest /bin/sh (-> dracsh) + touch (-> drac-coreutils) present (desk marker launch)
+dracwm stripped: 3.2M (release was 4.6M)
+dracwm-test-client stripped: 688K (release was 1.2M)
+dracdesk stripped: 1.2M (release was 1.6M)
+dracfm-gui stripped: 1.1M (release was 1.6M)
+dracterm stripped: 1012K (release was 1.5M)
+dracstore-gui stripped: 1.2M (release was 1.7M)
+  copied: libXau.so.6 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libXau.so.6
+  copied: libXdmcp.so.6 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libXdmcp.so.6
+  copied: libbsd.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libbsd.so.0
+  copied: libcap.so.2 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libcap.so.2
+  copied: libdrm.so.2 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libdrm.so.2
+  copied: libexpat.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libexpat.so.1
+  copied: libffi.so.8 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libffi.so.8
+  copied: libgbm.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libgbm.so.1
+  copied: liblz4.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/liblz4.so.1
+  copied: liblzma.so.5 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/liblzma.so.5
+  copied: libmd.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libmd.so.0
+  copied: libpixman-1.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libpixman-1.so.0
+  copied: libseat.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libseat.so.1
+  copied: libsystemd.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libsystemd.so.0
+  copied: libwayland-server.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libwayland-server.so.0
+  copied: libxcb-randr.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0
+  copied: libxcb.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libxcb.so.1
+  copied: libxkbcommon.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libxkbcommon.so.0
+closure libs copied: 18, skipped (staging-provided): 0
+  NEEDED ok: /usr/bin/dracwm needs libgbm.so.1
+  NEEDED ok: /usr/bin/dracwm needs libseat.so.1
+  NEEDED ok: /usr/bin/dracwm needs libpixman-1.so.0
+  NEEDED ok: /usr/bin/dracwm needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracwm needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracwm needs libm.so.6
+  NEEDED ok: /usr/bin/dracwm needs libc.so.6
+  NEEDED ok: /usr/bin/dracwm needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracwm -> GLIBC_2.39
+  NEEDED ok: /usr/bin/dracwm-test-client needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracwm-test-client needs libc.so.6
+  NEEDED ok: /usr/bin/dracwm-test-client needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracwm-test-client -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracdesk needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracdesk needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracdesk needs libm.so.6
+  NEEDED ok: /usr/bin/dracdesk needs libc.so.6
+  NEEDED ok: /usr/bin/dracdesk needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracdesk -> GLIBC_2.39
+  NEEDED ok: /usr/bin/dracfm-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracfm-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracfm-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracfm-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracfm-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracfm-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracterm needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracterm needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracterm needs libm.so.6
+  NEEDED ok: /usr/bin/dracterm needs libc.so.6
+  NEEDED ok: /usr/bin/dracterm needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracterm -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracstore-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracstore-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracstore-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracstore-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracstore-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracstore-gui -> GLIBC_2.34
+  completed closure: libzstd.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libzstd.so.1
+  completed closure: libgcrypt.so.20 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libgcrypt.so.20
+  completed closure: libgpg-error.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libgpg-error.so.0
+  closure completions for dracwm: 3
+  closure completions for dracwm-test-client: 0
+  closure completions for dracdesk: 0
+  closure completions for dracfm-gui: 0
+  closure completions for dracterm: 0
+  closure completions for dracstore-gui: 0
+  load-check ok: /usr/bin/dracwm (24 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracwm-test-client (2 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracdesk (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracfm-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracterm (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracstore-gui (4 libs, all from staging or guest-provided)
+fonts packaged: 740K	build/phase12/rootfs-p12m6/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf 336K	build/phase12/rootfs-p12m6/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf 
+xkb data packaged: 4.1M
+cpio+gzip exit=0
+initramfs: 42M  md5=a590306173697dfc0fa74dee99469669
+staging entries: 1054
+=== p12m6 package finished 2026-12-01T18:56:21Z ===
+P12M6-PACKAGE-EXIT=0

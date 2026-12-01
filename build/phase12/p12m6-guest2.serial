@@ -1,0 +1,464 @@
+[    0.000000] Linux version 6.18.65-dracos (ubuntu@instance-20260517-1406) (gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0, GNU ld (GNU Binutils) 2.45) #5 SMP PREEMPT_DYNAMIC 2026-11-24
+[    0.000000] Command line: console=ttyS0 panic=-1
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff] usable
+[    0.000000] BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000000f0000-0x00000000000fffff] reserved
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x000000001ffdffff] usable
+[    0.000000] BIOS-e820: [mem 0x000000001ffe0000-0x000000001fffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000feffc000-0x00000000feffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff] reserved
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized
+[    0.000000] SMBIOS 2.8 present.
+[    0.000000] DMI: QEMU Standard PC (i440FX + PIIX, 1996), BIOS 1.15.0-1 04/01/2014
+[    0.000000] DMI: Memory slots populated: 1/1
+[    0.000000] Hypervisor detected: KVM
+[    0.000000] last_pfn = 0x1ffe0 max_arch_pfn = 0x400000000
+[    0.000000] kvm-clock: Using msrs 4b564d01 and 4b564d00
+[    0.000001] kvm-clock: using sched offset of 5206696349 cycles
+[    0.000004] clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+[    0.000008] tsc: Detected 1996.251 MHz processor
+[    0.002499] last_pfn = 0x1ffe0 max_arch_pfn = 0x400000000
+[    0.002813] MTRR map: 4 entries (3 fixed + 1 variable; max 19), built from 8 variable MTRRs
+[    0.002826] x86/PAT: Configuration [0-7]: WB  WC  UC- UC  WB  WP  UC- WT  
+[    0.006236] found SMP MP-table at [mem 0x000f5ba0-0x000f5baf]
+[    0.006252] Using GB pages for direct mapping
+[    0.006434] RAMDISK: [mem 0x1d5f3000-0x1ffdffff]
+[    0.006475] ACPI: Early table checksum verification disabled
+[    0.006480] ACPI: RSDP 0x00000000000F59E0 000014 (v00 BOCHS )
+[    0.006510] ACPI: RSDT 0x000000001FFE18FE 000034 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.006517] ACPI: FACP 0x000000001FFE17B2 000074 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.006545] ACPI: DSDT 0x000000001FFE0040 001772 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.006549] ACPI: FACS 0x000000001FFE0000 000040
+[    0.006552] ACPI: APIC 0x000000001FFE1826 000078 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.006555] ACPI: HPET 0x000000001FFE189E 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.006558] ACPI: WAET 0x000000001FFE18D6 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.006560] ACPI: Reserving FACP table memory at [mem 0x1ffe17b2-0x1ffe1825]
+[    0.006562] ACPI: Reserving DSDT table memory at [mem 0x1ffe0040-0x1ffe17b1]
+[    0.006563] ACPI: Reserving FACS table memory at [mem 0x1ffe0000-0x1ffe003f]
+[    0.006565] ACPI: Reserving APIC table memory at [mem 0x1ffe1826-0x1ffe189d]
+[    0.006566] ACPI: Reserving HPET table memory at [mem 0x1ffe189e-0x1ffe18d5]
+[    0.006567] ACPI: Reserving WAET table memory at [mem 0x1ffe18d6-0x1ffe18fd]
+[    0.007947] No NUMA configuration found
+[    0.007949] Faking a node at [mem 0x0000000000000000-0x000000001ffdffff]
+[    0.007953] NODE_DATA(0) allocated [mem 0x1d5ef800-0x1d5f2fff]
+[    0.008366] Zone ranges:
+[    0.008412]   DMA      [mem 0x0000000000001000-0x0000000000ffffff]
+[    0.008448]   DMA32    [mem 0x0000000001000000-0x000000001ffdffff]
+[    0.008449]   Normal   empty
+[    0.008451] Movable zone start for each node
+[    0.008452] Early memory node ranges
+[    0.008452]   node   0: [mem 0x0000000000001000-0x000000000009efff]
+[    0.008454]   node   0: [mem 0x0000000000100000-0x000000001ffdffff]
+[    0.008456] Initmem setup node 0 [mem 0x0000000000001000-0x000000001ffdffff]
+[    0.010186] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.012111] On node 0, zone DMA: 97 pages in unavailable ranges
+[    0.311916] On node 0, zone DMA32: 32 pages in unavailable ranges
+[    0.313690] ACPI: PM-Timer IO Port: 0x608
+[    0.313740] ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+[    0.313912] IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-23
+[    0.313918] ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+[    0.313920] ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+[    0.313922] ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+[    0.313924] ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+[    0.313925] ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+[    0.313929] ACPI: Using ACPI (MADT) for SMP configuration information
+[    0.313930] ACPI: HPET id: 0x8086a201 base: 0xfed00000
+[    0.313935] TSC deadline timer available
+[    0.313941] CPU topo: Max. logical packages:   1
+[    0.313942] CPU topo: Max. logical dies:       1
+[    0.313943] CPU topo: Max. dies per package:   1
+[    0.313949] CPU topo: Max. threads per core:   1
+[    0.313950] CPU topo: Num. cores per package:     1
+[    0.313951] CPU topo: Num. threads per package:   1
+[    0.313951] CPU topo: Allowing 1 present CPUs plus 0 hotplug CPUs
+[    0.313998] kvm-guest: APIC: eoi() replaced with kvm_guest_apic_eoi_write()
+[    0.314085] PM: hibernation: Registered nosave memory: [mem 0x00000000-0x00000fff]
+[    0.314087] PM: hibernation: Registered nosave memory: [mem 0x0009f000-0x000fffff]
+[    0.314089] [mem 0x20000000-0xfeffbfff] available for PCI devices
+[    0.314091] Booting paravirtualized kernel on KVM
+[    0.314093] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1910969940391419 ns
+[    0.324052] setup_percpu: NR_CPUS:64 nr_cpumask_bits:1 nr_cpu_ids:1 nr_node_ids:1
+[    0.422044] percpu: Embedded 52 pages/cpu s173656 r8192 d31144 u2097152
+[    0.422211] Kernel command line: console=ttyS0 panic=-1
+[    0.422252] random: crng init done
+[    0.422253] printk: log buffer data + meta data: 262144 + 917504 = 1179648 bytes
+[    0.427146] Dentry cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.430615] Inode-cache hash table entries: 32768 (order: 6, 262144 bytes, linear)
+[    0.430769] Fallback order for Node 0: 0 
+[    0.430773] Built 1 zonelists, mobility grouping on.  Total pages: 130942
+[    0.430774] Policy zone: DMA32
+[    0.430776] mem auto-init: stack:off, heap alloc:off, heap free:off
+[    0.432812] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=1, Nodes=1
+[    0.436953] Dynamic Preempt: voluntary
+[    0.437907] rcu: Preemptible hierarchical RCU implementation.
+[    0.437908] rcu: 	RCU restricting CPUs from NR_CPUS=64 to nr_cpu_ids=1.
+[    0.437910] 	Trampoline variant of Tasks RCU enabled.
+[    0.437911] 	Tracing variant of Tasks RCU enabled.
+[    0.437912] rcu: RCU calculated value of scheduler-enlistment delay is 100 jiffies.
+[    0.437913] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=1
+[    0.437919] RCU Tasks: Setting shift to 0 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=1.
+[    0.437921] RCU Tasks Trace: Setting shift to 0 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=1.
+[    0.509220] NR_IRQS: 4352, nr_irqs: 256, preallocated irqs: 16
+[    0.510764] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.510788] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1911260446275000 ns
+[    0.548663] Console: colour VGA+ 80x25
+[    0.548804] printk: legacy console [ttyS0] enabled
+[    2.614485] ACPI: Core revision 20250807
+[    2.616964] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    2.621843] APIC: Switch to symmetric I/O mode setup
+[    2.626074] x2apic enabled
+[    2.629264] APIC: Switched APIC routing to: physical x2apic
+[    2.709409] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    2.712745] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x398cb1e4d56, max_idle_ns: 881590790753 ns
+[    2.718945] Calibrating delay loop (skipped) preset value.. 3992.50 BogoMIPS (lpj=1996251)
+[    2.721238] AMD Zen1 DIV0 bug detected. Disable SMT for full protection.
+[    2.721955] AMD Zen1 FPDSS bug detected, enabling mitigation.
+[    2.724832] Last level iTLB entries: 4KB 512, 2MB 255, 4MB 127
+[    2.724943] Last level dTLB entries: 4KB 512, 2MB 255, 4MB 127, 1GB 0
+[    2.725980] mitigations: Enabled attack vectors: user_kernel, user_user, SMT mitigations: auto
+[    2.726950] Speculative Store Bypass: Mitigation: Speculative Store Bypass disabled via prctl
+[    2.727946] Spectre V2 : Mitigation: Retpolines
+[    2.728949] RETBleed: Mitigation: untrained return thunk
+[    2.729944] Speculative Return Stack Overflow: Mitigation: SMT disabled
+[    2.730946] Spectre V1 : Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+[    2.731947] Spectre V2 : Spectre v2 / SpectreRSB: Filling RSB on context switch and VMEXIT
+[    2.732950] Spectre V2 : Enabling Speculation Barrier for firmware calls
+[    2.734945] active return thunk: retbleed_return_thunk
+[    2.735951] Spectre V2 : mitigation: Enabling conditional Indirect Branch Prediction Barrier
+[    2.737056] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    2.737949] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    2.738946] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    2.739946] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    2.740949] x86/fpu: Enabled xstate features 0x7, context size is 832 bytes, using 'compacted' format.
+[    2.783993] Freeing SMP alternatives memory: 60K
+[    2.784967] pid_max: default: 32768 minimum: 301
+[    2.786125] LSM: initializing lsm=capability,selinux
+[    2.786967] SELinux:  Initializing.
+[    2.788134] VFS: Disk quotas dquot_6.6.0
+[    2.789059] VFS: Dquot-cache hash table entries: 512 (order 0, 4096 bytes)
+[    2.791227] Mount-cache hash table entries: 1024 (order: 1, 8192 bytes, linear)
+[    2.792166] Mountpoint-cache hash table entries: 1024 (order: 1, 8192 bytes, linear)
+[    2.799418] smpboot: CPU0: AMD EPYC 7551 32-Core Processor (family: 0x17, model: 0x1, stepping: 0x2)
+[    2.806057] Performance Events: Fam17h+ core perfctr, AMD PMU driver.
+[    2.806979] ... version:                   0
+[    2.807957] ... bit width:                 48
+[    2.808956] ... generic counters:          6
+[    2.809955] ... generic bitmap:            000000000000003f
+[    2.810965] ... fixed-purpose counters:    0
+[    2.811964] ... fixed-purpose bitmap:      0000000000000000
+[    2.812958] ... value mask:                0000ffffffffffff
+[    2.813956] ... max period:                00007fffffffffff
+[    2.814958] ... global_ctrl mask:          000000000000003f
+[    2.816743] signal: max sigframe size: 1776
+[    2.818317] rcu: Hierarchical SRCU implementation.
+[    2.818956] rcu: 	Max phase no-delay instances is 400.
+[    2.831324] smp: Bringing up secondary CPUs ...
+[    2.831961] smp: Brought up 1 node, 1 CPU
+[    2.832958] smpboot: Total of 1 processors activated (3992.50 BogoMIPS)
+[    2.834488] Memory: 422700K/523768K available (22168K kernel code, 3402K rwdata, 7184K rodata, 3208K init, 672K bss, 97860K reserved, 0K cma-reserved)
+[    2.835997] devtmpfs: initialized
+[    2.839173] posixtimers hash table entries: 512 (order: 1, 8192 bytes, linear)
+[    2.841408] futex hash table entries: 256 (16384 bytes on 1 NUMA nodes, total 16 KiB, linear).
+[    2.842619] PM: RTC time: 18:56:40, date: 2026-12-01
+[    2.845496] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    2.846271] audit: initializing netlink subsys (disabled)
+[    2.847684] thermal_sys: Registered thermal governor 'step_wise'
+[    2.847701] audit: type=2000 audit(1796151397.339:1): state=initialized audit_enabled=0 res=1
+[    2.848982] cpuidle: using governor menu
+[    2.855757] PCI: Using configuration type 1 for base access
+[    2.855965] PCI: Using configuration type 1 for extended access
+[    2.858010] kprobes: kprobe jump-optimization is enabled. All kprobes are optimized if possible.
+[    2.863999] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    2.864957] HugeTLB: 28 KiB vmemmap can be freed for a 2.00 MiB page
+[    2.887955] raid6: avx2x4   gen() 13643 MB/s
+[    2.905957] raid6: avx2x2   gen() 11340 MB/s
+[    2.923956] raid6: avx2x1   gen() 11922 MB/s
+[    2.924956] raid6: using algorithm avx2x4 gen() 13643 MB/s
+[    2.942957] raid6: .... xor() 5698 MB/s, rmw enabled
+[    2.943958] raid6: using avx2x2 recovery algorithm
+[    3.019206] ACPI: Added _OSI(Module Device)
+[    3.021027] ACPI: Added _OSI(Processor Device)
+[    3.022991] ACPI: Added _OSI(Processor Aggregator Device)
+[    3.029101] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    3.035296] ACPI: Interpreter enabled
+[    3.037040] ACPI: PM: (supports S0 S3 S4 S5)
+[    3.038966] ACPI: Using IOAPIC for interrupt routing
+[    3.041078] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    3.041956] PCI: Using E820 reservations for host bridge windows
+[    3.045246] ACPI: Enabled 2 GPEs in block 00 to 0F
+[    3.064433] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    3.065992] acpi PNP0A03:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments MSI HPX-Type3]
+[    3.068268] PCI host bridge to bus 0000:00
+[    3.069963] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    3.071979] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    3.073982] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    3.076025] pci_bus 0000:00: root bus resource [mem 0x20000000-0xfebfffff window]
+[    3.077993] pci_bus 0000:00: root bus resource [mem 0x100000000-0x17fffffff window]
+[    3.079966] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    3.082716] pci 0000:00:00.0: [8086:1237] type 00 class 0x060000 conventional PCI endpoint
+[    3.092934] pci 0000:00:01.0: [8086:7000] type 00 class 0x060100 conventional PCI endpoint
+[    3.098814] pci 0000:00:01.1: [8086:7010] type 00 class 0x010180 conventional PCI endpoint
+[    3.100807] pci 0000:00:01.1: BAR 4 [io  0xc000-0xc00f]
+[    3.101112] pci 0000:00:01.1: BAR 0 [io  0x01f0-0x01f7]: legacy IDE quirk
+[    3.101957] pci 0000:00:01.1: BAR 1 [io  0x03f6]: legacy IDE quirk
+[    3.102969] pci 0000:00:01.1: BAR 2 [io  0x0170-0x0177]: legacy IDE quirk
+[    3.103958] pci 0000:00:01.1: BAR 3 [io  0x0376]: legacy IDE quirk
+[    3.111007] pci 0000:00:01.3: [8086:7113] type 00 class 0x068000 conventional PCI endpoint
+[    3.118382] pci 0000:00:01.3: quirk: [io  0x0600-0x063f] claimed by PIIX4 ACPI
+[    3.118992] pci 0000:00:01.3: quirk: [io  0x0700-0x070f] claimed by PIIX4 SMB
+[    3.120989] pci 0000:00:02.0: [1234:1111] type 00 class 0x030000 conventional PCI endpoint
+[    3.126279] pci 0000:00:02.0: BAR 0 [mem 0xfd000000-0xfdffffff pref]
+[    3.127028] pci 0000:00:02.0: BAR 2 [mem 0xfebf0000-0xfebf0fff]
+[    3.128084] pci 0000:00:02.0: ROM [mem 0xfebe0000-0xfebeffff pref]
+[    3.141513] pci 0000:00:02.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    3.184609] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    3.185294] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    3.187386] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    3.189594] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    3.190237] ACPI: PCI: Interrupt link LNKS configured for IRQ 9
+[    3.202560] iommu: Default domain type: Translated
+[    3.202959] iommu: DMA domain TLB invalidation policy: lazy mode
+[    3.212733] SCSI subsystem initialized
+[    3.219640] ACPI: bus type USB registered
+[    3.222871] usbcore: registered new interface driver usbfs
+[    3.223064] usbcore: registered new interface driver hub
+[    3.226796] usbcore: registered new device driver usb
+[    3.227477] pps_core: LinuxPPS API ver. 1 registered
+[    3.227962] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    3.232245] PTP clock support registered
+[    3.234800] Advanced Linux Sound Architecture Driver Initialized.
+[    3.245333] NetLabel: Initializing
+[    3.245956] NetLabel:  domain hash size = 128
+[    3.246957] NetLabel:  protocols = UNLABELED CIPSOv4 CALIPSO
+[    3.248257] NetLabel:  unlabeled traffic allowed by default
+[    3.254100] PCI: Using ACPI for IRQ routing
+[    3.258138] pci 0000:00:02.0: vgaarb: setting as boot VGA device
+[    3.258939] pci 0000:00:02.0: vgaarb: bridge control possible
+[    3.258939] pci 0000:00:02.0: vgaarb: VGA device added: decodes=io+mem,owns=io+mem,locks=none
+[    3.258966] vgaarb: loaded
+[    3.270859] hpet0: at MMIO 0xfed00000, IRQs 2, 8, 0
+[    3.271957] hpet0: 3 comparators, 64-bit 100.000000 MHz counter
+[    3.278699] clocksource: Switched to clocksource kvm-clock
+[    3.602403] pnp: PnP ACPI init
+[    3.657026] pnp: PnP ACPI: found 5 devices
+[    3.677308] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    3.682216] NET: Registered PF_INET protocol family
+[    3.685939] IP idents hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    3.761766] tcp_listen_portaddr_hash hash table entries: 256 (order: 0, 4096 bytes, linear)
+[    3.766012] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    3.769970] TCP established hash table entries: 4096 (order: 3, 32768 bytes, linear)
+[    3.858041] TCP bind hash table entries: 4096 (order: 5, 131072 bytes, linear)
+[    3.863383] TCP: Hash tables configured (established 4096 bind 4096)
+[    3.868567] UDP hash table entries: 256 (order: 2, 16384 bytes, linear)
+[    3.872410] UDP-Lite hash table entries: 256 (order: 2, 16384 bytes, linear)
+[    3.957606] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    3.965309] RPC: Registered named UNIX socket transport module.
+[    3.968490] RPC: Registered udp transport module.
+[    3.970854] RPC: Registered tcp transport module.
+[    4.055489] RPC: Registered tcp-with-tls transport module.
+[    4.058224] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    4.063250] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    4.066350] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    4.154878] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    4.158550] pci_bus 0000:00: resource 7 [mem 0x20000000-0xfebfffff window]
+[    4.163284] pci_bus 0000:00: resource 8 [mem 0x100000000-0x17fffffff window]
+[    4.167246] pci 0000:00:01.0: PIIX3: Enabling Passive Release
+[    4.170475] pci 0000:00:00.0: Limiting direct PCI/PCI transfers
+[    4.174490] PCI: CLS 0 bytes, default 64
+[    4.177849] Trying to unpack rootfs image as initramfs...
+[    4.181526] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x398cb1e4d56, max_idle_ns: 881590790753 ns
+[    4.360860] Initialise system trusted keyrings
+[    4.366549] workingset: timestamp_bits=56 max_order=17 bucket_order=0
+[    4.377126] NFS: Registering the id_resolver key type
+[    4.382366] Key type id_resolver registered
+[    4.387233] Key type id_legacy registered
+[    4.392092] SGI XFS with security attributes, scrub, repair, no debug enabled
+[    4.402218] 9p: Installing v9fs 9p2000 file system support
+[    4.574513] xor: automatically using best checksumming function   avx       
+[    4.578228] Key type asymmetric registered
+[    4.580293] Asymmetric key parser 'x509' registered
+[    4.582918] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 251)
+[    4.586851] io scheduler mq-deadline registered
+[    4.655626] io scheduler kyber registered
+[    4.755296] input: Power Button as /devices/platform/LNXPWRBN:00/input/input0
+[    4.759372] ACPI: button: Power Button [PWRF]
+[    4.763740] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[    4.776065] 00:04: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[    4.792234] Non-volatile memory driver v1.3
+[    4.794316] Linux agpgart interface v0.103
+[    4.802255] ACPI: bus type drm_connector registered
+[    4.883348] brd: module loaded
+[    5.069402] loop: module loaded
+[    5.076753] zram: Added device: zram0
+[    5.257739] scsi host0: ata_piix
+[    5.264986] scsi host1: ata_piix
+[    5.269676] ata1: PATA max MWDMA2 cmd 0x1f0 ctl 0x3f6 bmdma 0xc000 irq 14 lpm-pol 0
+[    5.273778] ata2: PATA max MWDMA2 cmd 0x170 ctl 0x376 bmdma 0xc008 irq 15 lpm-pol 0
+[    5.289485] wireguard: WireGuard 1.0.0 loaded. See www.wireguard.com for information.
+[    5.357105] wireguard: Copyright (C) 2015-2019 Jason A. Donenfeld <Jason@zx2c4.com>. All Rights Reserved.
+[    5.454550] ata2: found unknown device (class 0)
+[    5.460359] tun: Universal TUN/TAP device driver, 1.6
+[    5.464607] e100: Intel(R) PRO/100 Network Driver
+[    5.467010] e100: Copyright(c) 1999-2006 Intel Corporation
+[    5.470005] ata2.00: ATAPI: QEMU DVD-ROM, 2.5+, max UDMA/100
+[    5.554807] e1000: Intel(R) PRO/1000 Network Driver
+[    5.557244] e1000: Copyright (c) 1999-2006 Intel Corporation.
+[    5.562228] e1000e: Intel(R) PRO/1000 Network Driver
+[    5.564763] e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+[    5.573513] sky2: driver version 1.30
+[    5.755078] mac80211_hwsim: initializing netlink
+[    5.772975] scsi 1:0:0:0: CD-ROM            QEMU     QEMU DVD-ROM     2.5+ PQ: 0 ANSI: 5
+[    5.796781] usbcore: registered new interface driver usblp
+[    5.854208] sr 1:0:0:0: [sr0] scsi3-mmc drive: 4x/4x cd/rw xa/form2 tray
+[    5.857748] usbcore: registered new interface driver usb-storage
+[    5.861764] i8042: PNP: PS/2 Controller [PNP0303:KBD,PNP0f13:MOU] at 0x60,0x64 irq 1,12
+[    5.869449] serio: i8042 KBD port at 0x60,0x64 irq 1
+[    5.872188] serio: i8042 AUX port at 0x60,0x64 irq 12
+[    6.054617] rtc_cmos PNP0B00:00: RTC can wake from S4
+[    6.061779] input: AT Translated Set 2 keyboard as /devices/platform/i8042/serio0/input/input1
+[    6.067614] rtc_cmos PNP0B00:00: registered as rtc0
+[    6.071242] rtc_cmos PNP0B00:00: alarms up to one day, y3k, 242 bytes nvram, hpet irqs
+[    6.156176] hpet: Lost 5 RTC interrupts
+[    6.258738] cdrom: Uniform CD-ROM driver Revision: 3.20
+[    6.263016] device-mapper: ioctl: 4.50.0-ioctl (2025-04-28) initialised: dm-devel@lists.linux.dev
+[    6.268610] hid: raw HID events driver (C) Jiri Kosina
+[    6.275879] sr 1:0:0:0: Attached scsi generic sg0 type 5
+[    6.357910] usbcore: registered new interface driver usbhid
+[    6.360740] usbhid: USB HID core driver
+[    6.389230] Initializing XFRM netlink socket
+[    6.394613] NET: Registered PF_INET6 protocol family
+[    6.461963] Segment Routing with IPv6
+[    6.468467] In-situ OAM (IOAM) with IPv6
+[    6.474063] sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+[    6.483400] NET: Registered PF_PACKET protocol family
+[    6.490358] 9pnet: Installing 9P2000 support
+[    6.495433] Key type dns_resolver registered
+[    6.655655] IPI shorthand broadcast: enabled
+[    6.676592] registered taskstats version 1
+[    6.678808] Loading compiled-in X.509 certificates
+[    6.685521] input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input3
+[    6.765082] Demotion targets for Node 0: null
+[    6.770310] Btrfs loaded, zoned=no, fsverity=no
+[    6.773056] PM:   Magic number: 6:911:947
+[    6.775247] tty tty4: hash matches
+[    6.779206] netconsole: network logging started
+[    6.784651] cfg80211: Loading compiled-in X.509 certificates for regulatory database
+[   13.183413] Freeing initrd memory: 42932K
+[   13.198886] Loaded X.509 cert 'sforshee: 00b28ddf47aef9cea7'
+[   13.256327] Loaded X.509 cert 'wens: 61c038651aabdcf94bd0ac7ff06c7248db18c600'
+[   13.260339] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[   13.264866] Unstable clock detected, switching default tracing clock to "global"
+[   13.264866] If you want to keep using the local clock, then add:
+[   13.264866]   "trace_clock=local"
+[   13.264866] on the kernel command line
+[   13.362386] cfg80211: failed to load regulatory.db
+[   13.365568] ALSA device list:
+[   13.367196]   No soundcards found.
+[   13.480598] Freeing unused kernel image (initmem) memory: 3208K
+[   13.483748] Write protecting the kernel read-only data: 30720k
+[   13.491287] Freeing unused kernel image (text/rodata gap) memory: 356K
+[   13.564009] Freeing unused kernel image (rodata/data gap) memory: 1008K
+[   13.689980] x86/mm: Checked W+X mappings: passed, no W+X pages found.
+[   13.692311] Run /init as init process
+2026-12-01T18:56:48.190201Z [INFO] dracinit: dracOS dracinit 0.1.0 starting (PID 1)
+2026-12-01T18:56:48.193844Z [INFO] dracinit: mounted /proc (proc)
+2026-12-01T18:56:48.249055Z [INFO] dracinit: mounted /sys (sysfs)
+2026-12-01T18:56:48.251921Z [INFO] dracinit: mounted /dev/pts (devpts)
+2026-12-01T18:56:48.254590Z [INFO] dracinit: mounted /run (tmpfs)
+2026-12-01T18:56:48.257186Z [INFO] dracinit: /var/run ready
+2026-12-01T18:56:48.263735Z [INFO] dracinit: loopback lo up
+2026-12-01T18:56:48.263972Z [INFO] dracinit: boot target=multi-user.target rescue=false log=INFO
+2026-12-01T18:56:48.264037Z [WARN] dracinit: sysupgrade boot-check failed (cannot run "/usr/bin/dracpkg": No such file or directory (os error 2)) — continuing boot
+2026-12-01T18:56:48.264666Z [INFO] dracinit: loaded 7 unit file(s) from /etc/dracinit/services
+2026-12-01T18:56:48.264727Z [INFO] dracinit: starting 5 service(s)
+[   13.883790] zram0: detected capacity change from 0 to 473416
+[   13.980238] Adding 236704k swap on /dev/zram0.  Priority:-2 extents:1 across:236704k SS
+2026-12-01T18:56:48.476271Z [INFO] dracinit: zram.service finished (oneshot, exit 0)
+dracOS 0.3.0 (Phase 3) test image
+
+2026-12-01T18:56:48.553102Z [INFO] dracinit: all services started — supervisingdracos login: 
+root
+Password: 2026-12-01T18:56:48.572655Z [INFO] dracinit: sysupgrade confirm-boot: no sysupgrade pending
+2026-12-01T18:56:48.576053Z [INFO] dracinit: control channel listening on /run/dracinit.sock
+
+[Kdracos# [Kdracos# e[Kdracos# ec[Kdracos# ech[Kdracos# echo[Kdracos# echo [Kdracos# echo R[Kdracos# echo RO[Kdracos# echo ROO[Kdracos# echo ROOT[Kdracos# echo ROOT_[Kdracos# echo ROOT_O[Kdracos# echo ROOT_OK
+ROOT_OK
+[Kdracos# [Kdracos# l[Kdracos# ls[Kdracos# ls [Kdracos# ls -[Kdracos# ls -l[Kdracos# ls -l [Kdracos# ls -l /[Kdracos# ls -l /u[Kdracos# ls -l /us[Kdracos# ls -l /usr[Kdracos# ls -l /usr/[Kdracos# ls -l /usr/b[Kdracos# ls -l /usr/bi[Kdracos# ls -l /usr/bin[Kdracos# ls -l /usr/bin/[Kdracos# ls -l /usr/bin/d[Kdracos# ls -l /usr/bin/dr[Kdracos# ls -l /usr/bin/dra[Kdracos# ls -l /usr/bin/drac[Kdracos# ls -l /usr/bin/dracw[Kdracos# ls -l /usr/bin/dracwm[Kdracos# ls -l /usr/bin/dracwm [Kdracos# ls -l /usr/bin/dracwm /[Kdracos# ls -l /usr/bin/dracwm /u[Kdracos# ls -l /usr/bin/dracwm /us[Kdracos# ls -l /usr/bin/dracwm /usr[Kdracos# ls -l /usr/bin/dracwm /usr/[Kdracos# ls -l /usr/bin/dracwm /usr/b[Kdracos# ls -l /usr/bin/dracwm /usr/bi[Kdracos# ls -l /usr/bin/dracwm /usr/bin[Kdracos# ls -l /usr/bin/dracwm /usr/bin/[Kdracos# ls -l /usr/bin/dracwm /usr/bin/d[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dr[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dra[Kdracos# ls -l /usr/bin/dracwm /usr/bin/drac[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracw[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-t[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-te[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-tes[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-c[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-cl[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-cli[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-clie[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-clien[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client [Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /u[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /us[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/b[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bi[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/d[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dr[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dra[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/drac[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracd[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracde[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdes[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk [Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /u[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /us[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/b[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bi[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/d[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dr[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dra[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/drac[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracf[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-g[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gu[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui [Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /u[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /us[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/b[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bi[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/d[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dr[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dra[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/drac[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dract[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracte[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracter[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm [Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /u[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /us[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/b[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bi[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/d[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dr[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dra[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/drac[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dracs[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dracst[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dracsto[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dracstor[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dracstore[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dracstore-[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dracstore-g[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dracstore-gu[Kdracos# ls -l /usr/bin/dracwm /usr/bin/dracwm-test-client /usr/bin/dracdesk /usr/bin/dracfm-gui /usr/bin/dracterm /usr/bin/dracstore-gui
+-rwxr-xr-x 1 root 1001 1156064 Dec  1 18:55 /usr/bin/dracdesk
+-rwxr-xr-x 1 root 1001 1061848 Dec  1 18:55 /usr/bin/dracfm-gui
+-rwxr-xr-x 1 root 1001 1172544 Dec  1 18:55 /usr/bin/dracstore-gui
+-rwxr-xr-x 1 root 1001 1033176 Dec  1 18:55 /usr/bin/dracterm
+-rwxr-xr-x 1 root 1001 3279608 Dec  1 18:55 /usr/bin/dracwm
+-rwxr-xr-x 1 root 1001  701392 Dec  1 18:55 /usr/bin/dracwm-test-client
+[Kdracos# [Kdracos# e[Kdracos# ex[Kdracos# exp[Kdracos# expo[Kdracos# expor[Kdracos# export[Kdracos# export [Kdracos# export L[Kdracos# export LD[Kdracos# export LD_[Kdracos# export LD_L[Kdracos# export LD_LI[Kdracos# export LD_LIB[Kdracos# export LD_LIBR[Kdracos# export LD_LIBRA[Kdracos# export LD_LIBRAR[Kdracos# export LD_LIBRARY[Kdracos# export LD_LIBRARY_[Kdracos# export LD_LIBRARY_P[Kdracos# export LD_LIBRARY_PA[Kdracos# export LD_LIBRARY_PAT[Kdracos# export LD_LIBRARY_PATH[Kdracos# export LD_LIBRARY_PATH=[Kdracos# export LD_LIBRARY_PATH=/[Kdracos# export LD_LIBRARY_PATH=/l[Kdracos# export LD_LIBRARY_PATH=/li[Kdracos# export LD_LIBRARY_PATH=/lib[Kdracos# export LD_LIBRARY_PATH=/lib6[Kdracos# export LD_LIBRARY_PATH=/lib64
+[Kdracos# [Kdracos# m[Kdracos# mk[Kdracos# mkd[Kdracos# mkdi[Kdracos# mkdir[Kdracos# mkdir [Kdracos# mkdir -[Kdracos# mkdir -p[Kdracos# mkdir -p [Kdracos# mkdir -p /[Kdracos# mkdir -p /t[Kdracos# mkdir -p /tm[Kdracos# mkdir -p /tmp[Kdracos# mkdir -p /tmp/[Kdracos# mkdir -p /tmp/g[Kdracos# mkdir -p /tmp/gu[Kdracos# mkdir -p /tmp/gue[Kdracos# mkdir -p /tmp/gues[Kdracos# mkdir -p /tmp/guest[Kdracos# mkdir -p /tmp/guest-[Kdracos# mkdir -p /tmp/guest-m[Kdracos# mkdir -p /tmp/guest-m6[Kdracos# mkdir -p /tmp/guest-m6 [Kdracos# mkdir -p /tmp/guest-m6 &[Kdracos# mkdir -p /tmp/guest-m6 &&[Kdracos# mkdir -p /tmp/guest-m6 && [Kdracos# mkdir -p /tmp/guest-m6 && c[Kdracos# mkdir -p /tmp/guest-m6 && cd[Kdracos# mkdir -p /tmp/guest-m6 && cd [Kdracos# mkdir -p /tmp/guest-m6 && cd /[Kdracos# mkdir -p /tmp/guest-m6 && cd /t[Kdracos# mkdir -p /tmp/guest-m6 && cd /tm[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/g[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/gu[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/gue[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/gues[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-m[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-m6[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-m6 [Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-m6 &[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-m6 &&[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-m6 && [Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-m6 && p[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-m6 && pw[Kdracos# mkdir -p /tmp/guest-m6 && cd /tmp/guest-m6 && pwd
+/tmp/guest-m6
+[Kdracos# [Kdracos# /[Kdracos# /u[Kdracos# /us[Kdracos# /usr[Kdracos# /usr/[Kdracos# /usr/b[Kdracos# /usr/bi[Kdracos# /usr/bin[Kdracos# /usr/bin/[Kdracos# /usr/bin/d[Kdracos# /usr/bin/dr[Kdracos# /usr/bin/dra[Kdracos# /usr/bin/drac[Kdracos# /usr/bin/dracw[Kdracos# /usr/bin/dracwm[Kdracos# /usr/bin/dracwm [Kdracos# /usr/bin/dracwm -[Kdracos# /usr/bin/dracwm --[Kdracos# /usr/bin/dracwm --s[Kdracos# /usr/bin/dracwm --se[Kdracos# /usr/bin/dracwm --ses[Kdracos# /usr/bin/dracwm --sess[Kdracos# /usr/bin/dracwm --sessi[Kdracos# /usr/bin/dracwm --sessio[Kdracos# /usr/bin/dracwm --session[Kdracos# /usr/bin/dracwm --session-[Kdracos# /usr/bin/dracwm --session-t[Kdracos# /usr/bin/dracwm --session-te[Kdracos# /usr/bin/dracwm --session-tes[Kdracos# /usr/bin/dracwm --session-test[Kdracos# /usr/bin/dracwm --session-test;[Kdracos# /usr/bin/dracwm --session-test; [Kdracos# /usr/bin/dracwm --session-test; e[Kdracos# /usr/bin/dracwm --session-test; ec[Kdracos# /usr/bin/dracwm --session-test; ech[Kdracos# /usr/bin/dracwm --session-test; echo[Kdracos# /usr/bin/dracwm --session-test; echo [Kdracos# /usr/bin/dracwm --session-test; echo R[Kdracos# /usr/bin/dracwm --session-test; echo RC[Kdracos# /usr/bin/dracwm --session-test; echo RC=[Kdracos# /usr/bin/dracwm --session-test; echo RC=$[Kdracos# /usr/bin/dracwm --session-test; echo RC=$?
+SESSION-TEST-FAIL: ListeningSocketSource: RuntimeDirNotSet
+RC=1
+[Kdracos# [Kdracos# e[Kdracos# ec[Kdracos# ech[Kdracos# echo[Kdracos# echo [Kdracos# echo P[Kdracos# echo PN[Kdracos# echo PNG[Kdracos# echo PNG-[Kdracos# echo PNG-B[Kdracos# echo PNG-B6[Kdracos# echo PNG-B64[Kdracos# echo PNG-B64-[Kdracos# echo PNG-B64-B[Kdracos# echo PNG-B64-BE[Kdracos# echo PNG-B64-BEG[Kdracos# echo PNG-B64-BEGI[Kdracos# echo PNG-B64-BEGIN
+PNG-B64-BEGIN
+[Kdracos# [Kdracos# b[Kdracos# ba[Kdracos# bas[Kdracos# base[Kdracos# base6[Kdracos# base64[Kdracos# base64 [Kdracos# base64 /[Kdracos# base64 /t[Kdracos# base64 /tm[Kdracos# base64 /tmp[Kdracos# base64 /tmp/[Kdracos# base64 /tmp/g[Kdracos# base64 /tmp/gu[Kdracos# base64 /tmp/gue[Kdracos# base64 /tmp/gues[Kdracos# base64 /tmp/guest[Kdracos# base64 /tmp/guest-[Kdracos# base64 /tmp/guest-m[Kdracos# base64 /tmp/guest-m6[Kdracos# base64 /tmp/guest-m6/[Kdracos# base64 /tmp/guest-m6/f[Kdracos# base64 /tmp/guest-m6/fr[Kdracos# base64 /tmp/guest-m6/fra[Kdracos# base64 /tmp/guest-m6/fram[Kdracos# base64 /tmp/guest-m6/frame[Kdracos# base64 /tmp/guest-m6/frame-[Kdracos# base64 /tmp/guest-m6/frame-m[Kdracos# base64 /tmp/guest-m6/frame-m2[Kdracos# base64 /tmp/guest-m6/frame-m2-[Kdracos# base64 /tmp/guest-m6/frame-m2-c[Kdracos# base64 /tmp/guest-m6/frame-m2-co[Kdracos# base64 /tmp/guest-m6/frame-m2-com[Kdracos# base64 /tmp/guest-m6/frame-m2-comp[Kdracos# base64 /tmp/guest-m6/frame-m2-compo[Kdracos# base64 /tmp/guest-m6/frame-m2-compos[Kdracos# base64 /tmp/guest-m6/frame-m2-composi[Kdracos# base64 /tmp/guest-m6/frame-m2-composit[Kdracos# base64 /tmp/guest-m6/frame-m2-composite[Kdracos# base64 /tmp/guest-m6/frame-m2-composited[Kdracos# base64 /tmp/guest-m6/frame-m2-composited.[Kdracos# base64 /tmp/guest-m6/frame-m2-composited.p[Kdracos# base64 /tmp/guest-m6/frame-m2-composited.pn[Kdracos# base64 /tmp/guest-m6/frame-m2-composited.png
+base64: /tmp/guest-m6/frame-m2-composited.png: No such file or directory
+[Kdracos# [Kdracos# e[Kdracos# ec[Kdracos# ech[Kdracos# echo[Kdracos# echo [Kdracos# echo P[Kdracos# echo PN[Kdracos# echo PNG[Kdracos# echo PNG-[Kdracos# echo PNG-B[Kdracos# echo PNG-B6[Kdracos# echo PNG-B64[Kdracos# echo PNG-B64-[Kdracos# echo PNG-B64-E[Kdracos# echo PNG-B64-EN[Kdracos# echo PNG-B64-END
+PNG-B64-END
+[Kdracos# [Kdracos# /[Kdracos# /u[Kdracos# /us[Kdracos# /usr[Kdracos# /usr/[Kdracos# /usr/b[Kdracos# /usr/bi[Kdracos# /usr/bin[Kdracos# /usr/bin/[Kdracos# /usr/bin/d[Kdracos# /usr/bin/dr[Kdracos# /usr/bin/dra[Kdracos# /usr/bin/drac[Kdracos# /usr/bin/dracw[Kdracos# /usr/bin/dracwm[Kdracos# /usr/bin/dracwm [Kdracos# /usr/bin/dracwm -[Kdracos# /usr/bin/dracwm --[Kdracos# /usr/bin/dracwm --d[Kdracos# /usr/bin/dracwm --de[Kdracos# /usr/bin/dracwm --des[Kdracos# /usr/bin/dracwm --desk[Kdracos# /usr/bin/dracwm --desk-[Kdracos# /usr/bin/dracwm --desk-t[Kdracos# /usr/bin/dracwm --desk-te[Kdracos# /usr/bin/dracwm --desk-tes[Kdracos# /usr/bin/dracwm --desk-test[Kdracos# /usr/bin/dracwm --desk-test;[Kdracos# /usr/bin/dracwm --desk-test; [Kdracos# /usr/bin/dracwm --desk-test; e[Kdracos# /usr/bin/dracwm --desk-test; ec[Kdracos# /usr/bin/dracwm --desk-test; ech[Kdracos# /usr/bin/dracwm --desk-test; echo[Kdracos# /usr/bin/dracwm --desk-test; echo [Kdracos# /usr/bin/dracwm --desk-test; echo R[Kdracos# /usr/bin/dracwm --desk-test; echo RC[Kdracos# /usr/bin/dracwm --desk-test; echo RC=[Kdracos# /usr/bin/dracwm --desk-test; echo RC=$[Kdracos# /usr/bin/dracwm --desk-test; echo RC=$?
+DESK-TEST-DIR=/tmp/dracdesk-desk-test
+DESK-TEST-FAIL: ListeningSocketSource: RuntimeDirNotSet
+RC=1
+[Kdracos# [Kdracos# l[Kdracos# ls[Kdracos# ls [Kdracos# ls /[Kdracos# ls /t[Kdracos# ls /tm[Kdracos# ls /tmp[Kdracos# ls /tmp/[Kdracos# ls /tmp/d[Kdracos# ls /tmp/dr[Kdracos# ls /tmp/dra[Kdracos# ls /tmp/drac[Kdracos# ls /tmp/dracd[Kdracos# ls /tmp/dracde[Kdracos# ls /tmp/dracdes[Kdracos# ls /tmp/dracdesk[Kdracos# ls /tmp/dracdesk-[Kdracos# ls /tmp/dracdesk-d[Kdracos# ls /tmp/dracdesk-de[Kdracos# ls /tmp/dracdesk-des[Kdracos# ls /tmp/dracdesk-desk[Kdracos# ls /tmp/dracdesk-desk-[Kdracos# ls /tmp/dracdesk-desk-t[Kdracos# ls /tmp/dracdesk-desk-te[Kdracos# ls /tmp/dracdesk-desk-tes[Kdracos# ls /tmp/dracdesk-desk-test[Kdracos# ls /tmp/dracdesk-desk-test/[Kdracos# ls /tmp/dracdesk-desk-test/m[Kdracos# ls /tmp/dracdesk-desk-test/ma[Kdracos# ls /tmp/dracdesk-desk-test/mar[Kdracos# ls /tmp/dracdesk-desk-test/mark[Kdracos# ls /tmp/dracdesk-desk-test/marke[Kdracos# ls /tmp/dracdesk-desk-test/marker[Kdracos# ls /tmp/dracdesk-desk-test/marker-[Kdracos# ls /tmp/dracdesk-desk-test/marker-r[Kdracos# ls /tmp/dracdesk-desk-test/marker-ra[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran;[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; [Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; e[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; ec[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; ech[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; echo[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; echo [Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; echo R[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; echo RC[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; echo RC=[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; echo RC=$[Kdracos# ls /tmp/dracdesk-desk-test/marker-ran; echo RC=$?
+ls: /tmp/dracdesk-desk-test/marker-ran: No such file or directory
+RC=1
+[Kdracos# [Kdracos# e[Kdracos# ec[Kdracos# ech[Kdracos# echo[Kdracos# echo [Kdracos# echo P[Kdracos# echo PN[Kdracos# echo PNG[Kdracos# echo PNG-[Kdracos# echo PNG-B[Kdracos# echo PNG-B6[Kdracos# echo PNG-B64[Kdracos# echo PNG-B64-[Kdracos# echo PNG-B64-B[Kdracos# echo PNG-B64-BE[Kdracos# echo PNG-B64-BEG[Kdracos# echo PNG-B64-BEGI[Kdracos# echo PNG-B64-BEGIN
+PNG-B64-BEGIN
+[Kdracos# [Kdracos# b[Kdracos# ba[Kdracos# bas[Kdracos# base[Kdracos# base6[Kdracos# base64[Kdracos# base64 [Kdracos# base64 /[Kdracos# base64 /t[Kdracos# base64 /tm[Kdracos# base64 /tmp[Kdracos# base64 /tmp/[Kdracos# base64 /tmp/g[Kdracos# base64 /tmp/gu[Kdracos# base64 /tmp/gue[Kdracos# base64 /tmp/gues[Kdracos# base64 /tmp/guest[Kdracos# base64 /tmp/guest-[Kdracos# base64 /tmp/guest-m[Kdracos# base64 /tmp/guest-m6[Kdracos# base64 /tmp/guest-m6/[Kdracos# base64 /tmp/guest-m6/f[Kdracos# base64 /tmp/guest-m6/fr[Kdracos# base64 /tmp/guest-m6/fra[Kdracos# base64 /tmp/guest-m6/fram[Kdracos# base64 /tmp/guest-m6/frame[Kdracos# base64 /tmp/guest-m6/frame-[Kdracos# base64 /tmp/guest-m6/frame-m[Kdracos# base64 /tmp/guest-m6/frame-m1[Kdracos# base64 /tmp/guest-m6/frame-m1-[Kdracos# base64 /tmp/guest-m6/frame-m1-d[Kdracos# base64 /tmp/guest-m6/frame-m1-de[Kdracos# base64 /tmp/guest-m6/frame-m1-des[Kdracos# base64 /tmp/guest-m6/frame-m1-desk[Kdracos# base64 /tmp/guest-m6/frame-m1-desk-[Kdracos# base64 /tmp/guest-m6/frame-m1-desk-l[Kdracos# base64 /tmp/guest-m6/frame-m1-desk-li[Kdracos# base64 /tmp/guest-m6/frame-m1-desk-liv[Kdracos# base64 /tmp/guest-m6/frame-m1-desk-live[Kdracos# base64 /tmp/guest-m6/frame-m1-desk-live.[Kdracos# base64 /tmp/guest-m6/frame-m1-desk-live.p[Kdracos# base64 /tmp/guest-m6/frame-m1-desk-live.pn[Kdracos# base64 /tmp/guest-m6/frame-m1-desk-live.png
+base64: /tmp/guest-m6/frame-m1-desk-live.png: No such file or directory
+[Kdracos# [Kdracos# e[Kdracos# ec[Kdracos# ech[Kdracos# echo[Kdracos# echo [Kdracos# echo P[Kdracos# echo PN[Kdracos# echo PNG[Kdracos# echo PNG-[Kdracos# echo PNG-B[Kdracos# echo PNG-B6[Kdracos# echo PNG-B64[Kdracos# echo PNG-B64-[Kdracos# echo PNG-B64-E[Kdracos# echo PNG-B64-EN[Kdracos# echo PNG-B64-END
+PNG-B64-END
+[Kdracos# [Kdracos# /[Kdracos# /u[Kdracos# /us[Kdracos# /usr[Kdracos# /usr/[Kdracos# /usr/b[Kdracos# /usr/bi[Kdracos# /usr/bin[Kdracos# /usr/bin/[Kdracos# /usr/bin/d[Kdracos# /usr/bin/dr[Kdracos# /usr/bin/dra[Kdracos# /usr/bin/drac[Kdracos# /usr/bin/dracd[Kdracos# /usr/bin/dracde[Kdracos# /usr/bin/dracdes[Kdracos# /usr/bin/dracdesk[Kdracos# /usr/bin/dracdesk [Kdracos# /usr/bin/dracdesk -[Kdracos# /usr/bin/dracdesk --[Kdracos# /usr/bin/dracdesk --s[Kdracos# /usr/bin/dracdesk --se[Kdracos# /usr/bin/dracdesk --sel[Kdracos# /usr/bin/dracdesk --self[Kdracos# /usr/bin/dracdesk --selft[Kdracos# /usr/bin/dracdesk --selfte[Kdracos# /usr/bin/dracdesk --selftes[Kdracos# /usr/bin/dracdesk --selftest[Kdracos# /usr/bin/dracdesk --selftest [Kdracos# /usr/bin/dracdesk --selftest -[Kdracos# /usr/bin/dracdesk --selftest --[Kdracos# /usr/bin/dracdesk --selftest --o[Kdracos# /usr/bin/dracdesk --selftest --ou[Kdracos# /usr/bin/dracdesk --selftest --out[Kdracos# /usr/bin/dracdesk --selftest --out-[Kdracos# /usr/bin/dracdesk --selftest --out-d[Kdracos# /usr/bin/dracdesk --selftest --out-di[Kdracos# /usr/bin/dracdesk --selftest --out-dir[Kdracos# /usr/bin/dracdesk --selftest --out-dir [Kdracos# /usr/bin/dracdesk --selftest --out-dir /[Kdracos# /usr/bin/dracdesk --selftest --out-dir /t[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tm[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/g[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/gu[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/gue[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/gues[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/d[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/de[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/des[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk;[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; [Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; e[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; ec[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; ech[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; echo[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; echo [Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; echo R[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; echo RC[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; echo RC=[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; echo RC=$[Kdracos# /usr/bin/dracdesk --selftest --out-dir /tmp/guest-m6/desk; echo RC=$?
+DESK-SELFTEST: no apps dir at /usr/share/dracos/applications, using 7 fixture files in /tmp/guest-m6/desk/apps-fixture
+DESK-SELFTEST: apps=5 skipped=2 clock=18:56 workspace=1
+DESK-FRAME-OK desktop -> /tmp/guest-m6/desk/frame-m1-desktop.png
+DESK-FRAME-OK launcher -> /tmp/guest-m6/desk/frame-m1-launcher.png
+DESK-FRAME-OK launcher-filtered -> /tmp/guest-m6/desk/frame-m1-launcher-filtered.png
+DESK-FRAME-OK notifications -> /tmp/guest-m6/desk/frame-m2-notifications.png
+DESK-FRAME-OK notifications-empty -> /tmp/guest-m6/desk/frame-m2-notifications-empty.png
+DESK-FRAME-OK quicksettings -> /tmp/guest-m6/desk/frame-m2-quicksettings.png
+DESK-SELFTEST: notifications=3 wifi=On brightness=Some(80)
+DESK-SELFTEST-OK
+RC=0
+[Kdracos# [Kdracos# /[Kdracos# /u[Kdracos# /us[Kdracos# /usr[Kdracos# /usr/[Kdracos# /usr/b[Kdracos# /usr/bi[Kdracos# /usr/bin[Kdracos# /usr/bin/[Kdracos# /usr/bin/d[Kdracos# /usr/bin/dr[Kdracos# /usr/bin/dra[Kdracos# /usr/bin/drac[Kdracos# /usr/bin/dracf[Kdracos# /usr/bin/dracfm[Kdracos# /usr/bin/dracfm-[Kdracos# /usr/bin/dracfm-g[Kdracos# /usr/bin/dracfm-gu[Kdracos# /usr/bin/dracfm-gui[Kdracos# /usr/bin/dracfm-gui [Kdracos# /usr/bin/dracfm-gui -[Kdracos# /usr/bin/dracfm-gui --[Kdracos# /usr/bin/dracfm-gui --s[Kdracos# /usr/bin/dracfm-gui --se[Kdracos# /usr/bin/dracfm-gui --sel[Kdracos# /usr/bin/dracfm-gui --self[Kdracos# /usr/bin/dracfm-gui --selft[Kdracos# /usr/bin/dracfm-gui --selfte[Kdracos# /usr/bin/dracfm-gui --selftes[Kdracos# /usr/bin/dracfm-gui --selftest[Kdracos# /usr/bin/dracfm-gui --selftest [Kdracos# /usr/bin/dracfm-gui --selftest -[Kdracos# /usr/bin/dracfm-gui --selftest --[Kdracos# /usr/bin/dracfm-gui --selftest --o[Kdracos# /usr/bin/dracfm-gui --selftest --ou[Kdracos# /usr/bin/dracfm-gui --selftest --out[Kdracos# /usr/bin/dracfm-gui --selftest --out-[Kdracos# /usr/bin/dracfm-gui --selftest --out-d[Kdracos# /usr/bin/dracfm-gui --selftest --out-di[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir [Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /t[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tm[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/g[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/gu[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/gue[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/gues[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/f[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm [Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm -[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --f[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fi[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fix[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixt[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixtu[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixtur[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-d[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-di[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir [Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /t[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tm[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/g[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/gu[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/gue[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/gues[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/f[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-f[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fi[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fix[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixt[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixtu[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixtur[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture;[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; [Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; e[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; ec[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; ech[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; echo[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; echo [Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; echo R[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; echo RC[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; echo RC=[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; echo RC=$[Kdracos# /usr/bin/dracfm-gui --selftest --out-dir /tmp/guest-m6/fm --fixture-dir /tmp/guest-m6/fm-fixture; echo RC=$?
+FM-SELFTEST: root entries=7 skipped=0 (hidden file excluded)
+FM-FRAME-OK root -> /tmp/guest-m6/fm/frame-m3-root.png
+FM-FRAME-OK subdir -> /tmp/guest-m6/fm/frame-m3-subdir.png
+FM-FRAME-OK empty -> /tmp/guest-m6/fm/frame-m3-empty.png
+FM-SELFTEST-OK
+RC=0
+[Kdracos# [Kdracos# /[Kdracos# /u[Kdracos# /us[Kdracos# /usr[Kdracos# /usr/[Kdracos# /usr/b[Kdracos# /usr/bi[Kdracos# /usr/bin[Kdracos# /usr/bin/[Kdracos# /usr/bin/d[Kdracos# /usr/bin/dr[Kdracos# /usr/bin/dra[Kdracos# /usr/bin/drac[Kdracos# /usr/bin/dract[Kdracos# /usr/bin/dracte[Kdracos# /usr/bin/dracter[Kdracos# /usr/bin/dracterm[Kdracos# /usr/bin/dracterm [Kdracos# /usr/bin/dracterm -[Kdracos# /usr/bin/dracterm --[Kdracos# /usr/bin/dracterm --s[Kdracos# /usr/bin/dracterm --se[Kdracos# /usr/bin/dracterm --sel[Kdracos# /usr/bin/dracterm --self[Kdracos# /usr/bin/dracterm --selft[Kdracos# /usr/bin/dracterm --selfte[Kdracos# /usr/bin/dracterm --selftes[Kdracos# /usr/bin/dracterm --selftest[Kdracos# /usr/bin/dracterm --selftest [Kdracos# /usr/bin/dracterm --selftest -[Kdracos# /usr/bin/dracterm --selftest --[Kdracos# /usr/bin/dracterm --selftest --s[Kdracos# /usr/bin/dracterm --selftest --sh[Kdracos# /usr/bin/dracterm --selftest --she[Kdracos# /usr/bin/dracterm --selftest --shel[Kdracos# /usr/bin/dracterm --selftest --shell[Kdracos# /usr/bin/dracterm --selftest --shell [Kdracos# /usr/bin/dracterm --selftest --shell /[Kdracos# /usr/bin/dracterm --selftest --shell /b[Kdracos# /usr/bin/dracterm --selftest --shell /bi[Kdracos# /usr/bin/dracterm --selftest --shell /bin[Kdracos# /usr/bin/dracterm --selftest --shell /bin/[Kdracos# /usr/bin/dracterm --selftest --shell /bin/d[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dr[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dra[Kdracos# /usr/bin/dracterm --selftest --shell /bin/drac[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracs[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh [Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh -[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --o[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --ou[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-d[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-di[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir [Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /t[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tm[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/g[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/gu[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/gue[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/gues[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/t[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/te[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/ter[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term;[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; [Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; e[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; ec[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; ech[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; echo[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; echo [Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; echo R[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; echo RC[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; echo RC=[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; echo RC=$[Kdracos# /usr/bin/dracterm --selftest --shell /bin/dracsh --out-dir /tmp/guest-m6/term; echo RC=$?
+TERM-SELFTEST: spawned /bin/dracsh (pty 80x22)
+TERM-SELFTEST: prompt seen
+TERM-SELFTEST: echo round-trip OK (HELLO-DRACTERM in scrollback)
+TERM-SELFTEST: dracsh exited cleanly
+TERM-SELFTEST: marker on visible row 0
+TERM-FRAME-OK live -> /tmp/guest-m6/term/frame-m4-term.png
+TERM-SELFTEST: live lines=22 scrollback=0
+TERM-FRAME-OK seeded -> /tmp/guest-m6/term/frame-m4-term-seeded.png
+TERM-SELFTEST: seeded lines=35 scrollback=13
+TERM-SELFTEST-OK
+RC=0
+[Kdracos# [Kdracos# /[Kdracos# /u[Kdracos# /us[Kdracos# /usr[Kdracos# /usr/[Kdracos# /usr/b[Kdracos# /usr/bi[Kdracos# /usr/bin[Kdracos# /usr/bin/[Kdracos# /usr/bin/d[Kdracos# /usr/bin/dr[Kdracos# /usr/bin/dra[Kdracos# /usr/bin/drac[Kdracos# /usr/bin/dracs[Kdracos# /usr/bin/dracst[Kdracos# /usr/bin/dracsto[Kdracos# /usr/bin/dracstor[Kdracos# /usr/bin/dracstore[Kdracos# /usr/bin/dracstore-[Kdracos# /usr/bin/dracstore-g[Kdracos# /usr/bin/dracstore-gu[Kdracos# /usr/bin/dracstore-gui[Kdracos# /usr/bin/dracstore-gui [Kdracos# /usr/bin/dracstore-gui -[Kdracos# /usr/bin/dracstore-gui --[Kdracos# /usr/bin/dracstore-gui --s[Kdracos# /usr/bin/dracstore-gui --se[Kdracos# /usr/bin/dracstore-gui --sel[Kdracos# /usr/bin/dracstore-gui --self[Kdracos# /usr/bin/dracstore-gui --selft[Kdracos# /usr/bin/dracstore-gui --selfte[Kdracos# /usr/bin/dracstore-gui --selftes[Kdracos# /usr/bin/dracstore-gui --selftest[Kdracos# /usr/bin/dracstore-gui --selftest [Kdracos# /usr/bin/dracstore-gui --selftest -[Kdracos# /usr/bin/dracstore-gui --selftest --[Kdracos# /usr/bin/dracstore-gui --selftest --o[Kdracos# /usr/bin/dracstore-gui --selftest --ou[Kdracos# /usr/bin/dracstore-gui --selftest --out[Kdracos# /usr/bin/dracstore-gui --selftest --out-[Kdracos# /usr/bin/dracstore-gui --selftest --out-d[Kdracos# /usr/bin/dracstore-gui --selftest --out-di[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir [Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /t[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tm[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/g[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/gu[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/gue[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/gues[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/s[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/st[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/sto[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/stor[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store [Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store -[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --f[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fi[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fix[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixt[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixtu[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixtur[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-d[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-di[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir [Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /t[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tm[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/g[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/gu[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/gue[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/gues[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/s[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/st[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/sto[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/stor[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-f[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fi[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fix[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixt[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixtu[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixtur[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture;[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; [Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; e[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; ec[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; ech[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; echo[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; echo [Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; echo R[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; echo RC[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; echo RC=[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; echo RC=$[Kdracos# /usr/bin/dracstore-gui --selftest --out-dir /tmp/guest-m6/store --fixture-dir /tmp/guest-m6/store-fixture; echo RC=$?
+STORE-SELFTEST all: 5 packages, 2 installed. Install / Remove / Update are not implemented yet
+STORE-SELFTEST search "desk": 1 match
+STORE-SELFTEST installed-only: 2 packages
+STORE-SELFTEST-OK
+RC=0
+[Kdracos# [Kdracos# k[Kdracos# ki[Kdracos# kil[Kdracos# kill[Kdracos# kill [Kdracos# kill -[Kdracos# kill -T[Kdracos# kill -TE[Kdracos# kill -TER[Kdracos# kill -TERM[Kdracos# kill -TERM [Kdracos# kill -TERM 1
+[Kdracos# 2026-12-01T18:57:02.680377Z [INFO] dracinit: SIG2026-12-01T18:57:02.682909Z [INFO] dracinit: getty-console.service stopped (killed by signal 15)
+2026-12-01T18:57:02.682932Z [INFO] dracinit: stopping dracdod.service (SIGTERM)
+2026-12-01T18:57:02.683268Z [INFO] dracinit: dracdod.service stopped (killed by signal 15)
+2026-12-01T18:57:02.683285Z [INFO] dracinit: stopping dracdev.service (SIGTERM)
+2026-12-01T18:57:03.185746Z [INFO] dracinit: dracdev.service stopped (exit 0)
+[   28.698129] ACPI: PM: Preparing to enter system sleep state S5
+[   28.700346] reboot: Power down

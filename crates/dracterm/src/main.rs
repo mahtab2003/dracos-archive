@@ -36,6 +36,30 @@ fn fail(msg: &str) -> ExitCode {
 
 /// Drain the PTY into `state` until `needle` appears or the
 /// deadline passes. Returns true on success.
+/// Wait for any of the needles to appear in the terminal state.
+/// The prompt char depends on uid: dracsh prints `dracos$ ` for a
+/// normal user and `dracos# ` for root — the guest selftest runs as
+/// root, so a `$`-only needle timed out there (M6 guest run 1).
+fn wait_for_any(
+    state: &mut TermState,
+    pty: &dracterm::Pty,
+    needles: &[&str],
+    timeout_ms: u64,
+) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+    while std::time::Instant::now() < deadline {
+        let bytes = pty.drain(100);
+        if !bytes.is_empty() {
+            state.feed_bytes(&bytes);
+        }
+        if needles.iter().any(|n| state.contains(n)) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    false
+}
+
 fn wait_for(state: &mut TermState, pty: &dracterm::Pty, needle: &str, timeout_ms: u64) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
     while std::time::Instant::now() < deadline {
@@ -160,10 +184,12 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     println!("TERM-SELFTEST: spawned {shell} (pty 80x22)");
     // NOTE: the needle has no trailing space — `all_lines`
     // trims trailing spaces, so "dracos$ " would never match.
-    if !wait_for(&mut state, &pty, "dracos$", 10_000) {
+    // dracsh prints `dracos$ ` for a normal user and `dracos# `
+    // for root; accept either (the guest selftest runs as root).
+    if !wait_for_any(&mut state, &pty, &["dracos$", "dracos#"], 10_000) {
         pty.kill();
         let _ = fs::remove_dir_all(&home);
-        return fail("no dracos$ prompt within 10 s");
+        return fail("no dracos$ / dracos# prompt within 10 s");
     }
     println!("TERM-SELFTEST: prompt seen");
     if let Err(e) = pty.write_all(b"echo HELLO-DRACTERM\r") {

@@ -3658,6 +3658,16 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             .display
             .flush_clients()
             .map_err(|e| format!("display.flush_clients: {e:?}"))?;
+        // Reap a client that died mid-run: a shell killed while the
+        // session is still up must not linger as a zombie until the
+        // session ends (Phase 12 M6 break-it case 1). try_wait reaps
+        // the child and caches the status, so the final wait() below
+        // stays safe (it returns the cached status, never waitpid on
+        // a reaped pid).
+        let _ = child.try_wait();
+        if let Some(lock) = lock_child.as_mut() {
+            let _ = lock.try_wait();
+        }
         if loop_data.state.test.lock_spawn_requested && !loop_data.state.test.lock_client_spawned {
             loop_data.state.test.lock_client_spawned = true;
             let lock_exe = exe.with_file_name("draclock");
