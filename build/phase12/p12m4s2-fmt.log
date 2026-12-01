@@ -1,0 +1,54 @@
+Diff in /home/ubuntu/dracos/crates/dracterm/src/live.rs:145:
+         let Some(shm) = &self.shm else {
+             return;
+         };
+[31m-        let frame: Frame =
+[m[31m-            render_sized(&self.term, &self.font, self.width as u32, self.height as u32);
+[m[32m+        let frame: Frame = render_sized(
+[m[32m+            &self.term,
+[m[32m+            &self.font,
+[m[32m+            self.width as u32,
+[m[32m+            self.height as u32,
+[m[32m+        );
+[m         let stride = self.width * 4;
+         let size = (stride * self.height) as usize;
+         let rgba = frame.to_rgba8();
+Diff in /home/ubuntu/dracos/crates/dracterm/src/live.rs:500:
+     // never into the real home (same as the selftest).
+     let home = std::env::temp_dir().join(format!("dracterm-live-home-{}", std::process::id()));
+     let _ = std::fs::remove_dir_all(&home);
+[31m-    std::fs::create_dir_all(&home)
+[m[31m-        .map_err(|e| format!("cannot create scratch HOME: {e}"))?;
+[m[32m+    std::fs::create_dir_all(&home).map_err(|e| format!("cannot create scratch HOME: {e}"))?;
+[m     let home_str = home.to_string_lossy().into_owned();
+ 
+     let font = load_font(&args.font_path)?;
+Diff in /home/ubuntu/dracos/crates/dracwm/src/session.rs:163:
+ /// The marker is lowercase for the same reason — the shell prints
+ /// it back verbatim, so case is irrelevant to the proof.
+ pub const TERM_KEYS_EVDEV: &[u32] = &[
+[31m-    18, 46, 35, 24, 57, 35, 18, 38, 38, 24, 12, 20, 18, 19, 50, 20, 18, 31, 20, KEY_ENTER_EVDEV,
+[m[32m+    18,
+[m[32m+    46,
+[m[32m+    35,
+[m[32m+    24,
+[m[32m+    57,
+[m[32m+    35,
+[m[32m+    18,
+[m[32m+    38,
+[m[32m+    38,
+[m[32m+    24,
+[m[32m+    12,
+[m[32m+    20,
+[m[32m+    18,
+[m[32m+    19,
+[m[32m+    50,
+[m[32m+    20,
+[m[32m+    18,
+[m[32m+    31,
+[m[32m+    20,
+[m[32m+    KEY_ENTER_EVDEV,
+[m ];
+ /// evdev keycodes for the term test's exit: `exit` + Return
+ /// (e=18 x=45 i=23 t=20).
+P12M4S2-FMT-EXIT=1

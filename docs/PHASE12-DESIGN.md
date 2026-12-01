@@ -410,6 +410,77 @@ toplevel (`handle_toplevel_commit` sets focus when not locked).
    mode), but the regression still runs because the fm client
    shares the toplevel focus path with the session test.
 
+## 3h. M4 recipe — `dracterm` terminal, step 2 live client
+
+Step 2 (this run): the live xdg-shell client + the
+`dracwm --term-test`, following the M3 step-2 pattern
+exactly — same toplevel shape, same test-client rule
+(0-size first configure paints the lib default, the sized
+layout configure repaints), same phase machine shape
+(map -> type -> wait echo -> settle -> render frame ->
+close), same regression set plus the fm test (the shared
+toplevel focus path).
+
+1. **Live client** (`crates/dracterm/src/live.rs`,
+   `dracterm --live [--shell PATH] [--font PATH]
+   [--exit-after N]`): one `xdg_toplevel` window
+   (`app_id "dracterm"`, title "Terminal"), no fixed size
+   (the compositor tiles it). The client spawns the real
+   `dracsh` on a PTY at startup (scratch HOME, `TERM=xterm`;
+   a shell that dies at once is an honest error, never a
+   window with no shell behind it) and polls the PTY master
+   every loop iteration (`drain` 10 ms, feed, repaint when
+   there was output) alongside the Wayland socket (50 ms
+   timed wait, the greeter/fm pattern). `TermState` parses
+   the PTY stream; `render_sized` paints into a fresh shm
+   buffer per paint. Markers: `TERM-READY` (first paint),
+   `TERM-KEY-RECEIVED` per key, `TERM-LINE <line>` for each
+   newly completed non-empty output line (the marker proof —
+   the test reads it, never the frame alone),
+   `TERM-CHILD-EXIT` when the shell exits (the window closes
+   with it, like a real terminal), `TERM-CLOSED`,
+   `TERM-EXIT`.
+2. **Key mapping** (`key_to_action`, pure, unit-tested):
+   Return/KP-Enter -> CR, BackSpace -> DEL (dracsh accepts
+   0x7f and 0x08; DEL is what a terminal sends), Tab -> TAB,
+   arrows -> CSI A/B/C/D, printable keys -> their utf8 text,
+   Escape -> Close (the client's close key, never sent to
+   the shell — dracsh's line editor has no use for a bare
+   Escape), anything else -> Ignore. No modifier tracking
+   yet (debt): Ctrl+C / Ctrl+D do not work — the test types
+   plain text and `exit` instead.
+3. **`dracwm --term-test`** (`TestMode::Term`):
+   WaitTermMap (1 window + `layout_matches`) -> TypeEcho
+   (`echo hello-termtest` + Return, one evdev key per tick;
+   lowercase only — the test sends single keys with no
+   modifiers, so no Shift+letter is possible) -> WaitTermEcho
+   (all keys echoed + a TERM-LINE containing the marker) ->
+   WaitTermSettle (3 s, the paint-lag rule) ->
+   RenderTermFrame (validate: both ember bars, title, meta,
+   text on rows 0-2, a cursor block somewhere on rows 0-2,
+   footer — every band the offscreen band shifted +8 by the
+   compositor's bar) -> TypeExit (`exit` + Return) ->
+   WaitTermExit (TERM-CHILD-EXIT) -> Done.
+4. **Gate evidence for this step:** `cargo build` +
+   `cargo test -p dracterm` (18 lib + 7 new key-map tests)
+   + `cargo fmt --check` green on the VPS, selftest
+   `TERM-SELFTEST-OK` re-run, `--term-test`
+   `SESSION-TEST-OK` + the composited frame
+   (`frame-m4-term-live.png`) pixel-verified + visually
+   inspected, regression (dracwm, greeter, lock,
+   settings-gui, dractheme, dracdesk, dracfm-gui lib +
+   `--session-test`, `--greeter-test`, `--lock-test`,
+   `--desk-test`, `--fm-test` all `SESSION-TEST-OK`) green.
+   Debt: SGR colours ignored (the render is monochrome
+   text); no scrollback keys yet (Shift+PageUp is still
+   later work — it needs the modifier tracking this step
+   did not add); the shell path in the meta/footer lines is
+   the host debug path on the VPS, not the guest
+   `/bin/dracsh`; Escape closes the window rather than
+   reaching the shell; the guest check uses the host-built
+   debug binary (M5/M7 test-image pattern), the from-source
+   sysroot build of the new code is M6-gate work.
+
 ## 3g. M4 recipe — `dracterm` terminal, step 1 offscreen (this run)
 
 Step 1 only (offscreen, D1): the live xdg-shell client is later
@@ -482,6 +553,7 @@ stub, not a terminal (D6).
    The live xdg-shell client + the `dracwm --term-test` are
    M4 step 2, not this step. Debt: SGR colours ignored (the
    render is monochrome text); no scrollback keys yet
-   (Shift+PageUp is step-2 work); the shell path in the
+   (Shift+PageUp needs modifier tracking, which step 2 does
+   not add — later work); the shell path in the
    footer is the host debug path on the VPS, not the guest
    `/bin/dracsh`.

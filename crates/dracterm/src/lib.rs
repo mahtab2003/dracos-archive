@@ -756,6 +756,25 @@ pub fn default_font_path() -> PathBuf {
     PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf")
 }
 
+/// Default shell: the debug build next to this binary when it
+/// exists (the compositor runs its tests from `build/phase12`,
+/// so a cwd-relative path would miss it), else the workspace
+/// debug build, else `dracsh` on PATH (the guest's /bin/dracsh).
+/// Shared by the selftest and the live client.
+pub fn default_shell_path() -> String {
+    if let Ok(exe) = std::env::current_exe() {
+        let sibling = exe.with_file_name("dracsh");
+        if sibling.exists() {
+            return sibling.to_string_lossy().into_owned();
+        }
+    }
+    let debug = PathBuf::from("target/debug/dracsh");
+    if debug.exists() {
+        return debug.to_string_lossy().into_owned();
+    }
+    "dracsh".to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -926,6 +945,27 @@ mod tests {
         // "dracos$ " is 8 characters.
         assert_eq!((s.cursor_row, s.cursor_col), (2, 8));
         assert!(s.contains("hello"));
+    }
+
+    #[test]
+    fn completed_lines_are_scrollback_plus_rows_above_cursor() {
+        // The live client's TERM-LINE proof relies on this: a
+        // line is complete once the cursor has moved past it.
+        // Before Return, nothing is complete (the command is
+        // still on the cursor's row); after the output + fresh
+        // prompt, the command row and the output row are.
+        let mut s = TermState::new(theme(), "dracsh");
+        s.feed_str("dracos$ echo hi");
+        assert_eq!(s.scrollback.len() + s.cursor_row, 0);
+        s.feed_str("\r\nhi\r\ndracos$ ");
+        assert_eq!(s.scrollback.len() + s.cursor_row, 2);
+        let lines = s.all_lines();
+        assert_eq!(lines[0], "dracos$ echo hi");
+        assert_eq!(lines[1], "hi");
+        // A clear resets the cursor to row 0: the completed
+        // count drops back to 0 (the client's re-sync case).
+        s.feed_str("\x1b[2J\x1b[H");
+        assert_eq!(s.scrollback.len() + s.cursor_row, 0);
     }
 
     #[test]

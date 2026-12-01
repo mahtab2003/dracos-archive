@@ -1,0 +1,21 @@
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+   Compiling dracterm v0.1.0 (/home/ubuntu/dracos/crates/dracterm)
+warning: unused import: `default_shell_path`
+  --> crates/dracterm/src/live.rs:65:5
+   |
+65 |     default_shell_path, load_font, render_sized, spawn_pty, Frame, Pty, ...
+   |     ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `qh`
+   --> crates/dracterm/src/live.rs:367:9
+    |
+367 |         qh: &QueueHandle<Self>,
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_qh`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `dracterm` (bin "dracterm") generated 2 warnings (run `cargo fix --bin "dracterm" -p dracterm` to apply 2 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 10s
+P12M4S2-BUILD2-EXIT=0

@@ -4,14 +4,16 @@
 //! system: the child gets a scratch HOME under the temp dir,
 //! removed afterwards.
 //!
-//! `dracterm --live` (the xdg-shell client under dracwm) is
-//! M4 step 2, not this step.
+//! `dracterm --live` runs the terminal as a real xdg-shell
+//! toplevel client under dracwm (Phase 12 M4 step 2).
 //!
 //! `dracterm --help` prints usage.
 
+mod live;
+
 use dracterm::{
-    default_font_path, line_baseline, load_font, render, spawn_pty, Frame, TermState, COLS,
-    FOOTER_Y, ROWS, TEXT_Y0,
+    default_font_path, default_shell_path, line_baseline, load_font, render, spawn_pty, Frame,
+    TermState, COLS, FOOTER_Y, ROWS, TEXT_Y0,
 };
 use dractheme::Theme;
 use image::{ImageBuffer, Rgba};
@@ -30,16 +32,6 @@ fn write_png(frame: &Frame, path: &Path) -> Result<(), String> {
 fn fail(msg: &str) -> ExitCode {
     eprintln!("SELFTEST-FAIL: {msg}");
     ExitCode::from(1)
-}
-
-/// Default shell: the workspace debug build when it exists,
-/// else `dracsh` on PATH (the guest's /bin/dracsh).
-fn default_shell() -> String {
-    let debug = PathBuf::from("target/debug/dracsh");
-    if debug.exists() {
-        return debug.to_string_lossy().into_owned();
-    }
-    "dracsh".to_string()
 }
 
 /// Drain the PTY into `state` until `needle` appears or the
@@ -113,7 +105,7 @@ fn validate_frame(frame: &Frame, state: &TermState, what: &str) -> Result<(), St
 }
 
 fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
-    let mut shell = default_shell();
+    let mut shell = default_shell_path();
     let mut font_path = default_font_path();
     let mut out_dir = PathBuf::from("build/phase12");
     let mut args = args;
@@ -275,12 +267,47 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: dracterm --selftest [--shell PATH] [--font PATH] [--out-dir PATH]");
-        println!("       dracterm --live (M4 step 2: xdg-shell client under dracwm — not yet implemented)");
+        println!("       dracterm --live [--shell PATH] [--font PATH] [--exit-after N]");
         return ExitCode::SUCCESS;
+    }
+    if argv.iter().any(|a| a == "--live") {
+        return run_live_cli(argv.into_iter());
     }
     if argv.iter().any(|a| a == "--selftest") {
         return run_selftest(argv.into_iter());
     }
     eprintln!("usage: dracterm --selftest [--shell PATH] [--font PATH] [--out-dir PATH]");
+    eprintln!("       dracterm --live [--shell PATH] [--font PATH] [--exit-after N]");
     ExitCode::from(2)
+}
+
+/// `dracterm --live` — the xdg-shell toplevel client (M4 step 2).
+fn run_live_cli(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut shell = default_shell_path();
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--shell" => shell = args.next().unwrap_or_default(),
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().unwrap_or_default().parse().unwrap_or(120),
+            other => {
+                eprintln!("TERM-ERROR: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    match live::run_live(live::LiveArgs {
+        shell,
+        font_path,
+        exit_after,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("TERM-ERROR: {e}");
+            ExitCode::from(1)
+        }
+    }
 }

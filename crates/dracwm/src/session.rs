@@ -156,6 +156,37 @@ pub const DESK_QUERY_EVDEV: &[u32] = &[50, 30, 19, 37];
 /// evdev keycodes for the fm test: Down, Up, Enter — one per tick.
 /// Selection moves to `empty`, back to `docs`, Enter enters `docs`.
 pub const FM_KEYS_EVDEV: &[u32] = &[KEY_DOWN_EVDEV, KEY_UP_EVDEV, KEY_ENTER_EVDEV];
+/// evdev keycodes for the term test: `echo hello-termtest` +
+/// Return, one per tick (e=18 c=46 h=35 o=24 space=57, minus=12,
+/// t=20 r=19 m=50 s=31; Return=28). Lowercase only: the test sends
+/// single keys with no modifiers, so no Shift+letter is possible.
+/// The marker is lowercase for the same reason — the shell prints
+/// it back verbatim, so case is irrelevant to the proof.
+pub const TERM_KEYS_EVDEV: &[u32] = &[
+    18,
+    46,
+    35,
+    24,
+    57,
+    35,
+    18,
+    38,
+    38,
+    24,
+    12,
+    20,
+    18,
+    19,
+    50,
+    20,
+    18,
+    31,
+    20,
+    KEY_ENTER_EVDEV,
+];
+/// evdev keycodes for the term test's exit: `exit` + Return
+/// (e=18 x=45 i=23 t=20).
+pub const TERM_EXIT_EVDEV: &[u32] = &[18, 45, 23, 20, KEY_ENTER_EVDEV];
 /// Height of the `dracdesk-panel` layer surface in pixels (ember bar
 /// 8 + panel 40 — dracdesk's `BAR_H + PANEL_H`; the compositor cannot
 /// depend on the dracdesk crate, so the value is pinned here and the
@@ -242,8 +273,10 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 /// (`Session`), the M4 layer-shell greeter (`Greeter`), the M5
 /// layer-shell lock over a running session (`Lock`), the Phase 12
 /// M1 layer-shell shell (`Desk`: panel + launcher, typed query,
-/// real app launch), or the Phase 12 M3 xdg file manager (`Fm`:
-/// one toplevel window, real directory listing + navigation).
+/// real app launch), the Phase 12 M3 xdg file manager (`Fm`:
+/// one toplevel window, real directory listing + navigation),
+/// or the Phase 12 M4 xdg terminal (`Term`: one toplevel window,
+/// real dracsh over a PTY, typed input echoed by the shell).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
@@ -251,6 +284,7 @@ pub enum TestMode {
     Lock,
     Desk,
     Fm,
+    Term,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -375,6 +409,26 @@ enum TestPhase {
     SendFmEscape,
     /// Fm mode only: wait for FM-CLOSED, then Done.
     WaitFmClosed,
+    /// Term mode only (Phase 12 M4 step 2): wait for the terminal
+    /// toplevel to map AND sit at its layout rectangle with a
+    /// matching buffer (mere existence is not a layout).
+    WaitTermMap,
+    /// Term mode only: type `echo hello-termtest` + Return, one
+    /// key per tick.
+    TypeEcho,
+    /// Term mode only: wait for all keys echoed + a TERM-LINE
+    /// containing the marker (the shell really printed it).
+    WaitTermEcho,
+    /// Term mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitTermSettle,
+    /// Term mode only: render the composited terminal frame +
+    /// validate it.
+    RenderTermFrame,
+    /// Term mode only: type `exit` + Return, one key per tick.
+    TypeExit,
+    /// Term mode only: wait for TERM-CHILD-EXIT, then Done.
+    WaitTermExit,
     Done,
 }
 
@@ -458,6 +512,16 @@ struct TestState {
     /// Fm mode: FM-KEY-RECEIVED count when SendFmParent starts (the
     /// parent echo must grow it by exactly one).
     fm_key_baseline: usize,
+    /// Term mode (Phase 12 M4 step 2): evdev keycodes to send, one
+    /// per tick (`echo hello-termtest` + Return).
+    term_keys: Vec<u32>,
+    term_key_index: usize,
+    /// Term mode: evdev keycodes for `exit` + Return, sent after
+    /// the frame validates.
+    term_exit_keys: Vec<u32>,
+    term_exit_key_index: usize,
+    /// Term mode: PNG filename for the composited terminal frame.
+    term_frame_png: &'static str,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -1682,6 +1746,87 @@ impl DracWm {
             })
     }
 
+    /// Validate the composited terminal frame (Phase 12 M4 step 2).
+    /// Every band is the offscreen band shifted +8 px by the
+    /// compositor's ember bar: the window sits at y=8, so the
+    /// terminal's title (baseline 64 -> 72), meta (92 -> 100),
+    /// text rows 0-2 (baselines 124/150/176) and footer (690 ->
+    /// 698) all move down 8. The window's own 8 px bar is checked
+    /// at y=12, below the compositor's bar at y=4.
+    fn validate_term_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("term frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("term frame: window ember bar pixel wrong".to_string());
+        }
+        let bg = [0x1a, 0x1a, 0x1a, 0xff];
+        let band = |x0: u32, y0: u32, x1: u32, y1: u32| -> usize {
+            let mut n = 0usize;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    if pixel_at(rgba, self.width, x, y) != bg {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        if band(24, 48, 400, 76) == 0 {
+            return Err("term frame: title text missing".to_string());
+        }
+        if band(24, 88, 900, 112) == 0 {
+            return Err("term frame: meta line missing".to_string());
+        }
+        // Prompt + marker output + fresh prompt (rows 0-2).
+        if band(24, 104, 900, 180) == 0 {
+            return Err("term frame: terminal text missing".to_string());
+        }
+        // Cursor block: an accent pixel somewhere on rows 0-2
+        // (the cursor sits on the fresh prompt row after the
+        // marker output; the band, not one row, is the robust
+        // check — the exact row depends on the shell's redraw).
+        let mut cursor = false;
+        for y in 104..180 {
+            for x in 24..1256 {
+                if pixel_at(rgba, self.width, x, y) == COLOR_EMBER {
+                    cursor = true;
+                    break;
+                }
+            }
+            if cursor {
+                break;
+            }
+        }
+        if !cursor {
+            return Err("term frame: cursor block missing".to_string());
+        }
+        if band(24, 682, 1200, 702) == 0 {
+            return Err("term frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Terminal client echo count (TERM-KEY-RECEIVED lines).
+    fn term_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("TERM-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when a TERM-LINE (a completed shell output line)
+    /// contains `needle` — the marker proof.
+    fn term_has_line(&self, needle: &str) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .any(|l| l.starts_with("TERM-LINE ") && l.contains(needle))
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -1805,6 +1950,10 @@ impl DracWm {
                             // render phases validate); the arm exists
                             // so the match stays exhaustive.
                             TestMode::Fm => self.validate_fm_frame(&rgba),
+                            // Term never enters RenderFirst either
+                            // (its own RenderTermFrame validates);
+                            // same rule as Fm.
+                            TestMode::Term => self.validate_term_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -1851,6 +2000,16 @@ impl DracWm {
                                         // routes it here.
                                         self.fail(
                                             "fm mode reached RenderFirst (unreachable)".to_string(),
+                                        );
+                                    }
+                                    TestMode::Term => {
+                                        // Unreachable: Term never enters
+                                        // RenderFirst (its own
+                                        // RenderTermFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "term mode reached RenderFirst (unreachable)"
+                                                .to_string(),
                                         );
                                     }
                                 }
@@ -2443,6 +2602,117 @@ impl DracWm {
                     self.fail("timeout waiting for fm window close".to_string());
                 }
             }
+            TestPhase::WaitTermMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (mere existence
+                // is not a layout: the first paint is the 1280x720
+                // default, the layout configure repaints at 1280x712).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: term window mapped at layout size");
+                    self.test.phase = TestPhase::TypeEcho;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for term window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeEcho => {
+                if self.test.term_key_index < self.test.term_keys.len() {
+                    let evdev = self.test.term_keys[self.test.term_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.term_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: term echo command typed ({} keys)",
+                        self.test.term_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitTermEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitTermEcho => {
+                // All keys echoed AND a TERM-LINE carrying the
+                // marker: the shell really received the text and
+                // printed it (the frame alone cannot prove that).
+                let echoed = self.term_key_count();
+                let marked = self.term_has_line("hello-termtest");
+                if echoed >= self.test.term_keys.len() && marked {
+                    println!(
+                        "SESSION-TEST: term echoed all {} keys, marker line seen",
+                        self.test.term_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitTermSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for term echo (echoed={}/{} marker={marked})",
+                        echoed,
+                        self.test.term_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitTermSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the prompt, not the output.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: term frame settled");
+                    self.test.phase = TestPhase::RenderTermFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderTermFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.term_frame_png),
+                    None => self.render_and_save(self.test.term_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_term_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: term frame validated ({})",
+                                self.test.term_frame_png
+                            );
+                            self.test.phase = TestPhase::TypeExit;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("term frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("term frame render: {e}")),
+                }
+            }
+            TestPhase::TypeExit => {
+                if self.test.term_exit_key_index < self.test.term_exit_keys.len() {
+                    let evdev = self.test.term_exit_keys[self.test.term_exit_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.term_exit_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: term exit typed ({} keys)",
+                        self.test.term_exit_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitTermExit;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitTermExit => {
+                let exited = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("TERM-CHILD-EXIT"));
+                if exited {
+                    println!("SESSION-TEST: term shell exited");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(15) {
+                    self.fail("timeout waiting for term shell exit".to_string());
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -2748,6 +3018,10 @@ pub struct SessionConfig {
     /// unused in other modes (set to a placeholder there).
     pub fm_frame_docs_png: &'static str,
     pub fm_frame_root_png: &'static str,
+    /// Term mode (Phase 12 M4 step 2): PNG filename for the
+    /// composited terminal frame; unused in other modes (set to a
+    /// placeholder there).
+    pub term_frame_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -2824,13 +3098,14 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Greeter => TestPhase::WaitLayerMap,
                 TestMode::Desk => TestPhase::WaitDeskMap,
                 TestMode::Fm => TestPhase::WaitFmMap,
+                TestMode::Term => TestPhase::WaitTermMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
             frame2_png: config.frame2_png,
             lock_frame_png: config.lock_frame_png,
             greeter_keys: match config.mode {
-                TestMode::Session | TestMode::Desk | TestMode::Fm => Vec::new(),
+                TestMode::Session | TestMode::Desk | TestMode::Fm | TestMode::Term => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -2849,6 +3124,17 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             fm_frame_docs_png: config.fm_frame_docs_png,
             fm_frame_root_png: config.fm_frame_root_png,
             fm_key_baseline: 0,
+            term_keys: match config.mode {
+                TestMode::Term => TERM_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            term_key_index: 0,
+            term_exit_keys: match config.mode {
+                TestMode::Term => TERM_EXIT_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            term_exit_key_index: 0,
+            term_frame_png: config.term_frame_png,
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -3000,6 +3286,14 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 ],
             )
         }
+        TestMode::Term => (
+            exe.with_file_name("dracterm"),
+            vec![
+                "--live".to_string(),
+                "--exit-after".to_string(),
+                config.client_exit_after.to_string(),
+            ],
+        ),
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
@@ -3146,6 +3440,7 @@ pub fn run_session_test() -> Result<(), String> {
         fm_dir: None,
         fm_frame_docs_png: "frame-unused-fm-docs.png",
         fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
     })
 }
 
@@ -3201,6 +3496,7 @@ pub fn run_greeter_test() -> Result<(), String> {
         fm_dir: None,
         fm_frame_docs_png: "frame-unused-fm-docs.png",
         fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
     })
 }
 
@@ -3249,6 +3545,7 @@ pub fn run_lock_test() -> Result<(), String> {
         fm_dir: None,
         fm_frame_docs_png: "frame-unused-fm-docs.png",
         fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
     })
 }
 
@@ -3328,6 +3625,7 @@ pub fn run_desk_test() -> Result<(), String> {
         fm_dir: None,
         fm_frame_docs_png: "frame-unused-fm-docs.png",
         fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
     })
 }
 
@@ -3405,6 +3703,55 @@ pub fn run_fm_test() -> Result<(), String> {
         fm_dir: Some(fm_dir),
         fm_frame_docs_png: "frame-m3-fm-live-docs.png",
         fm_frame_root_png: "frame-m3-fm-live.png",
+        term_frame_png: "frame-unused-term.png",
+    })
+}
+
+/// Run the Phase 12 M4 step-2 term test: compositor +
+/// `dracterm --live` as an xdg-shell toplevel client — the window
+/// maps at its tiled layout size, the compositor types
+/// `echo hello-termtest` + Return (the marker is proven by the
+/// client's TERM-LINE, never by the frame alone), the composited
+/// terminal frame is validated, `exit` + Return is typed, and the
+/// shell's exit (TERM-CHILD-EXIT) ends the test. Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_term_test() -> Result<(), String> {
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m4-term-unused1.png",
+        frame2_png: "frame-m4-term-unused2.png",
+        lock_frame_png: "frame-m4-term-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Term,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-m4-term-live.png",
     })
 }
 

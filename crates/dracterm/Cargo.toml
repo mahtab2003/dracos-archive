@@ -3,7 +3,7 @@ name = "dracterm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "dracOS graphical terminal (dracterm) — real dracsh over a PTY, scrollback render offscreen first; live xdg-shell client is later work (Phase 12 M4 step 1)"
+description = "dracOS graphical terminal (dracterm) — real dracsh over a PTY, scrollback render offscreen first; live xdg-shell client under dracwm (Phase 12 M4 step 2)"
 
 [[bin]]
 name = "dracterm"
@@ -23,5 +23,11 @@ fontdue = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
 # PTY spawn + polling: libc::openpty/fork/execvp/poll (design D6).
 libc = "0.2"
+# Live xdg-shell client only (M4 step 2): wayland-client + the xdg-shell
+# protocol + xkbcommon keymap decoding for wl_keyboard. wayland-protocols
+# 0.32.13 was already in Cargo.lock as a smithay dep.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+xkbcommon = "0.8"
 
 [dev-dependencies]

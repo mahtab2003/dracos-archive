@@ -220,6 +220,19 @@ name = "dracbuild"
 version = "0.1.0"
 
 [[package]]
+name = "dracdesk"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "fontdue",
+ "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols-wlr",
+ "xkbcommon",
+]
+
+[[package]]
 name = "dracdev"
 version = "0.1.0"
 dependencies = [
@@ -248,6 +261,20 @@ name = "dracedit"
 version = "0.1.0"
 dependencies = [
  "dractui",
+]
+
+[[package]]
+name = "dracfm-gui"
+version = "0.1.0"
+dependencies = [
+ "dracfm-tui",
+ "dractheme",
+ "fontdue",
+ "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
 ]
 
 [[package]]
@@ -357,6 +384,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dracsettings-gui"
+version = "0.1.0"
+dependencies = [
+ "dracaccount",
+ "dracnet",
+ "dracsettings-tui",
+ "dractheme",
+ "fontdue",
+ "image",
+]
+
+[[package]]
 name = "dracsettings-tui"
 version = "0.1.0"
 dependencies = [
@@ -371,6 +410,19 @@ dependencies = [
 [[package]]
 name = "dracsh"
 version = "0.1.0"
+
+[[package]]
+name = "dracterm"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "fontdue",
+ "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
+]
 
 [[package]]
 name = "dractheme"
