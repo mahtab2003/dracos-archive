@@ -343,8 +343,16 @@ def scenario_wrong_arch(chk, logdir):
             chk.record("wrong-arch-exec: aarch64 binary refused cleanly",
                        out_ok)
             text = guest.buf[mark:].decode(errors="replace")
+            # dracsh echoes the typed command, and the command
+            # itself contains WRONGARCH_RAN — so a raw substring
+            # test always matches (re-run 30/31 false FAIL). Only
+            # a standalone output line would mean the binary ran:
+            # real output lands on its own line (cf. RC=127), the
+            # echo is the whole command line prefixed by the prompt.
+            ran = any(ln.strip() == "WRONGARCH_RAN"
+                      for ln in text.replace("\x1b[K", "").splitlines())
             chk.record("wrong-arch-exec: no WRONGARCH_RAN output",
-                       "WRONGARCH_RAN" not in text)
+                       not ran)
             chk.record("wrong-arch-exec: exec failed non-zero",
                        "RC=0" not in text)
             mark = send_marked(guest, "echo ALIVE_OK\n")
