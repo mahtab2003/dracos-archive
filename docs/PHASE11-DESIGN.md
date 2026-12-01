@@ -280,6 +280,39 @@ capture the frame the same way. This is the path real hardware will
 use (virtio-gpu instead of bochs-drm); the guest rootfs needs dracwm +
 its linked libs, which is a sysroot-packaging job of its own — do not
 fold it into step 1 or 2.
+**Proven 2026-12-01 (step 3 DONE, guest run 2, 14/14):** no kernel
+rebuild was needed — the shipped bzImage already has
+`CONFIG_DRM_VIRTIO_GPU=y` + `CONFIG_DRM_VIRTIO_GPU_KMS=y` built in
+(extract-ikconfig verified). Packaging
+(`build/phase11/package-guest-drm-test.sh`): p8 rootfs staging copied
+(not modified in place) + stripped dracwm copy (91M debug → 7.5M) at
+`/usr/bin/dracwm` + 21 host `.so` files into `/lib64` (ldd closure
+minus guest-provided libc/libm/libgcc_s/ld-linux, all NEEDED entries
+verified present); initramfs
+`initramfs-p11m3s3-6.18.65-dracos.cpio.gz` 39,095,736 B, md5
+`17ce6550a81e20517ed87a8a43de4669`. Guest driver
+(`build/phase11/test-p11m3s3-guest.py`, Guest pattern from Phase 2):
+`-device virtio-gpu-pci`, `-display none`, 512 MB; root login over
+serial; `/dev/dri/card0` exists; `dracwm --drm-test` →
+**DRM-TEST-OK** — libseat opened the device (`seat=seat0`, builtin
+backend as root, no logind in the guest), atomic=true, 1 crtc,
+connector 38 Connected with 24 modes, first mode **1024x768@75**,
+dumb buffer pitch 4096, modeset + 1 s hold, **DRM-PIXELS-OK
+centre=[26,26,26,255] bar=[226,72,46,255]**, blank + cleanup OK;
+clean poweroff, QEMU exit 0. Frame extracted over serial as base64
+(`frame-m3s3-guest.png` md5 `fc581e884ebe1fa0ac1fb009ad32e09a`,
+1024x768, exactly 2 colours — ember 8,192 px = 1024×8 bar, dark
+778,240 px; bar ember at (0,0)/(512,4)/(1023,7), row 8 dark) and
+visually inspected. **Test-only packaging debt (honest):** the 21
+`.so` files are Ubuntu host copies (linked against glibc 2.35, run
+fine on the guest's glibc 2.44) — the from-source GUI-lib sysroot
+build is M7 debt, not done here; the test initramfs also inherits
+the p8 rootfs-ownership defect (pre-normalize staging) and is never
+a deliverable. **Harness bugs found + fixed in run 2:** the issue
+banner check used a Phase 2-era `0.2.0` pattern (p8 banners
+`0.3.0`); the PNG extractor took the raw serial region, which
+dracsh pollutes with per-keystroke `\x1b[K` command echoes — it now
+keeps only pure-base64 lines.
 
 **Fallback matrix (record the honest result per target):**
 
