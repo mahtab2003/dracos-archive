@@ -223,6 +223,7 @@ version = "0.1.0"
 name = "dracdesk"
 version = "0.1.0"
 dependencies = [
+ "dracicons",
  "dractheme",
  "fontdue",
  "image",
@@ -298,6 +299,10 @@ dependencies = [
  "wayland-protocols-wlr",
  "xkbcommon",
 ]
+
+[[package]]
+name = "dracicons"
+version = "0.1.0"
 
 [[package]]
 name = "dracinit"

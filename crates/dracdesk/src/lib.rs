@@ -10,9 +10,9 @@
 //! search field + app grid. The app list comes from `.desktop` files
 //! in `/usr/share/dracos/applications` (freedesktop `Name=`/`Exec=`/
 //! `Icon=` subset, parsed by hand); invalid files are listed as
-//! skipped, never silently dropped. Icons are letter tiles — no icon
-//! theme exists yet (Phase 13 debt), and a drawn glyph is honest where
-//! a fake icon file would be placeholder art.
+//! skipped, never silently dropped. Icons come from the `dracicons`
+//! theme (Phase 13 M1); an app with no icon mapping keeps the honest
+//! letter tile as its fallback.
 //!
 //! NOT in this milestone: a live layer-shell client, launching apps
 //! (clicking a tile does nothing yet — there is no input path), or
@@ -720,6 +720,112 @@ pub fn launch_app(app: &AppEntry) -> Result<std::process::Child, String> {
 /// the Phase 11/12 GUI apps by name; `dracfm-gui`, `dracterm` and
 /// `dracstore-gui` do not exist as binaries yet (M3–M5), so the
 /// fixture is a list of names, not a claim that they are installed.
+/// Map an app to an icon name (Phase 13 D4): the `.desktop` `Icon=`
+/// value wins when it names a known icon, else the app name maps by
+/// keyword, else `None` (the caller keeps the letter tile).
+pub fn icon_for_app(app: &AppEntry) -> Option<&'static str> {
+    if let Some(icon) = &app.icon {
+        if let Some(def) = dracicons::icon_def(icon) {
+            return Some(def.name);
+        }
+    }
+    let name = app.name.to_lowercase();
+    // Keyword table, most specific first.
+    for (keyword, icon) in [
+        ("software centre", "store"),
+        ("software center", "store"),
+        ("text editor", "editor"),
+        ("task manager", "task-manager"),
+        ("file manager", "files"),
+        ("image viewer", "image"),
+        ("media player", "media"),
+        ("pdf", "document"),
+        ("document", "document"),
+        ("archive", "archive"),
+        ("calculator", "calculator"),
+        ("calendar", "calendar"),
+        ("contacts", "contacts"),
+        ("screenshot", "screenshot"),
+        ("clipboard", "clipboard"),
+        ("character", "font"),
+        ("font", "font"),
+        ("keychain", "keychain"),
+        ("network", "network"),
+        ("update", "update"),
+        ("backup", "backup"),
+        ("settings", "settings"),
+        ("terminal", "terminal"),
+        ("files", "files"),
+        ("editor", "editor"),
+        ("store", "store"),
+        ("music", "music"),
+        ("video", "video"),
+        ("mail", "mail"),
+        ("browser", "network"),
+        ("web", "network"),
+        ("disk", "disk"),
+        ("log", "log"),
+        ("printer", "printer"),
+        ("sound", "sound"),
+        ("display", "display"),
+        ("power", "power"),
+        ("bluetooth", "bluetooth"),
+        ("user", "user"),
+        ("about", "about"),
+        ("clock", "clock"),
+        ("home", "home"),
+        ("lock", "lock"),
+        ("wifi", "wifi"),
+        ("battery", "battery"),
+        ("image", "image"),
+        ("media", "media"),
+        ("photo", "image"),
+    ] {
+        if name.contains(keyword) {
+            return Some(icon);
+        }
+    }
+    None
+}
+
+/// Blit a `size`×`size` ARGB icon buffer onto `frame` at (x, y).
+fn blit_icon(frame: &mut Frame, x: u32, y: u32, icon: &[u32], size: u32) {
+    for row in 0..size {
+        for col in 0..size {
+            let fx = x + col;
+            let fy = y + row;
+            if fx < frame.width && fy < frame.height {
+                frame.pixels[(fy * frame.width + fx) as usize] = icon[(row * size + col) as usize];
+            }
+        }
+    }
+}
+
+/// The letter tile: field square + the app's initial in accent.
+/// Used when an app has no icon mapping (Phase 13 D4).
+fn draw_letter_tile(
+    frame: &mut Frame,
+    font: &fontdue::Font,
+    app: &AppEntry,
+    tx: u32,
+    ty: u32,
+    field: u32,
+    accent: u32,
+) {
+    fill_rect(frame, tx, ty, tx + TILE_ICON, ty + TILE_ICON, field);
+    let initial = app.name.chars().next().unwrap_or('?').to_string();
+    let iw = text_width(font, &initial, 32.0);
+    draw_text(
+        frame,
+        font,
+        &initial,
+        32.0,
+        tx as i32 + (TILE_ICON as i32 - iw) / 2,
+        (ty + 44) as i32,
+        accent,
+    );
+}
+
 pub fn fixture_apps() -> Vec<AppEntry> {
     let dir = PathBuf::from("/usr/share/dracos/applications");
     vec![
@@ -1021,19 +1127,18 @@ fn draw_launcher(frame: &mut Frame, font: &fontdue::Font, state: &DeskState) {
         let row = (i / GRID_COLS) as u32;
         let tx = GRID_X + col * GRID_DX;
         let ty = GRID_Y + row * GRID_DY;
-        // Tile: field-colour square with the app's initial letter.
-        fill_rect(frame, tx, ty, tx + TILE_ICON, ty + TILE_ICON, field);
-        let initial = app.name.chars().next().unwrap_or('?').to_string();
-        let iw = text_width(font, &initial, 32.0);
-        draw_text(
-            frame,
-            font,
-            &initial,
-            32.0,
-            tx as i32 + (TILE_ICON as i32 - iw) / 2,
-            (ty + 44) as i32,
-            accent,
-        );
+        // Tile: real icon when the app maps to one, else the letter
+        // tile (the honest fallback — Phase 13 D4).
+        match icon_for_app(app) {
+            Some(name) => {
+                if let Some(icon) = dracicons::draw_icon(name, TILE_ICON, accent, field) {
+                    blit_icon(frame, tx, ty, &icon, TILE_ICON);
+                } else {
+                    draw_letter_tile(frame, font, app, tx, ty, field, accent);
+                }
+            }
+            None => draw_letter_tile(frame, font, app, tx, ty, field, accent),
+        }
         // Name below the tile, centred on the tile column.
         let nw = text_width(font, &app.name, 14.0);
         let nx = tx as i32 + (TILE_W as i32 - nw) / 2 - 10;
@@ -1658,6 +1763,41 @@ mod tests {
                 SEARCH_Y + 28
             ) > 0
         );
+    }
+
+    #[test]
+    fn icon_for_app_maps_all_fixture_apps() {
+        for app in fixture_apps() {
+            let icon = icon_for_app(&app);
+            assert!(icon.is_some(), "{} has no icon mapping", app.name);
+            assert!(dracicons::icon_def(icon.unwrap()).is_some());
+        }
+        assert_eq!(icon_for_app(&fixture_apps()[0]), Some("settings"));
+        assert_eq!(icon_for_app(&fixture_apps()[1]), Some("files"));
+        assert_eq!(icon_for_app(&fixture_apps()[2]), Some("terminal"));
+        assert_eq!(icon_for_app(&fixture_apps()[3]), Some("store"));
+        assert_eq!(icon_for_app(&fixture_apps()[4]), Some("editor"));
+    }
+
+    #[test]
+    fn icon_for_app_unknown_app_returns_none() {
+        let app = AppEntry {
+            name: "Marker".to_string(),
+            exec: "marker".to_string(),
+            icon: None,
+            source: PathBuf::from("marker.desktop"),
+        };
+        assert_eq!(icon_for_app(&app), None);
+    }
+
+    #[test]
+    fn icon_for_app_icon_field_wins_when_known() {
+        let mut app = fixture_apps().into_iter().next().unwrap();
+        app.icon = Some("calculator".to_string());
+        assert_eq!(icon_for_app(&app), Some("calculator"));
+        // Unknown Icon= falls through to the name mapping.
+        app.icon = Some("no-such-icon".to_string());
+        assert_eq!(icon_for_app(&app), Some("settings"));
     }
 
     #[test]

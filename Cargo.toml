@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dracbuild", "crates/draclog", "crates/dracinit", "crates/dracdev", "crates/dracsh", "crates/drac-coreutils", "crates/dracdisk", "crates/dracnet", "crates/dracpkg", "crates/dracaccount", "crates/dracpam", "crates/dracdo", "crates/drackey", "crates/dracpol", "crates/dracbox", "crates/dractui", "crates/dracfm-tui", "crates/dracedit", "crates/dracmon-tui", "crates/dracsettings-tui", "crates/dracinstall", "crates/dracwm", "crates/dracgreeter", "crates/draclock", "crates/dractheme", "crates/dracsettings-gui", "crates/dracdesk", "crates/dracfm-gui", "crates/dracterm", "crates/dracstore-gui"]
+members = ["crates/dracbuild", "crates/draclog", "crates/dracinit", "crates/dracdev", "crates/dracsh", "crates/drac-coreutils", "crates/dracdisk", "crates/dracnet", "crates/dracpkg", "crates/dracaccount", "crates/dracpam", "crates/dracdo", "crates/drackey", "crates/dracpol", "crates/dracbox", "crates/dractui", "crates/dracfm-tui", "crates/dracedit", "crates/dracmon-tui", "crates/dracsettings-tui", "crates/dracinstall", "crates/dracwm", "crates/dracgreeter", "crates/draclock", "crates/dractheme", "crates/dracsettings-gui", "crates/dracdesk", "crates/dracfm-gui", "crates/dracterm", "crates/dracstore-gui", "crates/dracicons"]
 
 [workspace.package]
 version = "0.1.0"
