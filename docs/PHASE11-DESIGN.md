@@ -612,7 +612,7 @@ rejection class, contrast values) + `cargo fmt --check`.
 (their constants stay hardcoded; the pin test is the bridge) —
 M7 debt. No rendering code in this crate, ever.
 
-**Step 2 — `dracsettings-gui` skeleton (next run):** settings app
+**Step 2 — `dracsettings-gui` skeleton (DONE this run):** settings app
 shell, offscreen render first (the greeter/lock step-1 pattern:
 fontdue + DejaVu into an owned CPU buffer, PNG dump — the
 screenshot gate needs a settings PNG before any live Wayland
@@ -626,7 +626,18 @@ and the stub list is recorded as debt, not hidden. Live
 layer-shell client + applying changes (theme switch, hostname,
 user add) is later work, not this milestone.
 Gate evidence: theme unit tests (step 1) + settings PNG (pixel +
-visually inspected) + stub list as debt.
+visually inspected) + stub list as debt. **Proven this run:**
+lib tests 9/9, `SETTINGS-SELFTEST-OK` (all 8 pages, live VPS
+data — 2 themes, 5 links, 42 users), frames pixel-verified +
+visually inspected (`build/phase11/frame-m6-settings-*.png`).
+Two fixes landed with it: the selected-row pixel check samples
+past the label text (x=250), and page footers are drawn at a
+fixed y=690 so a long list cannot push them off the frame.
+**Step-2 debt:** `dracaccount::AccountDb::open` flocks
+`/etc/.pwd.lock` even for reads, so a non-root caller cannot
+list users (the Users page renders the error honestly when run
+unprivileged) — a read-only open or privileged helper is later
+work.
 
 ## 4. Risks & known unknowns
 

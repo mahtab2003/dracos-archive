@@ -1,0 +1,27 @@
+[package]
+name = "dracsettings-gui"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "dracOS graphical settings app (dracsettings-gui) — sidebar + pages, offscreen render first; read-only skeleton (Phase 11 M6 step 2)"
+
+[[bin]]
+name = "dracsettings-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracsettings_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+dracnet = { path = "../dracnet" }
+dracsettings-tui = { path = "../dracsettings-tui" }
+dracaccount = { path = "../dracaccount" }
+# Text rendering (design D8): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
