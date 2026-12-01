@@ -355,7 +355,7 @@ crate (already in Cargo.lock as a smithay dep; the plain
 layer `Background`, exclusive zone 0, keyboard interactivity
 `Exclusive`; dracwm gains `WlrLayerShellState` so the greeter can
 bind it; live test = greeter maps fullscreen under `--session-test`
-and receives keyboard focus.
+and receives keyboard focus. **DONE 2026-12-01 (greeter test6, EXIT=0):** layer `Background`, namespace `dracgreeter`, mapped 1280x720, keyboard focus → layer, 28 keys echoed (test passphrase "correct horse battery staple"), 29 layer commits, frame 1 validated, Enter → `GREETER-AUTH-OK user=alice`; regression green (M2 session test `SESSION-TEST-OK`, selftest `SELFTEST-OK`); live frame `build/phase11/frame-m4-greeter-live.png` md5 872178ce….
 **Step 3 — session handoff + QEMU guest:** after auth, the greeter
 signals dracinit (service control, D6 — the greeter never execs a
 session itself, never runs as root); package dracgreeter + DejaVu

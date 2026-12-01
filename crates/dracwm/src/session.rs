@@ -49,6 +49,7 @@ use smithay::reexports::calloop::EventLoop;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::wl_buffer;
+use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Display;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Serial, Size, Transform};
@@ -59,6 +60,10 @@ use smithay::wayland::compositor::{
 };
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::seat::WaylandFocus;
+use smithay::wayland::shell::wlr_layer::{
+    KeyboardInteractivity, Layer, LayerSurface, LayerSurfaceCachedState, WlrLayerShellHandler,
+    WlrLayerShellState,
+};
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
     XdgShellState,
@@ -66,7 +71,8 @@ use smithay::wayland::shell::xdg::{
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::socket::ListeningSocketSource;
 use smithay::{
-    delegate_compositor, delegate_output, delegate_seat, delegate_shm, delegate_xdg_shell,
+    delegate_compositor, delegate_layer_shell, delegate_output, delegate_seat, delegate_shm,
+    delegate_xdg_shell,
 };
 
 use crate::drm::DrmBackend;
@@ -91,6 +97,15 @@ pub const TEST_WINDOW_COUNT: usize = 3;
 pub const KEY_A_XKB: u32 = 38;
 /// evdev button code for BTN_LEFT.
 pub const BTN_LEFT: u32 = 0x110;
+/// evdev keycode for KEY_ENTER (28).
+pub const KEY_ENTER_EVDEV: u32 = 28;
+/// evdev keycodes for the fixture password "correct horse battery
+/// staple" (a=30 b=48 c=46 e=18 h=35 l=38 o=24 p=25 r=19 s=31 t=20
+/// y=21 space=57), typed one per tick in the greeter test.
+pub const GREETER_PASSWORD_EVDEV: &[u32] = &[
+    46, 24, 19, 19, 18, 46, 20, 57, 35, 24, 19, 31, 18, 57, 48, 30, 20, 20, 18, 19, 21, 57, 31, 20,
+    30, 25, 38, 18,
+];
 
 fn f32_from_u8(v: u8) -> f32 {
     v as f32 / 255.0
@@ -141,6 +156,14 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
     })
 }
 
+/// Which client the session test drives: the M2 xdg test client
+/// (`Session`) or the M4 layer-shell greeter (`Greeter`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TestMode {
+    Session,
+    Greeter,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TestPhase {
     WaitMap,
@@ -154,6 +177,21 @@ enum TestPhase {
     WaitUnmap,
     WaitRelayout,
     RenderSecond,
+    /// Greeter mode only: wait for the layer surface to map.
+    WaitLayerMap,
+    /// Greeter mode only: type the fixture password, one key per tick.
+    TypePassword,
+    /// Greeter mode only: wait for the greeter to echo the last key.
+    WaitKeyEcho,
+    /// Greeter mode only: let the client's last commits reach the
+    /// compositor before rendering (the client's paint + flush lag its
+    /// key echo by up to a second; rendering on the echo alone used a
+    /// stale buffer — test runs 4/5 showed 5, then 10, dots).
+    WaitSettle,
+    /// Greeter mode only: send Enter to submit the password.
+    SendEnter,
+    /// Greeter mode only: wait for GREETER-AUTH-OK.
+    WaitAuth,
     Done,
 }
 
@@ -164,12 +202,16 @@ enum TestOutcome {
 }
 
 struct TestState {
+    mode: TestMode,
     phase: TestPhase,
     /// Phase to enter after a page flip is confirmed (WaitFlip only).
     after_flip: TestPhase,
     /// PNG filenames for the two composited frames (M2 vs M3 names differ).
     frame1_png: &'static str,
     frame2_png: &'static str,
+    /// Greeter mode: evdev keycodes left to type, one per tick.
+    greeter_keys: Vec<u32>,
+    greeter_key_index: usize,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -193,12 +235,20 @@ impl ClientData for ClientState {
 pub struct DracWm {
     compositor_state: CompositorState,
     xdg_shell_state: XdgShellState,
+    layer_shell_state: WlrLayerShellState,
     shm_state: ShmState,
     seat_state: SeatState<Self>,
     /// Kept alive for later milestones (xdg-output, DRM); read by M3+.
     pub output_manager_state: OutputManagerState,
     seat: Seat<Self>,
     space: Space<Window>,
+    /// The greeter's layer surface, if one is bound (M4 step 2).
+    layer_surface: Option<LayerSurface>,
+    /// True once the layer surface committed a buffer (i.e. mapped).
+    layer_mapped: bool,
+    /// Layer-surface commits with a buffer, counted for the greeter
+    /// test (diagnoses stale-buffer vs dispatch-lag failures).
+    layer_commits: u32,
     /// The single virtual output; kept for M3 (DRM) and the gate.
     pub output: Output,
     /// Output size in pixels (headless: 1280x720; DRM: the KMS mode size).
@@ -250,6 +300,41 @@ impl XdgShellHandler for DracWm {
     }
 }
 
+impl WlrLayerShellHandler for DracWm {
+    fn shell_state(&mut self) -> &mut WlrLayerShellState {
+        &mut self.layer_shell_state
+    }
+
+    fn new_layer_surface(
+        &mut self,
+        surface: LayerSurface,
+        _output: Option<WlOutput>,
+        layer: Layer,
+        namespace: String,
+    ) {
+        println!("SESSION-TEST: new layer surface layer={layer:?} namespace={namespace}");
+        // A layer surface with all anchors and no requested size fills
+        // the output: suggest the full output size.
+        surface.with_pending_state(|state| {
+            state.size = Some(Size::from((self.width as i32, self.height as i32)));
+        });
+        surface.send_configure();
+        self.layer_surface = Some(surface);
+    }
+
+    fn layer_destroyed(&mut self, surface: LayerSurface) {
+        if self
+            .layer_surface
+            .as_ref()
+            .map(|l| l.wl_surface() == surface.wl_surface())
+            .unwrap_or(false)
+        {
+            self.layer_surface = None;
+            self.layer_mapped = false;
+        }
+    }
+}
+
 impl CompositorHandler for DracWm {
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor_state
@@ -265,6 +350,7 @@ impl CompositorHandler for DracWm {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         self.handle_toplevel_commit(surface);
+        self.handle_layer_commit(surface);
     }
 }
 
@@ -290,6 +376,7 @@ impl SeatHandler for DracWm {
 impl OutputHandler for DracWm {}
 
 delegate_xdg_shell!(DracWm);
+delegate_layer_shell!(DracWm);
 delegate_compositor!(DracWm);
 delegate_shm!(DracWm);
 delegate_seat!(DracWm);
@@ -360,6 +447,84 @@ impl DracWm {
                 .unwrap_or(false)
                 && window.geometry().size == rect.size
         })
+    }
+
+    /// Map a layer surface on its first commit with a buffer. A surface
+    /// with Exclusive keyboard interactivity (the greeter) takes the
+    /// keyboard focus — that is what proves focus delivery in the
+    /// greeter test.
+    ///
+    /// The buffer check MUST use `with_renderer_surface_state`: the
+    /// `SurfaceAttributes.current().buffer` is already consumed (taken)
+    /// by `on_commit_buffer_handler` by the time this runs — a plain
+    /// `buffer.is_some()` check there is always false (proven by the
+    /// first greeter-test run: the greeter painted, the compositor
+    /// timed out waiting for the layer surface).
+    fn handle_layer_commit(&mut self, surface: &WlSurface) {
+        let Some(layer) = self.layer_surface.clone() else {
+            return;
+        };
+        if layer.wl_surface() != surface {
+            return;
+        }
+        let has_buffer =
+            smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| {
+                state.buffer().is_some()
+            })
+            .unwrap_or(false);
+        if !has_buffer {
+            return;
+        }
+        // Count every buffered commit (diagnostic for the greeter test:
+        // a stale frame with fewer commits than paints proves the
+        // compositor did not dispatch the client's commits in time).
+        self.layer_commits += 1;
+        if self.layer_mapped {
+            return;
+        }
+        self.layer_mapped = true;
+        println!("SESSION-TEST: layer surface mapped (greeter)");
+        let interactivity = with_states(surface, |states| {
+            states
+                .cached_state
+                .get::<LayerSurfaceCachedState>()
+                .current()
+                .keyboard_interactivity
+        });
+        if interactivity == KeyboardInteractivity::Exclusive {
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                let serial = self.next_serial();
+                keyboard.set_focus(self, Some(surface.clone()), serial);
+                println!("SESSION-TEST: keyboard focus -> layer surface");
+            }
+        }
+    }
+
+    /// Send one synthetic key press + release (evdev code) to the
+    /// currently keyboard-focused surface.
+    fn send_key_evdev(&mut self, evdev: u32) {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let time = self.test.started.elapsed().as_millis() as u32;
+        let press_serial = self.next_serial();
+        keyboard.input::<(), _>(
+            self,
+            Keycode::new(evdev + 8),
+            KeyState::Pressed,
+            press_serial,
+            time,
+            |_, _, _| FilterResult::Forward,
+        );
+        let release_serial = self.next_serial();
+        keyboard.input::<(), _>(
+            self,
+            Keycode::new(evdev + 8),
+            KeyState::Released,
+            release_serial,
+            time,
+            |_, _, _| FilterResult::Forward,
+        );
     }
 
     /// Map a toplevel on its first commit with a buffer, then re-layout.
@@ -533,7 +698,8 @@ impl DracWm {
     /// culls any later element fully covered by the opaque regions of
     /// earlier ones — so back-to-front order would wrongly cull the
     /// floating window under the tiles (proven by the M2 session-7 frame:
-    /// 0 green pixels).
+    /// 0 green pixels). The layer surface (greeter) is appended LAST:
+    /// it is the background, drawn first, under every toplevel.
     pub fn collect_elements(&mut self) -> Vec<WaylandSurfaceRenderElement<PixmanRenderer>> {
         let mut elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = Vec::new();
         for window in self.space.elements().rev() {
@@ -549,16 +715,32 @@ impl DracWm {
                 ));
             }
         }
+        if self.layer_mapped {
+            if let Some(layer) = self.layer_surface.clone() {
+                elements.extend(render_elements_from_surface_tree(
+                    &mut self.renderer,
+                    layer.wl_surface(),
+                    (0, 0),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                ));
+            }
+        }
         elements
     }
 
     /// Send frame callbacks to every mapped toplevel (called after a frame
     /// is presented — immediately for the CPU path, on the page-flip event
-    /// for the DRM path, which is the correct Wayland semantics).
+    /// for the DRM path, which is the correct Wayland semantics). The
+    /// layer surface gets one too, so the greeter can repaint per frame.
     pub fn send_frame_callbacks(&mut self) {
         let time = self.test.started.elapsed().as_millis() as u32;
         for surface in self.xdg_shell_state.toplevel_surfaces() {
             send_frames_surface_tree(surface.wl_surface(), time);
+        }
+        if let Some(layer) = self.layer_surface.clone() {
+            send_frames_surface_tree(layer.wl_surface(), time);
         }
     }
 
@@ -694,6 +876,51 @@ impl DracWm {
         Ok(())
     }
 
+    /// Greeter frame: ember bar, the card colour at the centre of the
+    /// card (between the two user rows), and mask dots in the password
+    /// field (the fixture password was typed before this render).
+    fn validate_greeter_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("ember bar pixel wrong".to_string());
+        }
+        let card = pixel_at(rgba, self.width, self.width / 2, 300);
+        if card != [0x24, 0x24, 0x24, 0xff] {
+            return Err(format!(
+                "greeter card pixel {card:?} is not the card colour"
+            ));
+        }
+        // Password field band y 400..444, INSIDE the field rect
+        // x 480..800 (the card, x 440..840, must not count): the 28
+        // mask dots must be there and must SPAN the field — a count
+        // alone passes with 5 dots (test run 4's frame had 280
+        // non-bg px from just 5 dots). 28 dots at ~10 px advance
+        // span ~270 px; require span >= 150 and count >= 200.
+        let field_bg = [0x10, 0x10, 0x10, 0xff];
+        let mut dots = 0usize;
+        let mut min_x = u32::MAX;
+        let mut max_x = 0u32;
+        for y in 400..444 {
+            for x in 480..800 {
+                if pixel_at(rgba, self.width, x, y) != field_bg {
+                    dots += 1;
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                }
+            }
+        }
+        if dots <= 200 {
+            return Err(format!("greeter password mask dots missing ({dots})"));
+        }
+        if max_x - min_x < 150 {
+            return Err(format!(
+                "greeter password dots span too narrow ({} px, want >= 150)",
+                max_x - min_x
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn fail(&mut self, reason: String) {
         eprintln!("SESSION-TEST-FAIL: {reason}");
         self.test.phase = TestPhase::Done;
@@ -772,22 +999,35 @@ impl DracWm {
                     None => self.render_and_save(self.test.frame1_png),
                 };
                 match rendered {
-                    Ok(rgba) => match self.validate_frame1(&rgba) {
-                        Ok(()) => {
-                            println!("SESSION-TEST: frame 1 validated (2 tiled + 1 floating)");
-                            self.close_float_window();
-                            if drm.is_some() {
-                                // The frame is queued for scanout; prove
-                                // the flip landed before trusting it.
-                                self.test.phase = TestPhase::WaitFlip;
-                                self.test.after_flip = TestPhase::WaitUnmap;
-                            } else {
-                                self.test.phase = TestPhase::WaitUnmap;
+                    Ok(rgba) => {
+                        let valid = match self.test.mode {
+                            TestMode::Session => self.validate_frame1(&rgba),
+                            TestMode::Greeter => self.validate_greeter_frame(&rgba),
+                        };
+                        match valid {
+                            Ok(()) => {
+                                println!("SESSION-TEST: frame 1 validated");
+                                match self.test.mode {
+                                    TestMode::Session => {
+                                        self.close_float_window();
+                                        if drm.is_some() {
+                                            // The frame is queued for scanout; prove
+                                            // the flip landed before trusting it.
+                                            self.test.phase = TestPhase::WaitFlip;
+                                            self.test.after_flip = TestPhase::WaitUnmap;
+                                        } else {
+                                            self.test.phase = TestPhase::WaitUnmap;
+                                        }
+                                    }
+                                    TestMode::Greeter => {
+                                        self.test.phase = TestPhase::SendEnter;
+                                    }
+                                }
+                                self.test.phase_started = Instant::now();
                             }
-                            self.test.phase_started = Instant::now();
+                            Err(e) => self.fail(format!("frame 1 validation: {e}")),
                         }
-                        Err(e) => self.fail(format!("frame 1 validation: {e}")),
-                    },
+                    }
                     Err(e) => self.fail(format!("frame 1 render: {e}")),
                 }
             }
@@ -856,6 +1096,99 @@ impl DracWm {
                     Err(e) => self.fail(format!("frame 2 render: {e}")),
                 }
             }
+            TestPhase::WaitLayerMap => {
+                if self.layer_mapped {
+                    println!("SESSION-TEST: greeter layer surface mapped");
+                    self.test.phase = TestPhase::TypePassword;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail("timeout waiting for greeter layer surface".to_string());
+                }
+            }
+            TestPhase::TypePassword => {
+                if self.test.greeter_key_index < self.test.greeter_keys.len() {
+                    let evdev = self.test.greeter_keys[self.test.greeter_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.greeter_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: password typed ({} keys)",
+                        self.test.greeter_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitKeyEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitKeyEcho => {
+                // Count echoes, don't match a single key: the greeter
+                // repaints (full fontdue re-rasterize) per keystroke,
+                // ~500 ms/key on this VM, so it lags the 100 ms tick by
+                // seconds — matching one early 'e' moved the test on
+                // while the client still had keys queued (proven by
+                // test run 3, which failed WaitAuth with the client at
+                // key 25 of 28). Wait until every sent key echoed.
+                let echoed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .filter(|l| l.contains("GREETER-KEY-RECEIVED"))
+                    .count();
+                if echoed >= self.test.greeter_keys.len() {
+                    println!(
+                        "SESSION-TEST: greeter echoed all {} keys (layer commits so far: {})",
+                        self.test.greeter_keys.len(),
+                        self.layer_commits
+                    );
+                    self.test.phase = TestPhase::WaitSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for greeter key echo (got {echoed}/{})",
+                        self.test.greeter_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitSettle => {
+                // 3 s for the client's last paints to flush + the
+                // compositor to dispatch their commits; the render
+                // must see the final buffer, not an early paint.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!(
+                        "SESSION-TEST: settled (layer commits: {})",
+                        self.layer_commits
+                    );
+                    self.test.phase = TestPhase::RenderFirst;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::SendEnter => {
+                self.send_key_evdev(KEY_ENTER_EVDEV);
+                println!("SESSION-TEST: Enter sent to greeter");
+                self.test.phase = TestPhase::WaitAuth;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitAuth => {
+                if self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("GREETER-AUTH-OK"))
+                {
+                    println!("SESSION-TEST: greeter authenticated");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("GREETER-AUTH-FAIL"))
+                {
+                    self.fail("greeter reported auth failure".to_string());
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for greeter auth result".to_string());
+                }
+            }
             TestPhase::Done => {}
         }
 
@@ -876,7 +1209,9 @@ struct LoopData {
 
 /// Configuration for one session-test run. The headless (M2) and DRM
 /// (M3 step 2) runs share the whole state machine; only the output size,
-/// the frame filenames and the render backend differ.
+/// the frame filenames and the render backend differ. The greeter run
+/// (M4 step 2) shares it too: only the client spawned and the first
+/// phases differ.
 pub struct SessionConfig {
     /// Output size in pixels (headless 1280x720; DRM = the KMS mode).
     pub width: u32,
@@ -891,6 +1226,8 @@ pub struct SessionConfig {
     pub client_exit_after: u64,
     /// DRM backend + its page-flip event source, or `None` for headless.
     pub drm: Option<(DrmBackend, DrmDeviceNotifier)>,
+    /// Which client the test drives (xdg test client or greeter).
+    pub mode: TestMode,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -902,6 +1239,7 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
 
     let compositor_state = CompositorState::new::<DracWm>(&dh);
     let xdg_shell_state = XdgShellState::new::<DracWm>(&dh);
+    let layer_shell_state = WlrLayerShellState::new::<DracWm>(&dh);
     let shm_state = ShmState::new::<DracWm>(&dh, vec![]);
     let output_manager_state = OutputManagerState::new();
     let mut seat_state = SeatState::new();
@@ -941,11 +1279,15 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
     let state = DracWm {
         compositor_state,
         xdg_shell_state,
+        layer_shell_state,
         shm_state,
         seat_state,
         output_manager_state,
         seat,
         space,
+        layer_surface: None,
+        layer_mapped: false,
+        layer_commits: 0,
         output,
         width,
         height,
@@ -953,10 +1295,19 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
         image,
         serial_counter: 0,
         test: TestState {
-            phase: TestPhase::WaitMap,
+            mode: config.mode,
+            phase: match config.mode {
+                TestMode::Session => TestPhase::WaitMap,
+                TestMode::Greeter => TestPhase::WaitLayerMap,
+            },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
             frame2_png: config.frame2_png,
+            greeter_keys: match config.mode {
+                TestMode::Session => Vec::new(),
+                TestMode::Greeter => GREETER_PASSWORD_EVDEV.to_vec(),
+            },
+            greeter_key_index: 0,
             started: Instant::now(),
             phase_started: Instant::now(),
             client_lines: Vec::new(),
@@ -1018,21 +1369,36 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
     }
 
     // Spawn the test client AFTER the socket exists, so its first connect
-    // cannot race the bind.
-    let client_exe = std::env::current_exe()
-        .map_err(|e| format!("current_exe: {e}"))?
-        .with_file_name("dracwm-test-client");
+    // cannot race the bind. Session mode spawns the xdg test client;
+    // greeter mode spawns `dracgreeter --live --fixture` (same target
+    // dir as this binary; both crates are built by the test command).
+    let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    let (client_exe, client_args): (std::path::PathBuf, Vec<String>) = match config.mode {
+        TestMode::Session => (
+            exe.with_file_name("dracwm-test-client"),
+            vec![
+                "--window".to_string(),
+                "tile:2e6fe2".to_string(),
+                "--window".to_string(),
+                "tile:e2482e".to_string(),
+                "--window".to_string(),
+                "float:3fae6a".to_string(),
+                "--exit-after".to_string(),
+                config.client_exit_after.to_string(),
+            ],
+        ),
+        TestMode::Greeter => (
+            exe.with_file_name("dracgreeter"),
+            vec![
+                "--live".to_string(),
+                "--fixture".to_string(),
+                "--exit-after".to_string(),
+                config.client_exit_after.to_string(),
+            ],
+        ),
+    };
     let mut child: Child = Command::new(&client_exe)
-        .args([
-            "--window",
-            "tile:2e6fe2",
-            "--window",
-            "tile:e2482e",
-            "--window",
-            "float:3fae6a",
-            "--exit-after",
-            &config.client_exit_after.to_string(),
-        ])
+        .args(&client_args)
         .env("WAYLAND_DISPLAY", "dracwm-0")
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -1113,5 +1479,40 @@ pub fn run_session_test() -> Result<(), String> {
         frame2_png: "frame-m2-after-unmap.png",
         client_exit_after: 75,
         drm: None,
+        mode: TestMode::Session,
+    })
+}
+
+/// Run the M4 step-2 greeter test: compositor + `dracgreeter --live
+/// --fixture` as a layer-shell client — the greeter maps fullscreen,
+/// receives keyboard focus, the compositor types the fixture password,
+/// the composited greeter frame is validated, Enter is sent, and the
+/// greeter must report GREETER-AUTH-OK. Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_greeter_test() -> Result<(), String> {
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m4-greeter-live.png",
+        frame2_png: "frame-m4-greeter-live-after.png",
+        client_exit_after: 75,
+        drm: None,
+        mode: TestMode::Greeter,
     })
 }

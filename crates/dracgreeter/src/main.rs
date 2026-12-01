@@ -2,6 +2,12 @@
 //! frames offscreen, write PNGs, pixel-validate, exit 0 on success.
 //! No compositor, no auth against the live system: the demo users
 //! are fixtures, so the selftest proves layout + text + error state.
+//!
+//! `dracgreeter --live` — the greeter as a real layer-shell client
+//! (see `live.rs`): connects to the compositor, renders the login
+//! screen fullscreen, takes keyboard input, authenticates via dracpam.
+
+mod live;
 
 use dracgreeter::{
     default_font_path, load_font, render, Frame, GreeterState, User, BAR_H, BG, EMBER, TEXT,
@@ -23,10 +29,52 @@ fn fail(msg: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
+/// `dracgreeter --live [--root PATH] [--font PATH] [--fixture]
+/// [--exit-after SECS]`: the layer-shell client (live.rs). `--fixture`
+/// builds the lib-test fixture root (alice / "correct horse battery
+/// staple") so the compositor test can type a known-good password.
+fn run_live_mode(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut live_args = live::LiveArgs {
+        root: PathBuf::from("/"),
+        font_path: default_font_path(),
+        fixture: false,
+        exit_after: 75,
+    };
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--root" => live_args.root = PathBuf::from(args.next().unwrap_or_default()),
+            "--font" => live_args.font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--fixture" => live_args.fixture = true,
+            "--exit-after" => {
+                live_args.exit_after = args.next().unwrap_or_default().parse().unwrap_or(75);
+            }
+            "--help" | "-h" => {
+                println!("usage: dracgreeter --live [--root PATH] [--font PATH] [--fixture] [--exit-after SECS]");
+                return ExitCode::SUCCESS;
+            }
+            other => return fail(&format!("unknown argument {other}")),
+        }
+    }
+    match live::run_live(live_args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("GREETER-FAIL: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn main() -> ExitCode {
+    // std::env::Args is not Clone: collect once, then dispatch.
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.iter().any(|a| a == "--live") {
+        return run_live_mode(argv.into_iter());
+    }
     let mut font_path = default_font_path();
     let mut out_dir = PathBuf::from("build/phase11");
-    let mut args = std::env::args().skip(1);
+    let mut args = argv.into_iter();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),

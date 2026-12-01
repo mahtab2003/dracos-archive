@@ -65,7 +65,7 @@ use smithay::backend::session::{libseat::LibSeatSession, Session};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
 use smithay::utils::{DeviceFd, Physical, Rectangle, Size, Transform};
 
-use crate::session::{run_session, DracWm, SessionConfig};
+use crate::session::{run_session, DracWm, SessionConfig, TestMode};
 use crate::{frame_is_valid, pixel_at, ACCENT_BAR_HEIGHT, COLOR_BACKGROUND, COLOR_EMBER};
 
 /// Default DRM device node (the VPS's bochs VGA is `/dev/dri/card0`).
@@ -724,6 +724,7 @@ pub fn run_drm_session_test() -> Result<(), String> {
         frame2_png: DRM_SESSION_FRAME2,
         client_exit_after: 110,
         drm: Some((backend, notifier)),
+        mode: TestMode::Session,
     })?;
     println!("DRM-SESSION-TEST-OK");
     Ok(())
