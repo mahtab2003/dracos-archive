@@ -18,7 +18,11 @@ name = "dracwm"
 path = "src/lib.rs"
 
 [dependencies]
-smithay = { version = "=0.7.0", default-features = false, features = ["wayland_frontend", "desktop", "renderer_pixman"] }
+smithay = { version = "=0.7.0", default-features = false, features = ["wayland_frontend", "desktop", "renderer_pixman", "backend_drm", "backend_gbm", "backend_session_libseat"] }
+# DRM test only: the `drm` crate's control::Device trait (resource
+# enumeration, modeset, dumb-buffer map) + rustix OFlags for Session::open.
+drm = "0.14"
+rustix = { version = "1", features = ["fs"] }
 calloop = "0.14"
 pixman = "0.2"
 image = { version = "0.25", default-features = false, features = ["png"] }

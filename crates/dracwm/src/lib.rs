@@ -8,6 +8,7 @@
 
 use smithay::utils::{Logical, Rectangle, Size};
 
+pub mod drm;
 pub mod session;
 
 /// dracOS dark-first background (plan §8: deep charcoal surfaces).
@@ -53,7 +54,10 @@ pub fn tile_layout(count: usize, area: Rectangle<i32, Logical>) -> Vec<Rectangle
         } else {
             base
         };
-        rects.push(Rectangle::new((x, area.loc.y).into(), (w, area.size.h).into()));
+        rects.push(Rectangle::new(
+            (x, area.loc.y).into(),
+            (w, area.size.h).into(),
+        ));
         x += w;
     }
     rects
@@ -61,7 +65,10 @@ pub fn tile_layout(count: usize, area: Rectangle<i32, Logical>) -> Vec<Rectangle
 
 /// Centre `size` inside `area`, clamped to the area when the size is
 /// larger than the area (the M2 floating layout).
-pub fn centered_rect(size: Size<i32, Logical>, area: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+pub fn centered_rect(
+    size: Size<i32, Logical>,
+    area: Rectangle<i32, Logical>,
+) -> Rectangle<i32, Logical> {
     let w = size.w.min(area.size.w);
     let h = size.h.min(area.size.h);
     let x = area.loc.x + (area.size.w - w) / 2;

@@ -189,6 +189,82 @@ Phase 10 DONE (gate 12/12, commit 4920409). All build/test on the VPN VPS
    `P11M2-BUILD-SCREEN-EXIT`; `cargo fmt -p dracwm -- --check`
    separately (marker `P11M2-FMT-EXIT`).
 
+## 3.3. M3 recipe (DRM/KMS backend, two steps)
+
+**Hardware found on the VPS (2026-12-01):** `/dev/dri/card0` exists,
+driver **bochs-drm** (QEMU bochs VGA, pci 1234:1111), connector
+`card0-Virtual-1`, node `root:video 0660`, and the `ubuntu` user is in
+the `video` group. `systemd-logind` is active, `seatd` is not. So the
+VPS itself is the first real DRM target — no QEMU guest needed to prove
+KMS end to end; the QEMU virtio-gpu guest path is step 3.
+
+**Step 1 — DRM probe (`--drm-test`, this run):** libseat session
+(`LibSeatSession::new`, direct-open fallback when no seat — the process
+must then be in `video`), `DrmDevice::new` (proves smithay's device
+init + atomic/legacy detection on bochs-drm), resource enumeration via
+the `drm::control::Device` trait on the fd, dumb scanout buffer
+(`DumbAllocator`, Argb8888 linear), Pixman render straight into the
+mapped buffer, legacy `set_crtc` modeset, 1 s hold, PNG dump read back
+from the presented scanout memory (`frame-m3-drm.png`), blank on exit.
+API evidence (vendored Smithay 0.7.0 + drm 0.14, read 2026-12-01):
+`LibSeatSession` holds only a `Weak` to its internal state — the
+notifier MUST stay alive (or be forgotten) while the session is used;
+`DrmDeviceFd::new(DeviceFd)` tries the DRM master lock itself and only
+warns on failure; `DrmDevice::new(fd, false)` probes atomic caps
+(`SMITHAY_USE_LEGACY=1` forces legacy); blanking is
+`set_crtc(crtc, None, (0, 0), &[], None)` (from `device/legacy.rs`).
+Gate evidence: `DRM-TEST-OK` log + `frame-m3-drm.png` pixel-validated
+(ember bar + dark background) + visually inspected.
+**Proven 2026-12-01 (first run, exit 0):** bochs-drm, atomic=true,
+1 crtc, connector 31 Connected with 15 modes, first mode 1280x800@75,
+dumb buffer pitch 5120, modeset + 1 s hold + readback PNG 1280x800
+(2 colours only), blank + cleanup OK. **Finding — libseat denied the
+device open over SSH** (`FailedToOpenDevice`, EPERM "Operation not
+permitted" from logind): the direct-open fallback (process in `video`)
+is what ran the test. On a real dracOS install the compositor runs
+under a dracinit session with an active seat, where libseat should
+grant the open; the fallback stays for seat-less contexts (QEMU guest,
+SSH test) and is logged, not silent. **Build fix:** `libseat-sys`
+needs `libsystemd.pc` — installed `libsystemd-dev` on the VPS
+(dracOS need only). **API corrections (drm 0.14.1 source):**
+`map_dumb_buffer` takes `&mut DumbBuffer` and smithay's `DumbBuffer`
+exposes no `&mut` handle, so step 1 uses the drm crate's own buffer
+type + legacy `add_framebuffer(&buf, 24, 32)`; `DumbMapping` derefs to
+`&mut [u8]` and munmaps on drop. **Fmt drift fixed:** `centered_rect`
+signature was over the 100-col limit (pre-existing, M2's "fmt green"
+did not cover it) — formatted on the VPS, pulled back locally.
+
+**Step 2 — GBM + DrmCompositor in the session loop:** `GbmDevice` /
+`GbmAllocator::new(device, flags)` / `GbmFramebufferExporter::new(gbm,
+import_node)` + `DrmDevice::create_surface(crtc, mode, connectors)` +
+`DrmCompositor::new(&output, surface, None, allocator, exporter,
+color_formats, renderer_formats, device.cursor_size(), Some(gbm))`
+with a `PixmanRenderer` (the compositor falls back to Pixman for the
+primary plane internally — `compositor/mod.rs:1220,1402`); render the
+M2 session's tiled windows through it, `queue_frame` /
+`frame_submitted` on the page-flip event. GLES (`renderer_gles`) is
+attempted only if EGL works on the target — bochs-drm has no GPU, so
+Pixman is the proven path and GLES stays a documented fallback.
+Gate evidence: composited DRM frame PNG + flip event log.
+
+**Step 3 — QEMU virtio-gpu guest path:** guest kernel needs
+`CONFIG_DRM_VIRTIO_GPU` (check the x86_64 guest config before
+building); run the dracOS x86_64 image with `-device virtio-gpu-pci`,
+run `dracwm --drm-test` inside the guest over the serial console, and
+capture the frame the same way. This is the path real hardware will
+use (virtio-gpu instead of bochs-drm); the guest rootfs needs dracwm +
+its linked libs, which is a sysroot-packaging job of its own — do not
+fold it into step 1 or 2.
+
+**Fallback matrix (record the honest result per target):**
+
+| Target | Seat | Renderer | Status |
+|---|---|---|---|
+| VPS host, bochs-drm | libseat (logind) / direct | Pixman on dumb buffer (step 1), GBM+DrmCompositor (step 2) | step 1 this run |
+| QEMU guest, virtio-gpu | direct (no logind in guest yet) | Pixman on dumb buffer | step 3 |
+| Real hardware (owner) | libseat via dracinit session | Pixman; GLES if EGL works | not testable here |
+| No DRM device at all | — | headless CPU render (M1/M2 path) | always available |
+
 ## 4. Risks & known unknowns
 
 - **Smithay 0.7 API churn:** the headless-backend API moved between 0.5 and

@@ -40,11 +40,20 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.iter().any(|a| a == "--drm-test") {
+        return match dracwm::drm::run_drm_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("DRM-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.iter().any(|a| a == "--version") {
-        println!("dracwm 0.1.0 (dracOS Phase 11 M2)");
+        println!("dracwm 0.1.0 (dracOS Phase 11 M3)");
         return ExitCode::SUCCESS;
     }
-    eprintln!("usage: dracwm [--selftest | --session-test | --version]");
+    eprintln!("usage: dracwm [--selftest | --session-test | --drm-test | --version]");
     eprintln!("dracwm is the dracOS Wayland compositor; the session mode arrives in M2+.");
     ExitCode::FAILURE
 }
