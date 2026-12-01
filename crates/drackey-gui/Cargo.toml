@@ -1,0 +1,24 @@
+[package]
+name = "drackey-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical keychain (drackey-gui) — real drackey vault records, values are never rendered (names + mask only), add/delete are honestly-labelled stubs, offscreen render first, live xdg-shell client in M5 step 2 (Phase 13 M5)"
+
+[[bin]]
+name = "drackey-gui"
+path = "src/main.rs"
+
+[lib]
+name = "drackey_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# Vault records (design D5): the drackey model.
+drackey = { path = "../drackey" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }

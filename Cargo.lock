@@ -223,6 +223,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dracbackup-gui"
+version = "0.1.0"
+dependencies = [
+ "dracdisk",
+ "dractheme",
+ "fontdue",
+ "image",
+]
+
+[[package]]
 name = "dracbox"
 version = "0.1.0"
 dependencies = [
@@ -399,6 +409,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "drackey-gui"
+version = "0.1.0"
+dependencies = [
+ "drackey",
+ "dractheme",
+ "fontdue",
+ "image",
+]
+
+[[package]]
 name = "draclock"
 version = "0.1.0"
 dependencies = [
@@ -445,6 +465,16 @@ name = "dracnet"
 version = "0.1.0"
 dependencies = [
  "dractui",
+]
+
+[[package]]
+name = "dracnet-gui"
+version = "0.1.0"
+dependencies = [
+ "dracnet",
+ "dractheme",
+ "fontdue",
+ "image",
 ]
 
 [[package]]
@@ -550,6 +580,16 @@ dependencies = [
 [[package]]
 name = "dractui"
 version = "0.1.0"
+
+[[package]]
+name = "dracupdate-gui"
+version = "0.1.0"
+dependencies = [
+ "dracpkg",
+ "dractheme",
+ "fontdue",
+ "image",
+]
 
 [[package]]
 name = "dracwm"

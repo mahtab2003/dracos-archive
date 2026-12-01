@@ -1,0 +1,24 @@
+[package]
+name = "dracbackup-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical backup tool (dracbackup-gui) — real btrfs snapshot list via the dracdisk snapshot model, restore/delete/create are honestly-labelled stubs, offscreen render first, live xdg-shell client in M5 step 2 (Phase 13 M5)"
+
+[[bin]]
+name = "dracbackup-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracbackup_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# Snapshots (design D5): the dracdisk snapshot model.
+dracdisk = { path = "../dracdisk" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }

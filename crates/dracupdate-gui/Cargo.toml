@@ -1,0 +1,25 @@
+[package]
+name = "dracupdate-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical update manager (dracupdate-gui) — real dracpkg update check (installed records vs repo index), apply is an honestly-labelled stub, offscreen render first, live xdg-shell client in M5 step 2 (Phase 13 M5)"
+
+[[bin]]
+name = "dracupdate-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracupdate_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# The update check (design D5): installed records + repo index
+# from dracpkg.
+dracpkg = { path = "../dracpkg" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }

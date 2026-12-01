@@ -701,6 +701,192 @@ the convention for list renders — the task manager never
 needed it (right-aligned PID) but any new list render must
 apply it.
 
+## 8. M5 recipe
+
+System apps II. Split into three steps because of its size:
+step 1 = the four app skeletons (this run); step 1b =
+`dracsettings-gui` pages completed + notification daemon
+protocol/persistence + local time via tzdata (next run);
+step 2 = live xdg-shell clients + `dracwm` test modes.
+D8 counterparts: Update Manager ↔ GNOME Software (Updates
+tab); Backup ↔ GNOME Backups; Keychain GUI ↔ GNOME
+Seahorse; Network front-end ↔ GNOME Settings Network.
+Deliberate omissions: apply/restore/delete/create actions
+are honestly-labelled stubs in step 1 (D6 — the privileged
+path is not proven for them yet); the keychain never
+renders a secret value, only names + bullets; the network
+front-end never renders a Wi-Fi PSK.
+
+### M5a. `dracupdate-gui`
+
+1. **Model (D5):** `dracpkg` — `list_installed` on an
+   `InstallRoot` + `parse_index` on an index file. One
+   `UpdateRow { name, installed: Version, available: Version,
+   size: u64, arch: Arch }`; `check(index, installed)` keeps
+   rows where the index has the same name and a strictly
+   greater `Version` (arch must match, or the index arch is
+   `All`). A package absent from the index is up to date, not
+   an error. `UpdateManager::load(index_path, root)` re-reads
+   both files; a missing/corrupt index or installed DB is a
+   shown error, never a crash.
+2. **Keys:** Up/Down/PageUp/PageDown/Home/End, `u` →
+   Recheck (re-reads the files), `a` → ApplyAll (the labelled
+   stub: status names the privileged path —
+   "`dracpkg` install as root via `dracdo`").
+3. **Render:** title "Update Manager", info line "`N`
+   updates available · `M` packages up to date" (or the load
+   error in accent), columns PACKAGE / INSTALLED / AVAILABLE
+   / SIZE, selected row field + accent tick, first column at
+   +12 px, footer with the honest apply note.
+4. **Selftest fixture:** temp root with 2 installed packages
+   via `save_installed` (hello-drac 0.1.0, dracsh 0.1.0) +
+   index file via `render_index` (hello-drac 0.2.0, dracsh
+   0.1.0, newpkg 1.0.0) → exactly 1 update row (hello-drac
+   0.1.0 → 0.2.0). Frames: list + apply-stub (selection on
+   the update row, `a` pressed).
+5. **Lib tests ≥ 12:** check finds the update / skips a
+   same-version package / skips an arch mismatch / empty
+   index → 0 updates / missing installed DB → error, no crash
+   / version order is `Version` order (0.10.0 > 0.9.0, not
+   lexicographic) / keys move + clamp the selection /
+   ApplyAll stub status names the privileged path /
+   `load` on the fixture reads both files.
+
+### M5b. `dracbackup-gui`
+
+1. **Model (D5):** `dracdisk::snapshot::snapshot_list(dir)`
+   for the live path; the viewer holds `Vec<SubvolInfo>`
+   and `set_snapshots` takes fixture rows directly. Rows are
+   snapshots only (`is_snapshot`); a plain subvolume in the
+   same dir is excluded, never shown. Columns: SNAPSHOT /
+   GENERATION / READ-ONLY / UUID (first 8 hex chars).
+2. **Keys:** Up/Down/PageUp/PageDown/Home/End, `r` →
+   Restore, `d` → Delete, `c` → Create — all labelled
+   stubs in step 1 (they name the snapshot and the
+   privileged path, and write nothing; restore is
+   destructive, so even the future implementation needs a
+   confirmation step first).
+3. **Render:** title "Backup", info line "`N` snapshots",
+   selected row field + accent tick, first column at +12 px,
+   footer with the honest restore note.
+4. **Selftest fixture:** 3 `SubvolInfo` values constructed
+   directly (names `@2026-11-30`, `@2026-12-01`,
+   `@root-backup`; generations 42/43/44; mixed readonly;
+   `is_snapshot` true) + 1 plain subvolume (excluded).
+   Frames: list + restore-stub (selection on row 1, `r`
+   pressed).
+5. **Lib tests ≥ 12:** snapshot rows only / sorted by name
+   / uuid short format / readonly label / keys move + clamp
+   / all three stubs name the snapshot + privileged path /
+   `load` on a non-btrfs dir errors honestly (ENOTTY
+   message), never panics.
+
+### M5c. `drackey-gui`
+
+1. **Model (D5):** `drackey` — `read_vault_at` +
+   `parse_vault` + `decrypt_vault` + `parse_entries`.
+   Viewer states: `Locked { path }` / `Unlocked { entries,
+   path }`. `unlock(path, key)` reads the vault bytes; a
+   wrong key or corrupt vault is a shown error and the
+   viewer stays locked, never showing entries. **The render
+   NEVER draws a secret value** — rows show the entry name +
+   "••••••" only. `visible_text()` returns exactly the
+   strings the render draws, so the no-value rule is
+   unit-testable.
+2. **Keys:** Up/Down/PageUp/PageDown/Home/End, `r` →
+   Refresh (re-reads the vault with the same key; on a
+   locked viewer it reports "vault locked"),
+   `a` → Add (stub), `d` → Delete (stub) — both need the
+   write path + unlock flow, honestly labelled.
+3. **Render:** title "Keychain", info line "`N` entries" or
+   "vault locked — unlock to list entries", selected row
+   field + accent tick, first column at +12 px, footer with
+   the honest add/delete note.
+4. **Selftest fixture:** deterministic vault via
+   `encrypt_vault_with` + `derive_key(b"dracos-keychain-test",
+   salt, PBKDF2_ITERATIONS)` + `serialize_entries` of 3
+   entries (wifi-home, email, bank) → unlock → 3 rows.
+   Frames: locked + unlocked + delete-stub.
+5. **Lib tests ≥ 12:** unlock lists the 3 names / values
+   never appear in `visible_text()` / wrong key stays
+   locked with an error / corrupt vault stays locked /
+   missing file is a shown error / keys move + clamp /
+   stubs name the entry + the write path.
+
+### M5d. `dracnet-gui`
+
+1. **Model (D5):** `dracnet::profile::load_dir(dir)` for
+   profiles; `load_live()` also reads live links via
+   netlink `list_links` (read-only, unprivileged) for the
+   interface column. One row per profile file; a file that
+   fails to parse is a row carrying its error, never
+   silently dropped (the dractheme rule). Columns: PROFILE /
+   INTERFACE / MODE / ADDRESS / DNS / WI-FI — the Wi-Fi
+   SSID is shown, **the PSK is never rendered or logged**.
+2. **Keys:** Up/Down/PageUp/PageDown/Home/End, `a` →
+   Apply (the labelled stub: netlink writes need root —
+   the privileged path), `r` → Refresh (re-reads the dir).
+3. **Render:** title "Network", info line "`N` profiles ·
+   `M` interfaces" (or the load error in accent), selected
+   row field + accent tick, first column at +12 px, footer
+   with the honest apply note.
+4. **Selftest fixture:** temp dir with 3 profiles
+   (home-wifi: dhcp + wifi-ssid; office: static with
+   address/gateway/dns; broken: an unknown key) → 3 rows,
+   the broken row shows its parse error. Frames: list +
+   apply-stub.
+5. **Lib tests ≥ 12:** load_dir rows incl. the error row /
+   mode labels dhcp/static/off / static address shown /
+   wifi SSID shown / PSK never in `visible_text()` /
+   keys move + clamp / Apply stub names the profile +
+   privileged path / Refresh re-reads after a fixture
+   change.
+
+### M5 step 1 (common)
+
+- **Build:** `cargo build -p dracupdate-gui -p
+  dracbackup-gui -p drackey-gui -p dracnet-gui` on the VPS
+  in a named screen session; `-j2` max. `--live` honestly
+  refuses in all four binaries (exit 2, "M5 step 2, not
+  implemented yet").
+- **Tests:** lib ≥ 12 per crate (see above); `cargo test`
+  on the four crates. **fmt:** clean on the four crates.
+- **Selftests + frames:** `*-SELFTEST-OK` after explicit
+  `cargo build`; 2–3 PNGs per app, pixel-verified +
+  visually inspected (local md5s = VPS files).
+- **Regression:** the four new crates only; `dracdesk` /
+  `dracwm` untouched, so no live regression is owed this
+  run. Full workspace suite re-runs at the M7 gate.
+- **STATUS.md + commit:** prepend the M5 step-1 entry
+  (real numbers, commit hash); local commit, no remote, no
+  push. Sync the tree to the VPS at the end of the run's
+  work.
+
+### M5 step 1b (next run)
+
+`dracsettings-gui` pages completed (Updates becomes real
+via the `dracupdate-gui` check; About becomes real — kernel
++ dracOS version from `/proc/version` + the repo channel;
+Sound/Bluetooth/Printers stay labelled stubs with the
+reason: no audio stack, no Bluetooth stack, no printer
+stack in-tree yet) + the notification daemon protocol +
+persistence (closes Phase 12 D8: `dracdesk` notifications
+move from in-memory to the daemon's on-disk store) +
+local time via tzdata (closes Phase 12 D5: the panel clock
+and the log viewer stop reading UTC only).
+
+### M5 step 2 (later run)
+
+The Phase 12 M3/M4/M5 + Phase 13 M2/M3/M4 step-2 pattern,
+four times over: one real xdg-shell toplevel per app
+(`app_id` = the binary name), keyboard via xkbcommon,
+markers for the compositor test, `dracwm --update-test` /
+`--backup-test` / `--key-test` / `--net-test`. No apply /
+restore / delete key is ever sent by the compositor test
+(the stub keys are pressed only in the offscreen
+selftests, never live — the live test types navigation
+keys only).
+
 ## 5. Debt carried into Phase 13
 
 - glibc 2.44 has 5 CVEs (upgrade to 2.45 is maintenance debt);
