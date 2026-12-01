@@ -11,8 +11,15 @@
 //!
 //! Runtime control (Phase 8 M7): a root-only Unix socket at
 //! `/run/dracinit.sock` (`dracinit::control`) accepts START / STOP /
-//! RESTART / STATUS from `dracinit ctl` and from the settings TUI.
-//! See `control.rs` for the protocol and the auth model.
+//! RESTART / STATUS / LOCK from `dracinit ctl` and from the settings
+//! TUI. See `control.rs` for the protocol and the auth model.
+//!
+//! Lock trigger (Phase 11 M5 step 3): `dracinit ctl lock [user]`,
+//! the idle timer (no input for `LOCK_IDLE_SECS`, fed by the
+//! compositor's `/run/dracwm/last-input`) and SIGUSR1 (suspend
+//! imminent) all start `draclock.service` for the session user.
+//! After a graphical session ends (logout) the greeter re-spawns,
+//! so the login screen returns instead of a dead console.
 //!
 //! Refuses to run as anything but PID 1 (exit 2 otherwise). Long-running
 //! services are forked into their own sessions and reaped with
@@ -31,7 +38,7 @@ use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const SERVICES_DIR: &str = "/etc/dracinit/services";
 const LOG_FILE: &str = "/run/draclog/dracinit.log";
@@ -127,6 +134,14 @@ extern "C" fn on_sigterm(_sig: i32) {
 
 extern "C" fn on_sigint(_sig: i32) {
     SHUTDOWN_REBOOT.store(true, Ordering::SeqCst);
+}
+
+/// Set by the SIGUSR1 handler: a suspend is imminent — lock the
+/// running session before the machine sleeps (Phase 11 M5 step 3).
+static SUSPEND_LOCK: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_sigusr1(_sig: i32) {
+    SUSPEND_LOCK.store(true, Ordering::SeqCst);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -894,6 +909,10 @@ fn control_stop(services: &mut [RunningService], idx: usize, log: &Logger) -> co
 
 /// The greeter service whose exit signals a login (Phase 11 M4).
 pub const GREETER_SERVICE: &str = "dracgreeter.service";
+/// The lock-screen service, started by the lock trigger for the
+/// session user (Phase 11 M5 step 3). Never in the boot closure:
+/// it starts only on a lock trigger (ctl, idle timer, suspend).
+pub const LOCK_SERVICE: &str = "draclock.service";
 /// The session service started after a greeter handoff.
 pub const SESSION_SERVICE: &str = "graphical-session.service";
 
@@ -904,18 +923,21 @@ pub const SESSION_SERVICE: &str = "graphical-session.service";
 /// <user>`); the unit file ships a placeholder that fails without a
 /// user, so the service can never start a session for nobody.
 /// Failures are logged and no session starts — fail closed.
+/// Returns the authenticated username when a session was started,
+/// so the supervisor can record the session user (the lock trigger
+/// needs it); `None` otherwise.
 fn handle_greeter_handoff(
     services: &mut [RunningService],
     accounts: &Accounts,
     log: &Logger,
     greeter_user: Option<&str>,
-) {
+) -> Option<String> {
     let Some(user) = greeter_user else {
         log.error(
             "dracinit",
             "greeter handoff: dracgreeter.service has no User= — cannot verify the request owner",
         );
-        return;
+        return None;
     };
     // No request file: the greeter exited without a login (an
     // operator stop, a crash, or a timeout) — nothing to do, and
@@ -927,7 +949,7 @@ fn handle_greeter_handoff(
             "dracinit",
             "greeter exited with no session request — no session started",
         );
-        return;
+        return None;
     }
     let user = match dracinit::session::read_session_request(
         std::path::Path::new(dracinit::session::HANDOFF_DIR),
@@ -937,7 +959,7 @@ fn handle_greeter_handoff(
         Ok(u) => u,
         Err(e) => {
             log.error("dracinit", &format!("greeter handoff rejected: {e}"));
-            return;
+            return None;
         }
     };
     log.info(
@@ -949,37 +971,171 @@ fn handle_greeter_handoff(
             "dracinit",
             "greeter handoff: graphical-session.service is not loaded — no session started",
         );
-        return;
+        return None;
     };
     if services[idx].state == State::Running {
         log.warn(
             "dracinit",
             "greeter handoff: a graphical session is already running — ignoring",
         );
-        return;
+        return None;
     }
     let Some(svc) = services[idx].unit.service.as_mut() else {
         log.error(
             "dracinit",
             "greeter handoff: graphical-session.service is not a service",
         );
-        return;
+        return None;
     };
     svc.exec_start = vec!["/usr/bin/dracsession".to_string(), user.clone()];
     services[idx].restarts.clear();
     match start_service(&mut services[idx], accounts, log) {
-        StartResult::Started(pid) => log.info(
-            "dracinit",
-            &format!("graphical session started for '{user}' (pid {pid})"),
-        ),
-        StartResult::Finished => log.info(
-            "dracinit",
-            &format!("graphical session for '{user}' finished (exit 0)"),
-        ),
-        StartResult::Failed(e) => log.error(
-            "dracinit",
-            &format!("graphical session for '{user}' failed to start: {e}"),
-        ),
+        StartResult::Started(pid) => {
+            log.info(
+                "dracinit",
+                &format!("graphical session started for '{user}' (pid {pid})"),
+            );
+            Some(user)
+        }
+        StartResult::Finished => {
+            log.info(
+                "dracinit",
+                &format!("graphical session for '{user}' finished (exit 0)"),
+            );
+            None
+        }
+        StartResult::Failed(e) => {
+            log.error(
+                "dracinit",
+                &format!("graphical session for '{user}' failed to start: {e}"),
+            );
+            None
+        }
+    }
+}
+
+/// Validate a lock request and rewrite `draclock.service` for it
+/// (Phase 11 M5 step 3): the lock unit's User= and ExecStart are set
+/// in memory for this start only, exactly like the session service's
+/// ExecStart rewrite at handoff. Returns the user to lock.
+///
+/// Fail-closed checks, in order: a session must be running (the
+/// lock screen is a client of that session's compositor — locking
+/// nothing would leave draclock talking to a dead socket); an
+/// explicit user must be the session user (the argument is a
+/// check, not a way to pick a session); the user must be a
+/// loginable account (re-validated here, not trusted from the
+/// caller); the lock unit must be loaded and not already running.
+///
+/// Note the reap ordering: the supervision loop drains control
+/// connections before reaping, so a `ctl lock` can land in the
+/// iteration where the session just died but still shows Running.
+/// draclock then fails to connect and exits 1; the session-end
+/// transition in the next iteration stops the lock service (with
+/// `stopping` set, so its Restart=on-failure does not re-lock).
+/// Bounded and logged, never a silent exposure.
+fn prepare_lock(
+    services: &mut [RunningService],
+    root: &Path,
+    session_user: Option<&str>,
+    requested: Option<&str>,
+    reason: &str,
+) -> Result<String, String> {
+    let Some(session) = session_user else {
+        return Err("no graphical session is running — nothing to lock".to_string());
+    };
+    let user = match requested {
+        Some(r) if r != session => {
+            return Err(format!(
+                "cannot lock '{r}': the running session belongs to '{session}'"
+            ));
+        }
+        Some(r) => r.to_string(),
+        None => session.to_string(),
+    };
+    dracinit::session::loginable_user(root, &user)
+        .map_err(|e| format!("cannot lock '{user}': {e}"))?;
+    let Some(sidx) = services.iter().position(|s| s.name() == SESSION_SERVICE) else {
+        return Err(format!("{SESSION_SERVICE} is not loaded — cannot lock"));
+    };
+    if services[sidx].state != State::Running {
+        return Err("no graphical session is running — nothing to lock".to_string());
+    }
+    let Some(idx) = services.iter().position(|s| s.name() == LOCK_SERVICE) else {
+        return Err(format!("{LOCK_SERVICE} is not loaded — cannot lock"));
+    };
+    if services[idx].state == State::Running {
+        return Err(format!(
+            "session is already locked ({LOCK_SERVICE} running pid {})",
+            services[idx]
+                .pid
+                .map(|p| p.to_string())
+                .unwrap_or_else(|| "?".to_string())
+        ));
+    }
+    let Some(svc) = services[idx].unit.service.as_mut() else {
+        return Err(format!("{LOCK_SERVICE} is not a service"));
+    };
+    svc.user = Some(user.clone());
+    svc.exec_start = dracinit::session::lock_exec_args(&user, reason);
+    services[idx].restarts.clear();
+    Ok(user)
+}
+
+/// Start the lock screen for the session user (Phase 11 M5 step 3):
+/// validate + rewrite via `prepare_lock`, then start the service.
+/// `reason` is `manual` (ctl), `idle:10` (idle timer) or `suspend`
+/// (SIGUSR1). Returns the reply text for the control channel.
+fn lock_session(
+    services: &mut [RunningService],
+    accounts: &Accounts,
+    log: &Logger,
+    root: &Path,
+    session_user: Option<&str>,
+    requested: Option<&str>,
+    reason: &str,
+) -> Result<String, String> {
+    let user = prepare_lock(services, root, session_user, requested, reason)?;
+    let idx = services
+        .iter()
+        .position(|s| s.name() == LOCK_SERVICE)
+        .expect("prepare_lock proved the lock unit is loaded");
+    match start_service(&mut services[idx], accounts, log) {
+        StartResult::Started(pid) => {
+            log.info(
+                "dracinit",
+                &format!("locked session for '{user}' (draclock pid {pid}, reason {reason})"),
+            );
+            Ok(format!("locked session for '{user}' (pid {pid})"))
+        }
+        StartResult::Finished => {
+            Err("draclock.service finished immediately — lock did not start".to_string())
+        }
+        StartResult::Failed(e) => Err(format!("failed to start {LOCK_SERVICE}: {e}")),
+    }
+}
+
+/// `LOCK [user]` from the control channel: lock the running
+/// graphical session. `ctl lock` with no user locks the current
+/// session user; an explicit user must match it.
+fn control_lock(
+    services: &mut [RunningService],
+    accounts: &Accounts,
+    log: &Logger,
+    session_user: Option<&str>,
+    requested: Option<String>,
+) -> control::Reply {
+    match lock_session(
+        services,
+        accounts,
+        log,
+        Path::new("/"),
+        session_user,
+        requested.as_deref(),
+        "manual",
+    ) {
+        Ok(text) => control::Reply::ok(text),
+        Err(e) => control::Reply::err(e),
     }
 }
 
@@ -987,15 +1143,21 @@ fn handle_greeter_handoff(
 /// table. Every loaded unit is known here (Phase 11 M4 step 3: the
 /// table holds all service units, not just the boot closure); only
 /// boot-closure units are started at boot, the rest wait for an
-/// explicit START or the greeter handoff.
+/// explicit START or the greeter handoff. `session_user` is the
+/// user of the running graphical session, if any — the LOCK
+/// command needs it (Phase 11 M5 step 3).
 fn control_dispatch(
     services: &mut [RunningService],
     accounts: &Accounts,
     log: &Logger,
+    session_user: Option<&str>,
     cmd: &control::Command,
 ) -> control::Reply {
     match cmd {
         control::Command::Status(name) => control_status(services, name.as_deref()),
+        control::Command::Lock(user) => {
+            control_lock(services, accounts, log, session_user, user.clone())
+        }
         control::Command::Start(name)
         | control::Command::Stop(name)
         | control::Command::Restart(name) => {
@@ -1022,8 +1184,7 @@ fn control_dispatch(
 /// ordinary process (never PID 1), so it is handled before the
 /// PID 1 check in `main`.
 fn run_ctl(args: &[String]) -> ExitCode {
-    const USAGE: &str =
-        "usage: dracinit ctl status [unit] | start <unit> | stop <unit> | restart <unit>";
+    const USAGE: &str = "usage: dracinit ctl status [unit] | start <unit> | stop <unit> | restart <unit> | lock [user]";
     let run = |cmd: control::Command| -> ExitCode {
         match control::send_command(&cmd) {
             Ok(reply) => {
@@ -1063,6 +1224,14 @@ fn run_ctl(args: &[String]) -> ExitCode {
                 _ => control::Command::Restart(name),
             })
         }
+        Some("lock") => {
+            if args.len() > 2 {
+                eprintln!("dracinit ctl: lock takes at most one user");
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            }
+            run(control::Command::Lock(args.get(1).cloned()))
+        }
         Some(other) => {
             eprintln!("dracinit ctl: unknown command '{other}'");
             eprintln!("{USAGE}");
@@ -1088,7 +1257,7 @@ fn main() -> ExitCode {
             println!("dracinit {VERSION} — dracOS init (PID 1)");
             println!("Usage: dracinit (must run as PID 1; reads /proc/cmdline and {SERVICES_DIR})");
             println!(
-                "       dracinit ctl status [unit] | start <unit> | stop <unit> | restart <unit>"
+                "       dracinit ctl status [unit] | start <unit> | stop <unit> | restart <unit> | lock [user]"
             );
             return ExitCode::SUCCESS;
         }
@@ -1124,8 +1293,10 @@ fn main() -> ExitCode {
 
     // Signals: PID 1 only receives signals it has a handler for, so
     // SIGTERM/SIGINT must be caught explicitly. Ignore SIGHUP/SIGPIPE.
+    // SIGUSR1 is the suspend signal: lock the session before sleep.
     install_handler(SIGTERM, on_sigterm);
     install_handler(SIGINT, on_sigint);
+    install_handler(SIGUSR1, on_sigusr1);
     ignore_signal(SIGHUP);
     ignore_signal(SIGPIPE);
 
@@ -1400,6 +1571,21 @@ fn main() -> ExitCode {
     let mut greeter_was_running = services
         .iter()
         .any(|s| s.name() == GREETER_SERVICE && s.state == State::Running);
+    // Phase 11 M5 step 3: the running graphical session, if any.
+    // `session_user` is set by the greeter handoff and cleared when
+    // the session ends; the lock trigger (ctl / idle / suspend)
+    // locks exactly this user, never anyone else.
+    let mut session_user: Option<String> = None;
+    let mut session_was_running = services
+        .iter()
+        .any(|s| s.name() == SESSION_SERVICE && s.state == State::Running);
+    // When the session started (idle fallback: with no input feed
+    // the session start is the last activity).
+    let mut session_started_at: Option<SystemTime> = None;
+    // Last idle-lock attempt, for the retry throttle: a failed
+    // idle lock (e.g. the lock unit is not loaded) retries at most
+    // once a minute, never once per 100 ms loop iteration.
+    let mut idle_lock_last_tried: Option<Instant> = None;
     loop {
         if SHUTDOWN_POWEROFF.load(Ordering::SeqCst) {
             log.info("dracinit", "SIGTERM received — shutting down (power off)");
@@ -1421,7 +1607,13 @@ fn main() -> ExitCode {
                     Ok((mut stream, _)) => {
                         let peer = control::connection_peer_uid(&stream).unwrap_or(u32::MAX);
                         let mut dispatch = |cmd: &control::Command| {
-                            control_dispatch(&mut services, &accounts, &log, cmd)
+                            control_dispatch(
+                                &mut services,
+                                &accounts,
+                                &log,
+                                session_user.as_deref(),
+                                cmd,
+                            )
                         };
                         if let Err(e) = control::handle_connection(&mut stream, peer, &mut dispatch)
                         {
@@ -1450,9 +1642,122 @@ fn main() -> ExitCode {
                 .find(|s| s.name() == GREETER_SERVICE)
                 .and_then(|s| s.unit.service.as_ref())
                 .and_then(|svc| svc.user.clone());
-            handle_greeter_handoff(&mut services, &accounts, &log, greeter_user.as_deref());
+            if let Some(user) =
+                handle_greeter_handoff(&mut services, &accounts, &log, greeter_user.as_deref())
+            {
+                session_user = Some(user);
+                session_started_at = Some(SystemTime::now());
+            }
         }
         greeter_was_running = greeter_running_now;
+        // Phase 11 M5 step 3: the session ended since the last
+        // iteration (logout or crash). Clear the session user, stop
+        // a running lock screen (a lock for a dead session is
+        // meaningless, and its Restart=on-failure would otherwise
+        // re-lock against a dead compositor), and re-spawn the
+        // greeter so the login screen returns — the greeter is
+        // one-shot per boot no longer. The respawn happens once per
+        // session end, so a crashing greeter cannot loop here; its
+        // own restart policy governs it.
+        let session_running_now = services
+            .iter()
+            .any(|s| s.name() == SESSION_SERVICE && s.state == State::Running);
+        if session_was_running && !session_running_now {
+            session_user = None;
+            session_started_at = None;
+            if let Some(lidx) = services.iter().position(|s| s.name() == LOCK_SERVICE) {
+                if services[lidx].state == State::Running {
+                    log.info(
+                        "dracinit",
+                        "graphical session ended — stopping the lock screen",
+                    );
+                    stop_service(&mut services, lidx, &log);
+                }
+            }
+            if let Some(gidx) = services.iter().position(|s| s.name() == GREETER_SERVICE) {
+                if services[gidx].state != State::Running {
+                    services[gidx].restarts.clear();
+                    match start_service(&mut services[gidx], &accounts, &log) {
+                        StartResult::Started(pid) => log.info(
+                            "dracinit",
+                            &format!("greeter re-spawned after session end (pid {pid})"),
+                        ),
+                        StartResult::Finished => {
+                            log.info("dracinit", "greeter re-spawn finished immediately (exit 0)")
+                        }
+                        StartResult::Failed(e) => {
+                            log.error("dracinit", &format!("greeter re-spawn failed: {e}"))
+                        }
+                    }
+                }
+            }
+        }
+        session_was_running = session_running_now;
+        // Phase 11 M5 step 3: suspend signal — SIGUSR1 arrived, a
+        // suspend is imminent. Lock the session before the machine
+        // sleeps (one-shot flag: a failed lock logs once per
+        // signal, never per iteration).
+        if SUSPEND_LOCK.swap(false, Ordering::SeqCst) {
+            match &session_user {
+                Some(user) => {
+                    let user = user.clone();
+                    if let Err(e) = lock_session(
+                        &mut services,
+                        &accounts,
+                        &log,
+                        Path::new("/"),
+                        Some(&user),
+                        None,
+                        "suspend",
+                    ) {
+                        log.error("dracinit", &format!("suspend lock failed: {e}"));
+                    }
+                }
+                None => log.debug(
+                    "dracinit",
+                    "suspend signal with no session running — nothing to lock",
+                ),
+            }
+        }
+        // Phase 11 M5 step 3: idle timer — no input for
+        // LOCK_IDLE_SECS locks the session. Skipped while the lock
+        // is already up (prepare_lock would refuse, and the loop
+        // must not log that refusal every 100 ms); a failed attempt
+        // retries at most once a minute.
+        if let Some(user) = &session_user {
+            let lock_running = services
+                .iter()
+                .any(|s| s.name() == LOCK_SERVICE && s.state == State::Running);
+            let retry_due = idle_lock_last_tried
+                .map(|t| t.elapsed() >= Duration::from_secs(60))
+                .unwrap_or(true);
+            if !lock_running && retry_due {
+                let started = session_started_at.unwrap_or_else(SystemTime::now);
+                let last = dracinit::session::read_last_input(Path::new(
+                    dracinit::session::LAST_INPUT_PATH,
+                ));
+                if dracinit::session::idle_expired(
+                    last,
+                    started,
+                    SystemTime::now(),
+                    dracinit::session::LOCK_IDLE_SECS,
+                ) {
+                    idle_lock_last_tried = Some(Instant::now());
+                    let user = user.clone();
+                    if let Err(e) = lock_session(
+                        &mut services,
+                        &accounts,
+                        &log,
+                        Path::new("/"),
+                        Some(&user),
+                        None,
+                        "idle:10",
+                    ) {
+                        log.error("dracinit", &format!("idle lock failed: {e}"));
+                    }
+                }
+            }
+        }
         // Due restarts.
         let now = Instant::now();
         for rs in services.iter_mut() {
@@ -1597,5 +1902,136 @@ mod tests {
         );
         assert!(var_run.is_dir() && fs::read_link(&var_run).is_err());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    fn lock_test_unit(name: &str, exec: &str, restart: &str) -> RunningService {
+        let text = format!(
+            "[Unit]\nDescription=test\n\n[Service]\nType=simple\nExecStart={exec}\nRestart={restart}\n"
+        );
+        let (unit, _) = parse_unit(name, &text).unwrap();
+        RunningService::new(unit)
+    }
+
+    /// A supervisor table for the lock tests: the session service
+    /// (Running or Done) plus, unless `with_lock` is false, the
+    /// lock service (Running with pid 123, or Done).
+    fn lock_test_services(
+        session_running: bool,
+        lock_running: bool,
+        with_lock: bool,
+    ) -> Vec<RunningService> {
+        let mut table = vec![lock_test_unit(
+            "graphical-session.service",
+            "/usr/bin/dracsession",
+            "no",
+        )];
+        if with_lock {
+            table.push(lock_test_unit(
+                "draclock.service",
+                "/usr/bin/draclock --live --exit-after 0",
+                "on-failure",
+            ));
+        }
+        table[0].state = if session_running {
+            State::Running
+        } else {
+            State::Done
+        };
+        if with_lock {
+            let lock = table
+                .iter_mut()
+                .find(|s| s.name() == "draclock.service")
+                .unwrap();
+            lock.state = if lock_running {
+                State::Running
+            } else {
+                State::Done
+            };
+            if lock_running {
+                lock.pid = Some(123);
+            }
+        }
+        table
+    }
+
+    /// Fixture root for the lock tests: alice (the session user) +
+    /// bob + drac + root. Each test uses its own directory name —
+    /// cargo runs tests in parallel, so a shared fixture dir would
+    /// race on remove_dir_all.
+    fn lock_test_root(name: &str) -> std::path::PathBuf {
+        let dir = test_tmpdir(name);
+        fs::create_dir_all(dir.join("etc")).unwrap();
+        fs::write(
+            dir.join("etc/passwd"),
+            "root:x:0:0:root:/root:/bin/dracsh\ndrac:x:1000:1000:dracOS greeter:/home/drac:/bin/dracsh\nalice:x:1001:1001:Alice Liddell:/home/alice:/bin/dracsh\nbob:x:1002:1002:Bob:/home/bob:/bin/dracsh\n",
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    fn prepare_lock_rewrites_user_and_exec() {
+        let root = lock_test_root("lock-root-ok");
+        let mut table = lock_test_services(true, false, true);
+        let user = prepare_lock(&mut table, &root, Some("alice"), None, "manual").unwrap();
+        assert_eq!(user, "alice");
+        let lock = table
+            .iter()
+            .find(|s| s.name() == "draclock.service")
+            .unwrap();
+        let svc = lock.unit.service.as_ref().unwrap();
+        assert_eq!(svc.user.as_deref(), Some("alice"));
+        assert_eq!(
+            svc.exec_start,
+            dracinit::session::lock_exec_args("alice", "manual")
+        );
+        // An explicit user that matches the session is accepted too.
+        let mut table = lock_test_services(true, false, true);
+        assert_eq!(
+            prepare_lock(&mut table, &root, Some("alice"), Some("alice"), "suspend").unwrap(),
+            "alice"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prepare_lock_refuses_no_session() {
+        let root = lock_test_root("lock-root-nosession");
+        let mut table = lock_test_services(false, false, true);
+        let err = prepare_lock(&mut table, &root, None, None, "manual").unwrap_err();
+        assert!(err.contains("no graphical session"), "{err}");
+        // Same when the caller names a session user but the service
+        // is not running: the state, not the name, decides.
+        let mut table = lock_test_services(false, false, true);
+        let err = prepare_lock(&mut table, &root, Some("alice"), None, "manual").unwrap_err();
+        assert!(err.contains("no graphical session"), "{err}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prepare_lock_refuses_other_user_and_system_users() {
+        let root = lock_test_root("lock-root-other");
+        let mut table = lock_test_services(true, false, true);
+        let err =
+            prepare_lock(&mut table, &root, Some("alice"), Some("bob"), "manual").unwrap_err();
+        assert!(err.contains("belongs to 'alice'"), "{err}");
+        // root is a system account even when named as the session user.
+        let mut table = lock_test_services(true, false, true);
+        let err = prepare_lock(&mut table, &root, Some("root"), None, "manual").unwrap_err();
+        assert!(err.contains("system account"), "{err}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prepare_lock_refuses_already_locked_and_missing_unit() {
+        let root = lock_test_root("lock-root-locked");
+        let mut table = lock_test_services(true, true, true);
+        let err = prepare_lock(&mut table, &root, Some("alice"), None, "manual").unwrap_err();
+        assert!(err.contains("already locked"), "{err}");
+        assert!(err.contains("pid 123"), "{err}");
+        let mut table = lock_test_services(true, false, false);
+        let err = prepare_lock(&mut table, &root, Some("alice"), None, "manual").unwrap_err();
+        assert!(err.contains("not loaded"), "{err}");
+        let _ = fs::remove_dir_all(&root);
     }
 }

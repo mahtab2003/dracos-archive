@@ -13,6 +13,8 @@
 //! RESTART dracdod.service -> OK started (pid 124)
 //! STATUS                  -> OK a.service running pid 1; b.service stopped
 //! STATUS dracdod.service  -> OK dracdod.service running pid 123
+//! LOCK alice              -> OK locked session for 'alice' (pid 456)
+//! LOCK                    -> OK locked session for 'alice' (pid 456)
 //! ```
 //!
 //! Every other input gets `ERR <reason>`. The protocol is
@@ -64,6 +66,13 @@ pub enum Command {
     Restart(String),
     /// `None` lists every service the supervisor knows.
     Status(Option<String>),
+    /// `LOCK [user]` (Phase 11 M5 step 3): lock the running
+    /// graphical session by starting `draclock.service` for the
+    /// session user. `None` locks the current session user; `Some`
+    /// must name that same user (a lock for anyone else is
+    /// refused by the supervisor — the argument is a check, not a
+    /// way to pick a session).
+    Lock(Option<String>),
 }
 
 /// One reply: `OK <text>` or `ERR <reason>` on the wire.
@@ -164,8 +173,27 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 Ok(Command::Status(None))
             }
         }
+        "LOCK" => {
+            // The user is a login name, not a unit name: reject
+            // slashes and whitespace; the supervisor validates it
+            // against the live account database and the running
+            // session before acting.
+            if let Some(user) = name {
+                if user.is_empty()
+                    || user.contains('/')
+                    || user.contains('\\')
+                    || user.contains("..")
+                    || user.chars().any(char::is_whitespace)
+                {
+                    return Err(format!("'{user}' is not a login name"));
+                }
+                Ok(Command::Lock(Some(user.to_string())))
+            } else {
+                Ok(Command::Lock(None))
+            }
+        }
         _ => Err(format!(
-            "unknown command '{verb}' (want START, STOP, RESTART or STATUS)"
+            "unknown command '{verb}' (want START, STOP, RESTART, STATUS or LOCK)"
         )),
     }
 }
@@ -178,6 +206,8 @@ pub fn render_command(cmd: &Command) -> String {
         Command::Restart(n) => format!("RESTART {n}"),
         Command::Status(None) => "STATUS".to_string(),
         Command::Status(Some(n)) => format!("STATUS {n}"),
+        Command::Lock(None) => "LOCK".to_string(),
+        Command::Lock(Some(u)) => format!("LOCK {u}"),
     }
 }
 
@@ -354,6 +384,11 @@ mod tests {
             parse_command("STATUS multi-user.target").unwrap(),
             Command::Status(Some("multi-user.target".to_string()))
         );
+        assert_eq!(parse_command("LOCK").unwrap(), Command::Lock(None));
+        assert_eq!(
+            parse_command("LOCK alice").unwrap(),
+            Command::Lock(Some("alice".to_string()))
+        );
         // Surrounding whitespace is tolerated; the verb is not
         // case-folded (a typo must fail loudly, not half-work).
         assert_eq!(parse_command("  STATUS  ").unwrap(), Command::Status(None));
@@ -373,6 +408,10 @@ mod tests {
             "STATUS x",
             "STATUS x.service extra",
             "STATUS ../x.target",
+            "LOCK alice bob",
+            "LOCK ../alice",
+            "LOCK /etc/passwd",
+            "lock alice",
             "KILL dracdod.service",
         ] {
             assert!(parse_command(bad).is_err(), "'{bad}' must be rejected");
@@ -403,6 +442,8 @@ mod tests {
             Command::Restart("a.service".to_string()),
             Command::Status(None),
             Command::Status(Some("a.target".to_string())),
+            Command::Lock(None),
+            Command::Lock(Some("alice".to_string())),
         ] {
             assert_eq!(parse_command(&render_command(&cmd)).unwrap(), cmd);
         }

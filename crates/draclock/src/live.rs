@@ -507,7 +507,17 @@ pub fn run_live(args: LiveArgs) -> Result<(), String> {
         font,
         xkb_context: xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
         xkb_state: None,
-        exit_at: Some(Instant::now() + Duration::from_secs(args.exit_after)),
+        // `--exit-after 0` disables the timeout: a lock started by
+        // dracinit must run until the user unlocks it — a timeout
+        // exit destroys the layer surface and drops the compositor
+        // grab WITHOUT a password (fail-open), so the production
+        // lock trigger always passes 0. The test path passes an
+        // explicit number and keeps its deadline.
+        exit_at: if args.exit_after == 0 {
+            None
+        } else {
+            Some(Instant::now() + Duration::from_secs(args.exit_after))
+        },
         done: false,
         unlocked: false,
     };

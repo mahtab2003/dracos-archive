@@ -372,6 +372,9 @@ pub const DRM_SESSION_FRAME2: &str = "frame-m3-drm-session-after-unmap.png";
 /// after-unmap phase — but the config still names it.
 pub const DRM_GREETER_FRAME1: &str = "frame-m4-greeter-drm.png";
 pub const DRM_GREETER_FRAME2: &str = "frame-m4-greeter-drm-after.png";
+pub const DRM_LOCK_FRAME1: &str = "frame-m5-lock-drm-session.png";
+pub const DRM_LOCK_FRAME2: &str = "frame-m5-lock-drm-after-unlock.png";
+pub const DRM_LOCK_FRAME: &str = "frame-m5-lock-drm-live.png";
 
 /// The concrete DrmCompositor type for the dumb-buffer backend:
 /// `DumbAllocator` swapchain, `DrmDeviceFd` as the framebuffer exporter
@@ -772,5 +775,34 @@ pub fn run_greeter_test_drm() -> Result<(), String> {
         handoff_dir: Some(handoff_dir),
     })?;
     println!("DRM-GREETER-TEST-OK");
+    Ok(())
+}
+
+/// Run the M5 step-3 lock test through the DRM backend (QEMU
+/// virtio-gpu guest path): the same lock state machine as the
+/// headless `--lock-test` — session first, then the lock layer
+/// maps over it, grab pins input to the lock, a session window
+/// closes while locked without dropping the lock layer, the fixture
+/// password unlocks it, the layer unmaps and the session receives
+/// input again — rendered through the DrmCompositor onto the real
+/// KMS output, with page flips proving the lock frame reached
+/// scanout. Returns Ok on `DRM-LOCK-TEST-OK`.
+pub fn run_lock_test_drm() -> Result<(), String> {
+    let (backend, notifier, output, width, height) = build_drm_backend()?;
+    println!("DRM-LOCK-START {width}x{height}");
+    run_session(SessionConfig {
+        width,
+        height,
+        output,
+        frame1_png: DRM_LOCK_FRAME1,
+        frame2_png: DRM_LOCK_FRAME2,
+        lock_frame_png: DRM_LOCK_FRAME,
+        client_exit_after: 170,
+        deadline_secs: 160,
+        drm: Some((backend, notifier)),
+        mode: TestMode::Lock,
+        handoff_dir: None,
+    })?;
+    println!("DRM-LOCK-TEST-OK");
     Ok(())
 }

@@ -26,6 +26,11 @@ pub const SIGCHLD: c_int = 17;
 pub const SIGKILL: c_int = 9;
 pub const SIGHUP: c_int = 1;
 pub const SIGPIPE: c_int = 13;
+/// SIGUSR1: the suspend signal (Phase 11 M5 step 3). The power
+/// manager sends it to PID 1 when a suspend is imminent; PID 1
+/// locks the running session before the machine sleeps, so a
+/// resumed machine wakes locked, never open.
+pub const SIGUSR1: c_int = 10;
 pub const SIG_DFL: usize = 0;
 pub const SIG_IGN: usize = 1;
 

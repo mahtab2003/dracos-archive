@@ -1,0 +1,28 @@
+[Unit]
+Description=dracOS lock screen (draclock)
+After=dracgreeter.service
+
+[Service]
+Type=simple
+# The lock screen runs as the SESSION user, never as root: dracinit
+# rewrites User= and ExecStart in memory before starting (Phase 11
+# M5 step 3 — the same pattern as graphical-session.service's
+# ExecStart rewrite). The placeholder below has no user on purpose:
+# started by hand it fails with the usage message instead of
+# locking a session for nobody. WAYLAND_DISPLAY + XDG_RUNTIME_DIR
+# name the running compositor's socket (same as dracgreeter).
+# --exit-after 0 disables draclock's timeout: a timeout exit
+# destroys the lock layer and drops the compositor grab WITHOUT a
+# password (fail-open), so the production lock never times out.
+# Restart=on-failure: a crash re-locks the session instead of
+# exposing it; a clean unlock exits 0 and is never restarted.
+User=
+Environment=WAYLAND_DISPLAY=dracwm-0
+Environment=XDG_RUNTIME_DIR=/run
+ExecStart=/usr/bin/draclock --live --exit-after 0
+Restart=on-failure
+RestartSec=1
+StandardOutput=journal
+
+[Install]
+WantedBy=

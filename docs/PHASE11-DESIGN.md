@@ -503,13 +503,50 @@ full-frame repaint). Run 2: session frame 1 validated → lock mapped
 proof (lock echoed KEY_A, session silent) → 28/28 keys echoed →
 lock frame validated → `LOCK-UNLOCK-OK user=alice` → layer unmapped,
 grab released → session input echoed again → frame 2 validated.
-**Step 3 — dracinit wiring + QEMU guest:** dracinit gains
-a `lock` trigger (idle timer + suspend signal → start
-`draclock.service` for the session user; the greeter's one-shot
-limitation from M4 step 3 is M5 territory — after logout the greeter
-re-spawns, after lock the session resumes). Guest proof:
+**Step 3 — dracinit wiring + QEMU guest (DONE 2026-12-01):**
+dracinit gains the lock trigger, three sources, one start:
+`dracinit ctl lock [user]` (manual — no arg locks the current
+session user, an explicit user must match it), the idle timer (no
+input for `LOCK_IDLE_SECS` = 600 s, fed by the compositor's
+`/run/dracwm/last-input`, touched on every delivered input; with
+no feed file the session start is the last activity), and SIGUSR1
+(suspend imminent — the power manager's signal). All three call
+`lock_session`, which validates fail-closed (`prepare_lock`:
+session running, user loginable, lock unit loaded, not already
+locked) and rewrites `draclock.service`'s User= + ExecStart in
+memory before starting — the unit ships a placeholder that fails
+without a user, and `Restart=on-failure` re-locks after a crash
+instead of exposing the session. The lock argv passes
+`--exit-after 0` (draclock: 0 now means no timeout — a timeout
+exit destroys the lock layer and drops the grab WITHOUT a
+password, fail-open, so the production lock never times out).
+After a graphical session ends the supervisor stops a running
+lock and re-spawns the greeter, so logout returns to the login
+screen — the greeter is one-shot per boot no longer. Guest proof:
 `dracwm --lock-test-drm` in the QEMU virtio-gpu guest (same state
 machine as the headless lock test, through the DrmCompositor).
+**Verification 2026-12-01:** lib tests dracinit 53/53 + dracwm
+14/14 + draclock 12/12 (95 passed / 0 failed across the three
+crates), fmt 0; host `--lock-test-drm` on bochs-drm
+`DRM-LOCK-TEST-OK` (grab proof, `LOCK-UNLOCK-OK user=alice`,
+flips 1+2, lock frame pixel + visually verified); guest run
+**20/20** (`P11M5S3-GUEST-SCREEN-EXIT=0`, incl. the live
+fail-closed `ctl lock` refusal + guest lock frame pixel +
+visually verified at 1024x768); regression headless lock test
+`SESSION-TEST-OK` + draclock/dracgreeter selftests `SELFTEST-OK`.
+Build 2 green after build 1 failed on one E0308 (`stop_service`
+called with the `Vec`, not `&mut [RunningService]`).
+**Step-3 debt (recorded, not hidden):** the `--exit-after 0`
+(no-timeout) path is code-reviewed only — no live test has run a
+dracinit-triggered lock yet (the full-boot guest test with a real
+session is future work); the idle feed currently covers synthetic
+input only — the libinput backend (later phase) must touch the
+same file; the `ctl lock` guard was proven live in the guest
+(`ctl lock alice` with no session → refused, lock stays stopped).
+**Step-2 debt carried:** full-frame repaint per keystroke; pointer
+events to the lock surface have nowhere to go; `send_input_to_lock`
+duplicates `send_synthetic_input`; test frames go to the process
+CWD (copies kept in build/phase11/).
 **Step-1 debt (recorded, not hidden):** the real input grab is
 compositor work (step 2) — step 1 proves the state machine only;
 password `clear()` only, no zeroize (same as the greeter); no

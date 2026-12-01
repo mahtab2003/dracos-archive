@@ -340,6 +340,90 @@ pub fn setup_user_runtime(run_dir: &Path, root: &Path, user: &str) -> Result<Ses
     })
 }
 
+// --- Lock trigger (Phase 11 M5 step 3) -----------------------------------
+//
+// dracinit locks a running graphical session by starting
+// `draclock.service` for the session user. The trigger has three
+// sources, all funnelled through the same start in the supervisor:
+//   * `dracinit ctl lock [user]` (manual, the operator path),
+//   * the idle timer below (no input for LOCK_IDLE_SECS), and
+//   * SIGUSR1 (suspend imminent — the power manager's signal).
+//
+// The lock screen is a layer-shell client of the running compositor,
+// so it must run as the session user with the compositor's socket in
+// its environment (WAYLAND_DISPLAY + XDG_RUNTIME_DIR come from the
+// unit file, exactly like dracgreeter.service). The supervisor
+// rewrites the unit's User= and ExecStart in memory before starting
+// — the unit file ships a placeholder that fails without a user, so
+// the service can never lock a session for nobody (the same pattern
+// as graphical-session.service's ExecStart rewrite).
+
+/// Input-activity feed the compositor touches on every delivered
+/// input event (dracwm's `LAST_INPUT_PATH` — the same path, pinned
+/// literally in both crates' tests; a drift breaks the idle lock
+/// silently).
+pub const LAST_INPUT_PATH: &str = "/run/dracwm/last-input";
+/// A session with no input for this long is idle and gets locked.
+/// 10 minutes matches draclock's default `LockReason::Idle(10)`.
+pub const LOCK_IDLE_SECS: u64 = 600;
+/// The font the lock screen loads from a path (same as the greeter).
+pub const LOCK_FONT_PATH: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+
+/// Build the `draclock --live` argv dracinit starts for `user` with
+/// the given lock reason (`manual`, `idle:N` or `suspend` — the
+/// strings draclock's `--reason` parser accepts). `--exit-after 0`
+/// is load-bearing: it disables draclock's timeout, because a
+/// timeout exit destroys the lock layer and drops the compositor
+/// grab WITHOUT a password (fail-open). The lock runs until the
+/// user unlocks it; a crash is re-locked by the unit's
+/// Restart=on-failure, never by a timeout.
+pub fn lock_exec_args(user: &str, reason: &str) -> Vec<String> {
+    vec![
+        "/usr/bin/draclock".to_string(),
+        "--live".to_string(),
+        "--root".to_string(),
+        "/".to_string(),
+        "--font".to_string(),
+        LOCK_FONT_PATH.to_string(),
+        "--user".to_string(),
+        user.to_string(),
+        "--reason".to_string(),
+        reason.to_string(),
+        "--exit-after".to_string(),
+        "0".to_string(),
+    ]
+}
+
+/// Read the last-input time from the feed file: its mtime, or `None`
+/// when the file is absent (compositor without the feed, or no input
+/// delivered yet). A stale file is still a time — the caller decides
+/// whether it counts, against the session start.
+pub fn read_last_input(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).ok()?.modified().ok()
+}
+
+/// True when the session has been idle for at least `idle_secs`:
+/// the last activity is the later of the feed file's mtime and the
+/// session start (a feed file older than the session is stale from
+/// a previous session and must not count). `last_input` is `None`
+/// when the feed file is absent — then the session start alone
+/// decides (a session nobody has touched since login is idle after
+/// the timeout).
+pub fn idle_expired(
+    last_input: Option<SystemTime>,
+    session_started: SystemTime,
+    now: SystemTime,
+    idle_secs: u64,
+) -> bool {
+    let last_activity = match last_input {
+        Some(t) if t > session_started => t,
+        _ => session_started,
+    };
+    now.duration_since(last_activity)
+        .map(|d| d.as_secs() >= idle_secs)
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -604,5 +688,76 @@ mod tests {
         let run = tmp_dir("run");
         assert!(setup_user_runtime(&run, &root, "root").is_err());
         assert!(setup_user_runtime(&run, &root, "nosuchuser").is_err());
+    }
+
+    #[test]
+    fn lock_exec_args_disable_the_timeout() {
+        let args = lock_exec_args("alice", "manual");
+        assert_eq!(
+            args,
+            vec![
+                "/usr/bin/draclock",
+                "--live",
+                "--root",
+                "/",
+                "--font",
+                LOCK_FONT_PATH,
+                "--user",
+                "alice",
+                "--reason",
+                "manual",
+                "--exit-after",
+                "0",
+            ]
+        );
+        // The reason is passed through verbatim (draclock parses it).
+        assert!(lock_exec_args("alice", "idle:10").contains(&"idle:10".to_string()));
+        assert!(lock_exec_args("alice", "suspend").contains(&"suspend".to_string()));
+    }
+
+    #[test]
+    fn last_input_path_spelling_is_pinned() {
+        // Duplicated in dracwm's session module; pin the spelling
+        // literally in both crates' tests (see dracwm).
+        assert_eq!(LAST_INPUT_PATH, "/run/dracwm/last-input");
+    }
+
+    #[test]
+    fn idle_expired_cases() {
+        let now = SystemTime::now();
+        let ago = |secs: u64| now - std::time::Duration::from_secs(secs);
+        let started = ago(3600);
+        // Recent input: not idle.
+        assert!(!idle_expired(Some(ago(60)), started, now, LOCK_IDLE_SECS));
+        // Input older than the timeout: idle.
+        assert!(idle_expired(Some(ago(601)), started, now, LOCK_IDLE_SECS));
+        // Exactly at the timeout: idle (>=, not >).
+        assert!(idle_expired(Some(ago(600)), started, now, LOCK_IDLE_SECS));
+        // No feed file: the session start decides — a fresh session
+        // is not idle, an old untouched one is.
+        assert!(!idle_expired(None, ago(60), now, LOCK_IDLE_SECS));
+        assert!(idle_expired(None, ago(601), now, LOCK_IDLE_SECS));
+        // A feed file older than the session start is stale (previous
+        // session): the session start wins, so not idle yet.
+        assert!(!idle_expired(Some(ago(3601)), ago(60), now, LOCK_IDLE_SECS));
+        // A future mtime (clock skew) never counts as idle.
+        assert!(!idle_expired(
+            Some(now + std::time::Duration::from_secs(60)),
+            started,
+            now,
+            LOCK_IDLE_SECS
+        ));
+    }
+
+    #[test]
+    fn read_last_input_round_trip() {
+        let dir = tmp_dir("last-input");
+        let missing = dir.join("last-input");
+        assert_eq!(read_last_input(&missing), None);
+        let before = SystemTime::now();
+        fs::write(&missing, "1790000000\n").unwrap();
+        let got = read_last_input(&missing).unwrap();
+        assert!(got >= before - std::time::Duration::from_secs(2));
+        assert!(got <= SystemTime::now());
     }
 }

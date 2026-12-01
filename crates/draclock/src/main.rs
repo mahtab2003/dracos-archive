@@ -36,7 +36,9 @@ fn fail(msg: &str) -> ExitCode {
 /// the layer-shell client (live.rs). `--fixture` builds the lib-test
 /// fixture root (alice / "correct horse battery staple") so the
 /// compositor test can type a known-good password; `--root` + `--user`
-/// select a real root and locked user instead.
+/// select a real root and locked user instead. `--exit-after 0` means
+/// no timeout (run until unlock — what dracinit's lock trigger
+/// passes); any other value is a deadline in seconds.
 fn run_live_mode(args: std::vec::IntoIter<String>) -> ExitCode {
     let mut live_args = live::LiveArgs {
         root: PathBuf::from("/"),

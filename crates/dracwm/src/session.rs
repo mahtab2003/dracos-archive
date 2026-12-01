@@ -23,11 +23,42 @@
 //! - Rendering reuses the M1 Pixman path but draws each mapped window with
 //!   `render_elements_from_surface_tree` at its space location, back to
 //!   front (float mapped last, so it draws on top).
+//!
+//! Phase 11 M5 step 3: the input-activity feed for dracinit's idle
+//! lock. Every input the compositor delivers — synthetic in the test
+//! path (`send_synthetic_input`), libinput events once that backend
+//! lands — touches [`LAST_INPUT_PATH`] (content = unix seconds).
+//! dracinit polls the file's mtime: a session with no input for
+//! `LOCK_IDLE_SECS` is idle and gets locked. The touch is best
+//! effort and never fails a frame: on a system where /run is not
+//! writable by the compositor the file simply stays absent and
+//! dracinit falls back to the session-start time.
 
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Input-activity feed for dracinit's idle lock (M5 step 3): the
+/// compositor touches this file on every delivered input event.
+/// dracinit reads its mtime (`dracinit::session::LAST_INPUT_PATH` —
+/// the same path, kept in sync by the tests in both crates).
+pub const LAST_INPUT_PATH: &str = "/run/dracwm/last-input";
+
+/// Touch the input-activity feed: create the parent directory and
+/// write the current unix time. Best effort — any failure is
+/// swallowed, the caller must never fail a frame over this file.
+pub fn touch_last_input(path: &Path) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, format!("{now}\n"));
+}
 
 use smithay::backend::drm::{DrmDeviceNotifier, DrmEvent};
 use smithay::backend::input::{ButtonState, KeyState};
@@ -702,6 +733,9 @@ impl DracWm {
     /// routed to the lock surface instead — session windows receive
     /// nothing, which is the whole point of the grab.
     fn send_synthetic_input(&mut self) {
+        // Input-activity feed (M5 step 3): every delivered input
+        // updates the file dracinit polls for its idle lock.
+        touch_last_input(Path::new(LAST_INPUT_PATH));
         if self.lock_active {
             self.send_input_to_lock();
             return;
@@ -2247,4 +2281,40 @@ pub fn run_lock_test() -> Result<(), String> {
         mode: TestMode::Lock,
         handoff_dir: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn touch_last_input_writes_unix_time() {
+        let dir =
+            std::env::temp_dir().join(format!("dracwm-last-input-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("dracwm").join("last-input");
+        touch_last_input(&path);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let secs: u64 = text.trim().parse().unwrap();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        assert!(now - secs <= 5, "feed must hold the current time");
+        // Second touch: mtime moves forward (the file dracinit polls).
+        std::thread::sleep(Duration::from_millis(1100));
+        touch_last_input(&path);
+        let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(mtime.duration_since(UNIX_EPOCH).unwrap().as_secs() >= secs);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn last_input_path_spelling_is_pinned() {
+        // The feed path is duplicated in dracinit's session module
+        // (dracinit cannot depend on dracwm); a drift breaks the
+        // idle lock silently, so the spelling is pinned literally
+        // in both crates' tests.
+        assert_eq!(LAST_INPUT_PATH, "/run/dracwm/last-input");
+    }
 }
