@@ -1,0 +1,19 @@
+=== BREAK-IT: wrong-arch-exec ===
+copying Pi armv7 image for wrongarch: build/phase10/p10m5-breakit-rerun2/dracos-pi-armv7-wrongarch.img
+injected aarch64 dracsh as /usr/bin/wrongarch-test (1281648 B)
+CHECK wrong-arch-exec: aarch64 binary injected into test copy: PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target multi-user: PASS
+CHECK issue banner on console: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK wrong-arch-exec: aarch64 binary refused cleanly: PASS
+CHECK wrong-arch-exec: no WRONGARCH_RAN output: PASS
+CHECK wrong-arch-exec: exec failed non-zero: PASS
+CHECK wrong-arch-exec: guest still alive afterwards: PASS
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+break-it logs: build/phase10/p10m5-breakit-rerun2
+SUMMARY: 13/13 checks passed
+P10M5-WRONGARCH-SCREEN-EXIT=0

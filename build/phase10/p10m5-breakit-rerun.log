@@ -1,0 +1,43 @@
+=== BREAK-IT: corrupt-initramfs ===
+truncated initramfs: 34094823 -> 17047411 bytes
+CHECK corrupt-initramfs: kernel refuses the truncated initramfs: PASS
+CHECK corrupt-initramfs: no login prompt after failure: PASS
+CHECK corrupt-initramfs: kernel never ran dracinit as init: PASS
+=== BREAK-IT: missing-rootfs ===
+CHECK missing-rootfs: kernel panics on unknown root device: PASS
+CHECK missing-rootfs: no login prompt after failure: PASS
+CHECK missing-rootfs: kernel never ran dracinit as init: PASS
+=== BREAK-IT: kill-mid-boot ===
+copying Pi armv7 image for kill: build/phase10/p10m5-breakit-rerun/dracos-pi-armv7-kill.img
+CHECK kill-mid-boot: first boot reached the kernel banner: PASS
+first QEMU SIGKILLed mid-boot
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target multi-user: PASS
+CHECK issue banner on console: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK kill-mid-boot: image still boots after kill: PASS
+CHECK kill-mid-boot: ext4 root mounts rw after kill: PASS
+CHECK kill-mid-boot: dracsh runs after kill: PASS
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+=== BREAK-IT: wrong-arch-exec ===
+copying Pi armv7 image for wrongarch: build/phase10/p10m5-breakit-rerun/dracos-pi-armv7-wrongarch.img
+injected aarch64 dracsh as /usr/bin/wrongarch-test (1281648 B)
+CHECK wrong-arch-exec: aarch64 binary injected into test copy: PASS
+CHECK dracinit banner (PID 1): PASS
+CHECK boot target multi-user: PASS
+CHECK issue banner on console: PASS
+CHECK getty prompt for root: PASS
+CHECK password prompt for root: PASS
+CHECK shell for root: PASS
+CHECK wrong-arch-exec: aarch64 binary refused cleanly: PASS
+CHECK wrong-arch-exec: no WRONGARCH_RAN output: FAIL
+CHECK wrong-arch-exec: exec failed non-zero: PASS
+CHECK wrong-arch-exec: guest still alive afterwards: PASS
+CHECK PID 1 SIGTERM acted on (dracdev stopped): PASS
+CHECK clean poweroff (QEMU exit 0): PASS — qemu exit=0
+break-it logs: build/phase10/p10m5-breakit-rerun
+SUMMARY: 30/31 checks passed
+P10M5-BREAKIT-RERUN-SCREEN-EXIT=1
