@@ -554,6 +554,80 @@ idle-timer or suspend wiring yet (step 3); the lock screen is
 single-user by design (it locks a running session, it never lists
 users — that is the greeter's job).
 
+## 3.6. M6 recipe (dractheme + dracsettings-gui, two steps)
+
+**Step 1 — `dractheme` data crate (this run):** TOML theme files,
+palette + fonts + scale, NO rendering code (D7). The crate is pure
+data + validation, loadable and validatable in a unit test with no
+display. New deps: `toml = "0.8"` + `serde` with `derive` — real
+TOML (comments, quoting, escapes), not a hand-rolled subset; both
+are pure Rust, so the M7 cross-arch sysroot build is unaffected.
+`Theme` is `#[serde(deny_unknown_fields)]` at every level: a typo'd
+key in a theme file is an error, never silently ignored (fail-closed
+— a theme a user edits by hand must not silently lose a field).
+
+File format (`/usr/share/dracos/themes/*.toml`; shipped sources in
+`etc/themes/` in the repo):
+
+```toml
+name = "dracOS Dark"
+mode = "dark"            # dark | light
+[palette]
+background = "#1a1a1a"   # #rrggbb only, case-insensitive
+surface    = "#242424"
+selected   = "#2e2e2e"
+text       = "#e8e8e8"
+muted      = "#9a9a9a"
+field      = "#101010"
+accent     = "#e2482e"   # the ember identity colour
+[font]
+family = "DejaVu Sans"
+size   = 14              # base px, 8..=48
+[scale]
+factor = 1.0             # UI scale, 0.5..=3.0
+radius = 10              # corner radius px, 0..=24
+```
+
+Validation (`Theme::validate`, fail-closed): every colour parses as
+`#rrggbb` (rejects `#rgb`, `#rrggbbaa`, named colours, missing `#`);
+`name` non-empty; scale/radius/font-size in range; contrast AA —
+`text` vs `background` ≥ 4.5, `muted` vs `background` ≥ 4.5, `text`
+vs `surface` ≥ 4.5, `accent` vs `background` ≥ 3.0 (WCAG non-text
+threshold — the accent is bars/ticks, never body text). Missing
+sections/fields fill from the dark defaults, so a minimal theme file
+can override just the accent.
+`Theme::dark_default()` pins the greeter/lock constants exactly
+(BG 0xFF1A1A1A, CARD 0xFF242424, ROW_SEL 0xFF2E2E2E, TEXT
+0xFFE8E8E8, MUTED 0xFF9A9A9A, FIELD_BG 0xFF101010, EMBER
+0xFFE2482E) — a unit test asserts the equality, so palette drift
+between the theme crate and the shipped screens is caught, not
+assumed. `Theme::light_default()` is the AA-passing light theme
+(bg `#f5f5f2`, surface `#ffffff`, text `#1a1a1a`, muted `#5a5a5a`,
+same ember accent). API: `Rgb::parse` / `to_argb` (0xFFRRGGBB for
+renderers) / `contrast_ratio` (WCAG luminance), `Theme::from_str`
+/ `from_file` / `to_toml` (round-trip), `Theme::validate`.
+Gate evidence: lib unit tests (defaults, parse, round-trip, every
+rejection class, contrast values) + `cargo fmt --check`.
+**NOT in step 1:** migrating the greeter/lock to read dractheme
+(their constants stay hardcoded; the pin test is the bridge) —
+M7 debt. No rendering code in this crate, ever.
+
+**Step 2 — `dracsettings-gui` skeleton (next run):** settings app
+shell, offscreen render first (the greeter/lock step-1 pattern:
+fontdue + DejaVu into an owned CPU buffer, PNG dump — the
+screenshot gate needs a settings PNG before any live Wayland
+work). Sidebar + pages; REAL pages only where a backend exists:
+Display (current theme + scale, theme list from
+`/usr/share/dracos/themes`), Network (read-only link/address list
+via dracnet), Users (read-only user list via
+dracsettings-tui::list_users). Everything else is an honestly
+labelled stub page (Sound, Bluetooth, Printers, Updates, About)
+and the stub list is recorded as debt, not hidden. Live
+layer-shell client + applying changes (theme switch, hostname,
+user add) is later work, not this milestone.
+Gate evidence: theme unit tests (step 1) + settings PNG (pixel +
+visually inspected) + stub list as debt.
+
 ## 4. Risks & known unknowns
 
 - **Smithay 0.7 API churn:** the headless-backend API moved between 0.5 and

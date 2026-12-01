@@ -1,0 +1,19 @@
+[package]
+name = "dractheme"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "dracOS theme engine (dractheme) — TOML theme files: palette + fonts + scale, no rendering code (Phase 11 M6)"
+
+[lib]
+name = "dractheme"
+path = "src/lib.rs"
+
+[dependencies]
+# Real TOML (comments, quoting, escapes) — not a hand-rolled subset.
+# Both crates are pure Rust, so the M7 cross-arch sysroot build is
+# unaffected. No rendering code in this crate, ever (design D7).
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[dev-dependencies]

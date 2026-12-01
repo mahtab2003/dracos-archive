@@ -1,0 +1,22 @@
+# dracOS Light — the shipped light theme (Phase 11 M6).
+# Installs to /usr/share/dracos/themes/dracos-light.toml.
+# Same ember accent as the dark theme; passes the same AA checks.
+name = "dracOS Light"
+mode = "light"
+
+[palette]
+background = "#f5f5f2"
+surface = "#ffffff"
+selected = "#e8e6e1"
+text = "#1a1a1a"
+muted = "#5a5a5a"
+field = "#ffffff"
+accent = "#e2482e"
+
+[font]
+family = "DejaVu Sans"
+size = 14
+
+[scale]
+factor = 1.0
+radius = 10

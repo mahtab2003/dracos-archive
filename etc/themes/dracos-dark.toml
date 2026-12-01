@@ -1,0 +1,22 @@
+# dracOS Dark — the shipped dark theme (Phase 11 M6).
+# Installs to /usr/share/dracos/themes/dracos-dark.toml.
+# Palette pinned to the greeter/lock constants; see dractheme.
+name = "dracOS Dark"
+mode = "dark"
+
+[palette]
+background = "#1a1a1a"
+surface = "#242424"
+selected = "#2e2e2e"
+text = "#e8e8e8"
+muted = "#9a9a9a"
+field = "#101010"
+accent = "#e2482e"
+
+[font]
+family = "DejaVu Sans"
+size = 14
+
+[scale]
+factor = 1.0
+radius = 10
