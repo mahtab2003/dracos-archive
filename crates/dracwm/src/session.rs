@@ -226,6 +226,20 @@ pub const IMAGE_KEYS_EVDEV: &[u32] = &[13, 27];
 /// then `x` — KEY_DOWN (108) moves the selection to row 1,
 /// KEY_X (45) extracts all 4 entries to the test's extract dir.
 pub const ARCHIVE_KEYS_EVDEV: &[u32] = &[108, 45];
+/// Task mode (Phase 13 M4 step 2): evdev codes typing Down then
+/// `s` — KEY_DOWN (108) moves the selection to row 1, KEY_S (31)
+/// cycles the sort to memory. No kill key is ever sent: the test
+/// must not signal a live process.
+pub const TASK_KEYS_EVDEV: &[u32] = &[108, 31];
+/// Log mode (Phase 13 M4 step 2): evdev codes typing `3` then
+/// Down then `f` — KEY_3 (4) filters to errors only, KEY_DOWN
+/// (108) moves the selection to row 1, KEY_F (33) toggles follow
+/// (re-reads the fixture).
+pub const LOG_KEYS_EVDEV: &[u32] = &[4, 108, 33];
+/// Disk mode (Phase 13 M4 step 2): evdev codes typing Down then
+/// `f` — KEY_DOWN (108) moves the selection to row 1, KEY_F (33)
+/// presses the Format stub (it writes nothing).
+pub const DISK_KEYS_EVDEV: &[u32] = &[108, 33];
 /// Height of the `dracdesk-panel` layer surface in pixels (ember bar
 /// 8 + panel 40 — dracdesk's `BAR_H + PANEL_H`; the compositor cannot
 /// depend on the dracdesk crate, so the value is pinned here and the
@@ -324,7 +338,12 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 /// Phase 13 M3 xdg image viewer (`Image`: one toplevel window,
 /// `=` zooms in, `]` cycles to the JPEG sibling) / archive manager
 /// (`Archive`: one toplevel window, Down selects row 1, `x`
-/// extracts all, extract dir read back after).
+/// extracts all, extract dir read back after), or the Phase 13 M4
+/// xdg system apps (`Task`: one toplevel window, Down selects row
+/// 1, `s` cycles the sort to memory; `Log`: one toplevel window,
+/// `3` filters to errors only, Down selects row 1, `f` toggles
+/// follow; `Disk`: one toplevel window, Down selects row 1, `f`
+/// presses the Format stub).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
@@ -338,6 +357,9 @@ pub enum TestMode {
     Edit,
     Image,
     Archive,
+    Task,
+    Log,
+    Disk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -598,6 +620,66 @@ enum TestPhase {
     SendArchiveEscape,
     /// Archive mode only: wait for ARCHIVE-CLOSED, then Done.
     WaitArchiveClosed,
+    /// Task mode only (Phase 13 M4 step 2): wait for the
+    /// task-manager toplevel to map AND sit at its layout
+    /// rectangle with a matching buffer.
+    WaitTaskMap,
+    /// Task mode only: type Down then `s`, one key per tick
+    /// (select row 1, then cycle the sort to memory).
+    TypeTaskKeys,
+    /// Task mode only: wait for all keys echoed + a TASK-STATE
+    /// with selected=1 and sort=memory.
+    WaitTaskEcho,
+    /// Task mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitTaskSettle,
+    /// Task mode only: render the composited task-manager frame +
+    /// validate it.
+    RenderTaskFrame,
+    /// Task mode only: send Escape to close the manager.
+    SendTaskEscape,
+    /// Task mode only: wait for TASK-CLOSED, then Done.
+    WaitTaskClosed,
+    /// Log mode only (Phase 13 M4 step 2): wait for the
+    /// log-viewer toplevel to map AND sit at its layout
+    /// rectangle with a matching buffer.
+    WaitLogMap,
+    /// Log mode only: type `3` then Down then `f`, one key per
+    /// tick (filter to errors, select row 1, toggle follow).
+    TypeLogKeys,
+    /// Log mode only: wait for all keys echoed + a LOG-STATE
+    /// with filter=errors, visible=2, selected=1, follow=true.
+    WaitLogEcho,
+    /// Log mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitLogSettle,
+    /// Log mode only: render the composited log-viewer frame +
+    /// validate it.
+    RenderLogFrame,
+    /// Log mode only: send Escape to close the viewer.
+    SendLogEscape,
+    /// Log mode only: wait for LOG-CLOSED, then Done.
+    WaitLogClosed,
+    /// Disk mode only (Phase 13 M4 step 2): wait for the
+    /// disk-tool toplevel to map AND sit at its layout
+    /// rectangle with a matching buffer.
+    WaitDiskMap,
+    /// Disk mode only: type Down then `f`, one key per tick
+    /// (select row 1, then press the Format stub).
+    TypeDiskKeys,
+    /// Disk mode only: wait for all keys echoed + a DISK-STATE
+    /// with selected=1 and a status naming "not yet implemented".
+    WaitDiskEcho,
+    /// Disk mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitDiskSettle,
+    /// Disk mode only: render the composited disk-tool frame +
+    /// validate it.
+    RenderDiskFrame,
+    /// Disk mode only: send Escape to close the tool.
+    SendDiskEscape,
+    /// Disk mode only: wait for DISK-CLOSED, then Done.
+    WaitDiskClosed,
     Done,
 }
 
@@ -725,6 +807,24 @@ struct TestState {
     archive_key_index: usize,
     /// Archive mode: PNG filename for the composited archive frame.
     archive_frame_png: &'static str,
+    /// Task mode (Phase 13 M4 step 2): evdev keycodes to send, one
+    /// per tick (Down select, `s` sort cycle).
+    task_keys: Vec<u32>,
+    task_key_index: usize,
+    /// Task mode: PNG filename for the composited task-manager frame.
+    task_frame_png: &'static str,
+    /// Log mode (Phase 13 M4 step 2): evdev keycodes to send, one
+    /// per tick (`3` filter errors, Down select, `f` follow).
+    log_keys: Vec<u32>,
+    log_key_index: usize,
+    /// Log mode: PNG filename for the composited log-viewer frame.
+    log_frame_png: &'static str,
+    /// Disk mode (Phase 13 M4 step 2): evdev keycodes to send, one
+    /// per tick (Down select, `f` format stub).
+    disk_keys: Vec<u32>,
+    disk_key_index: usize,
+    /// Disk mode: PNG filename for the composited disk-tool frame.
+    disk_frame_png: &'static str,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -2475,6 +2575,210 @@ impl DracWm {
             .unwrap_or(false)
     }
 
+    /// Validate the composited task-manager frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the calc):
+    /// title baseline 40+8, info baseline 76+8, header baseline
+    /// 108+8, rows from LIST_Y0 120+8 (row 1: 152..176), status
+    /// baseline 684+8, footer baseline 700+8.
+    fn validate_task_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("task frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("task frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("task frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("N processes · CPU … · sorted by memory").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("task frame: info line missing".to_string());
+        }
+        // Column header ("PID USER %CPU %MEM RSS COMMAND").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("task frame: column header missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 152, 1256, 176) < 20000 {
+            return Err("task frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 152, 28, 176) < 50 {
+            return Err("task frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the sort ("sorted by memory").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("task frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("task frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Task client echo count (TASK-KEY-RECEIVED lines).
+    fn task_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("TASK-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last TASK-STATE line shows selection 1 with
+    /// the sort cycled to memory — the Down moved the selection
+    /// and the `s` re-sorted (the frame alone cannot prove either).
+    fn task_state_sorted(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("TASK-STATE "))
+            .map(|l| l.contains("selected=1") && l.contains("sort=memory"))
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited log-viewer frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the calc):
+    /// title baseline 40+8, info baseline 76+8, rows from LIST_Y0
+    /// 100+8 (row 1: 132..156), footer baseline 700+8. The two
+    /// visible rows are the errors (filter=errors), so their
+    /// `[ERROR]` level text is accent.
+    fn validate_log_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("log frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("log frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("log frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("32 records · 1 skipped · filter: errors").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("log frame: info line missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 132, 1256, 156) < 20000 {
+            return Err("log frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 132, 28, 156) < 50 {
+            return Err("log frame: selected row accent tick missing".to_string());
+        }
+        // The selected row's `[ERROR]` level text is accent (the
+        // tick is at x 24..28, so start past it).
+        if self.count_colour(rgba, COLOR_EMBER, 140, 132, 400, 156) == 0 {
+            return Err("log frame: error level text missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("log frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Log client echo count (LOG-KEY-RECEIVED lines).
+    fn log_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("LOG-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last LOG-STATE line shows the errors filter
+    /// with exactly the 2 error rows visible, selection 1, and
+    /// follow on — the `3` filtered, the Down moved the
+    /// selection, the `f` re-read (the frame alone cannot prove
+    /// any of it).
+    fn log_state_filtered(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("LOG-STATE "))
+            .map(|l| {
+                l.contains("filter=errors")
+                    && l.contains("visible=2")
+                    && l.contains("selected=1")
+                    && l.contains("follow=true")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited disk-tool frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the calc):
+    /// title baseline 40+8, info baseline 76+8, header baseline
+    /// 108+8, rows from LIST_Y0 120+8 (row 1: 152..176), status
+    /// baseline 684+8, footer baseline 700+8.
+    fn validate_disk_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("disk frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("disk frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("disk frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("N devices · M partitions · K mounted").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("disk frame: info line missing".to_string());
+        }
+        // Column header ("DEVICE SIZE MOUNTED AT TYPE").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("disk frame: column header missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 152, 1256, 176) < 20000 {
+            return Err("disk frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 152, 28, 176) < 50 {
+            return Err("disk frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the Format stub ("not yet implemented").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("disk frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("disk frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Disk client echo count (DISK-KEY-RECEIVED lines).
+    fn disk_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("DISK-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last DISK-STATE line shows selection 1 with
+    /// the Format stub's status — the Down moved the selection
+    /// and the `f` pressed the stub (the frame alone cannot prove
+    /// either, and the stub writes nothing).
+    fn disk_state_format_stub(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("DISK-STATE "))
+            .map(|l| l.contains("selected=1") && l.contains("not yet implemented"))
+            .unwrap_or(false)
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -2622,6 +2926,18 @@ impl DracWm {
                             // (its own RenderArchiveFrame validates);
                             // same rule as Fm.
                             TestMode::Archive => self.validate_archive_frame(&rgba),
+                            // Task never enters RenderFirst either
+                            // (its own RenderTaskFrame validates);
+                            // same rule as Fm.
+                            TestMode::Task => self.validate_task_frame(&rgba),
+                            // Log never enters RenderFirst either
+                            // (its own RenderLogFrame validates);
+                            // same rule as Fm.
+                            TestMode::Log => self.validate_log_frame(&rgba),
+                            // Disk never enters RenderFirst either
+                            // (its own RenderDiskFrame validates);
+                            // same rule as Fm.
+                            TestMode::Disk => self.validate_disk_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -2727,6 +3043,36 @@ impl DracWm {
                                         // Same rule as Fm.
                                         self.fail(
                                             "archive mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Task => {
+                                        // Unreachable: Task never enters
+                                        // RenderFirst (its own
+                                        // RenderTaskFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "task mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Log => {
+                                        // Unreachable: Log never enters
+                                        // RenderFirst (its own
+                                        // RenderLogFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "log mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Disk => {
+                                        // Unreachable: Disk never enters
+                                        // RenderFirst (its own
+                                        // RenderDiskFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "disk mode reached RenderFirst (unreachable)"
                                                 .to_string(),
                                         );
                                     }
@@ -3987,6 +4333,318 @@ impl DracWm {
                     self.fail("timeout waiting for archive window close".to_string());
                 }
             }
+
+            TestPhase::WaitTaskMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: task window mapped at layout size");
+                    self.test.phase = TestPhase::TypeTaskKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for task window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeTaskKeys => {
+                if self.test.task_key_index < self.test.task_keys.len() {
+                    let evdev = self.test.task_keys[self.test.task_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.task_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: task keys typed ({} keys)",
+                        self.test.task_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitTaskEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitTaskEcho => {
+                // All keys echoed AND the last TASK-STATE shows
+                // selection 1 with the sort cycled to memory: the
+                // Down moved the selection and the `s` re-sorted
+                // (the frame alone cannot prove either).
+                let echoed = self.task_key_count();
+                let sorted = self.task_state_sorted();
+                if echoed >= self.test.task_keys.len() && sorted {
+                    println!(
+                        "SESSION-TEST: task echoed all {} keys, selection 1 + sorted by memory",
+                        self.test.task_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitTaskSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for task echo (echoed={}/{} sorted={sorted})",
+                        echoed,
+                        self.test.task_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitTaskSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-sort selection.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: task frame settled");
+                    self.test.phase = TestPhase::RenderTaskFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderTaskFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.task_frame_png),
+                    None => self.render_and_save(self.test.task_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_task_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: task frame validated ({})",
+                                self.test.task_frame_png
+                            );
+                            self.test.phase = TestPhase::SendTaskEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("task frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("task frame render: {e}")),
+                }
+            }
+            TestPhase::SendTaskEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to task window");
+                self.test.phase = TestPhase::WaitTaskClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitTaskClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("TASK-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: task window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for task window close".to_string());
+                }
+            }
+            TestPhase::WaitLogMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: log window mapped at layout size");
+                    self.test.phase = TestPhase::TypeLogKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for log window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeLogKeys => {
+                if self.test.log_key_index < self.test.log_keys.len() {
+                    let evdev = self.test.log_keys[self.test.log_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.log_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: log keys typed ({} keys)",
+                        self.test.log_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitLogEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitLogEcho => {
+                // All keys echoed AND the last LOG-STATE shows the
+                // errors filter with exactly the 2 error rows
+                // visible, selection 1, and follow on: the `3`
+                // filtered, the Down moved the selection, the `f`
+                // re-read (the frame alone cannot prove any of it).
+                let echoed = self.log_key_count();
+                let filtered = self.log_state_filtered();
+                if echoed >= self.test.log_keys.len() && filtered {
+                    println!(
+                        "SESSION-TEST: log echoed all {} keys, errors filter + follow on",
+                        self.test.log_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitLogSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for log echo (echoed={}/{} filtered={filtered})",
+                        echoed,
+                        self.test.log_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitLogSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the unfiltered list.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: log frame settled");
+                    self.test.phase = TestPhase::RenderLogFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderLogFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.log_frame_png),
+                    None => self.render_and_save(self.test.log_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_log_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: log frame validated ({})",
+                                self.test.log_frame_png
+                            );
+                            self.test.phase = TestPhase::SendLogEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("log frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("log frame render: {e}")),
+                }
+            }
+            TestPhase::SendLogEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to log window");
+                self.test.phase = TestPhase::WaitLogClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitLogClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("LOG-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: log window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for log window close".to_string());
+                }
+            }
+            TestPhase::WaitDiskMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: disk window mapped at layout size");
+                    self.test.phase = TestPhase::TypeDiskKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for disk window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeDiskKeys => {
+                if self.test.disk_key_index < self.test.disk_keys.len() {
+                    let evdev = self.test.disk_keys[self.test.disk_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.disk_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: disk keys typed ({} keys)",
+                        self.test.disk_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitDiskEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitDiskEcho => {
+                // All keys echoed AND the last DISK-STATE shows
+                // selection 1 with the Format stub's status: the
+                // Down moved the selection and the `f` pressed the
+                // stub (the frame alone cannot prove either, and
+                // the stub writes nothing).
+                let echoed = self.disk_key_count();
+                let stub = self.disk_state_format_stub();
+                if echoed >= self.test.disk_keys.len() && stub {
+                    println!(
+                        "SESSION-TEST: disk echoed all {} keys, format stub named",
+                        self.test.disk_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitDiskSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for disk echo (echoed={}/{} stub={stub})",
+                        echoed,
+                        self.test.disk_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitDiskSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-format status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: disk frame settled");
+                    self.test.phase = TestPhase::RenderDiskFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderDiskFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.disk_frame_png),
+                    None => self.render_and_save(self.test.disk_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_disk_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: disk frame validated ({})",
+                                self.test.disk_frame_png
+                            );
+                            self.test.phase = TestPhase::SendDiskEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("disk frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("disk frame render: {e}")),
+                }
+            }
+            TestPhase::SendDiskEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to disk window");
+                self.test.phase = TestPhase::WaitDiskClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitDiskClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("DISK-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: disk window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for disk window close".to_string());
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -4326,6 +4984,20 @@ pub struct SessionConfig {
     pub archive_file_path: Option<std::path::PathBuf>,
     pub archive_extract_dir: Option<std::path::PathBuf>,
     pub archive_frame_png: &'static str,
+    /// Task mode (Phase 13 M4 step 2): PNG filename for the
+    /// composited task-manager frame; unused in other modes (set
+    /// to a placeholder there).
+    pub task_frame_png: &'static str,
+    /// Log mode (Phase 13 M4 step 2): the fixture log passed to
+    /// the `draclog-gui --live` child + PNG filename for the
+    /// composited log-viewer frame; unused in other modes (set
+    /// to placeholders there).
+    pub log_file_path: Option<std::path::PathBuf>,
+    pub log_frame_png: &'static str,
+    /// Disk mode (Phase 13 M4 step 2): PNG filename for the
+    /// composited disk-tool frame; unused in other modes (set
+    /// to a placeholder there).
+    pub disk_frame_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -4408,6 +5080,9 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Edit => TestPhase::WaitEditMap,
                 TestMode::Image => TestPhase::WaitImageMap,
                 TestMode::Archive => TestPhase::WaitArchiveMap,
+                TestMode::Task => TestPhase::WaitTaskMap,
+                TestMode::Log => TestPhase::WaitLogMap,
+                TestMode::Disk => TestPhase::WaitDiskMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
@@ -4422,7 +5097,10 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 | TestMode::Calc
                 | TestMode::Edit
                 | TestMode::Image
-                | TestMode::Archive => Vec::new(),
+                | TestMode::Archive
+                | TestMode::Task
+                | TestMode::Log
+                | TestMode::Disk => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -4482,6 +5160,24 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             },
             archive_key_index: 0,
             archive_frame_png: config.archive_frame_png,
+            task_keys: match config.mode {
+                TestMode::Task => TASK_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            task_key_index: 0,
+            task_frame_png: config.task_frame_png,
+            log_keys: match config.mode {
+                TestMode::Log => LOG_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            log_key_index: 0,
+            log_frame_png: config.log_frame_png,
+            disk_keys: match config.mode {
+                TestMode::Disk => DISK_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            disk_key_index: 0,
+            disk_frame_png: config.disk_frame_png,
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -4725,6 +5421,38 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 ],
             )
         }
+        TestMode::Task => (
+            exe.with_file_name("dractask-gui"),
+            vec![
+                "--live".to_string(),
+                "--exit-after".to_string(),
+                config.client_exit_after.to_string(),
+            ],
+        ),
+        TestMode::Log => {
+            let file_path = config
+                .log_file_path
+                .clone()
+                .ok_or("log test has no fixture log configured")?;
+            (
+                exe.with_file_name("draclog-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--file".to_string(),
+                    file_path.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Disk => (
+            exe.with_file_name("dracdisk-gui"),
+            vec![
+                "--live".to_string(),
+                "--exit-after".to_string(),
+                config.client_exit_after.to_string(),
+            ],
+        ),
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
@@ -4893,6 +5621,10 @@ pub fn run_session_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })
 }
 
@@ -4960,6 +5692,10 @@ pub fn run_greeter_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })
 }
 
@@ -5020,6 +5756,10 @@ pub fn run_lock_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })
 }
 
@@ -5111,6 +5851,10 @@ pub fn run_desk_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })
 }
 
@@ -5200,6 +5944,10 @@ pub fn run_fm_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })
 }
 
@@ -5259,6 +6007,10 @@ pub fn run_term_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })
 }
 
@@ -5375,6 +6127,10 @@ pub fn run_store_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })
 }
 
@@ -5433,6 +6189,10 @@ pub fn run_calc_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })
 }
 
@@ -5505,6 +6265,10 @@ pub fn run_edit_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })?;
     // The save proof: the file on disk must carry the typed text.
     // (The session already proved dirty=false in EDIT-STATE; this
@@ -5630,6 +6394,10 @@ pub fn run_image_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })
 }
 
@@ -5730,6 +6498,10 @@ pub fn run_archive_test() -> Result<(), String> {
         archive_file_path: Some(tar_path),
         archive_extract_dir: Some(extract_dir.clone()),
         archive_frame_png: "frame-m3b-archive-live.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })?;
     // The extract proof: the files on disk must carry the tar's
     // bytes, and the symlink must point at b.txt. (The session
@@ -5770,6 +6542,237 @@ pub fn run_archive_test() -> Result<(), String> {
     }
     println!("ARCHIVE-TEST: extracted 4 entries read back (extract proof)");
     Ok(())
+}
+
+/// Run the Phase 13 M4 step-2 task test: compositor +
+/// `dractask-gui --live` as an xdg-shell toplevel client — the
+/// window maps at its tiled layout size, the compositor types
+/// Down (selection to row 1) then `s` (sort cycles to memory),
+/// the state proof is a TASK-STATE with selected=1 and
+/// sort=memory, the composited task-manager frame is validated
+/// (selected row 1 field-filled with the accent tick), Escape
+/// closes the window (TASK-CLOSED). No kill key is ever sent, so
+/// no live process is signalled. Returns Ok on `SESSION-TEST-OK`.
+pub fn run_task_test() -> Result<(), String> {
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m4a-task-unused1.png",
+        frame2_png: "frame-m4a-task-unused2.png",
+        lock_frame_png: "frame-m4a-task-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Task,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-m4a-task-live.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+    })
+}
+
+/// Run the Phase 13 M4 step-2 log test: compositor +
+/// `draclog-gui --live --file <fixture>` as an xdg-shell toplevel
+/// client — the window maps at its tiled layout size, the
+/// compositor types `3` (errors filter) then Down (selection to
+/// row 1) then `f` (follow on, re-reads the fixture), the state
+/// proof is a LOG-STATE with filter=errors, visible=2,
+/// selected=1, follow=true, the composited log-viewer frame is
+/// validated (selected row 1 field-filled, `[ERROR]` in accent),
+/// Escape closes the window (LOG-CLOSED). Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_log_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. The fixture log is the step-1 selftest's shape in
+    // raw lines: 10 info + 10 debug + 10 warn + 2 errors + 1
+    // malformed line (skipped=1), so the errors filter shows
+    // exactly 2 rows.
+    let log_dir = std::env::temp_dir().join("draclog-gui-log-test");
+    let _ = std::fs::remove_dir_all(&log_dir);
+    std::fs::create_dir_all(&log_dir)
+        .map_err(|e| format!("cannot create {}: {e}", log_dir.display()))?;
+    let file_path = log_dir.join("fixture.log");
+    let mut lines = String::new();
+    for i in 1..=10 {
+        lines.push_str(&format!(
+            "2026-12-01T00:{:02}:{:02}.000000Z [INFO] dracinit: info record {i}\n",
+            i / 60,
+            i % 60
+        ));
+    }
+    for i in 1..=10 {
+        lines.push_str(&format!(
+            "2026-12-01T01:{:02}:{:02}.000000Z [DEBUG] dracinit: debug record {i}\n",
+            i / 60,
+            i % 60
+        ));
+    }
+    for i in 1..=10 {
+        lines.push_str(&format!(
+            "2026-12-01T02:{:02}:{:02}.000000Z [WARN] dracnet: warn record {i}\n",
+            i / 60,
+            i % 60
+        ));
+    }
+    lines.push_str("2026-12-01T03:00:01.000000Z [ERROR] dracinit: cannot open /dev/tty1\n");
+    lines.push_str("2026-12-01T03:00:02.000000Z [ERROR] dracdisk: mount failed on /dev/sdb1\n");
+    lines.push_str("this line is malformed\n");
+    std::fs::write(&file_path, &lines)
+        .map_err(|e| format!("cannot write fixture {}: {e}", file_path.display()))?;
+    println!("LOG-TEST-DIR={}", log_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m4b-log-unused1.png",
+        frame2_png: "frame-m4b-log-unused2.png",
+        lock_frame_png: "frame-m4b-log-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Log,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: Some(file_path),
+        log_frame_png: "frame-m4b-log-live.png",
+        disk_frame_png: "frame-unused-disk.png",
+    })
+}
+
+/// Run the Phase 13 M4 step-2 disk test: compositor +
+/// `dracdisk-gui --live` as an xdg-shell toplevel client — the
+/// window maps at its tiled layout size, the compositor types
+/// Down (selection to row 1) then `f` (the Format stub), the
+/// state proof is a DISK-STATE with selected=1 and a status
+/// naming "not yet implemented", the composited disk-tool frame
+/// is validated (selected row 1 field-filled with the accent
+/// tick), Escape closes the window (DISK-CLOSED). The stub
+/// writes nothing. Returns Ok on `SESSION-TEST-OK`.
+pub fn run_disk_test() -> Result<(), String> {
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m4c-disk-unused1.png",
+        frame2_png: "frame-m4c-disk-unused2.png",
+        lock_frame_png: "frame-m4c-disk-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Disk,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-m4c-disk-live.png",
+    })
 }
 
 #[cfg(test)]

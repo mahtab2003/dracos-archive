@@ -557,7 +557,15 @@ pub fn render_sized(manager: &TaskManager, font: &fontdue::Font, width: u32, hei
             baseline,
             colour,
         );
-        draw_text(&mut frame, font, &proc.user, 18.0, COL_USER, baseline, text);
+        draw_text(
+            &mut frame,
+            font,
+            &truncate_end(font, &proc.user, 18.0, (COL_CPU - COL_USER - 8) as f32),
+            18.0,
+            COL_USER,
+            baseline,
+            text,
+        );
         draw_text(
             &mut frame,
             font,
@@ -908,6 +916,51 @@ mod tests {
     fn footer_labels_dracdo_limit() {
         let m = TaskManager::new(theme());
         assert!(m.footer_line().contains("other users need dracdo"));
+    }
+
+    #[test]
+    fn frame_truncates_long_username_before_cpu_column() {
+        // The live task frame proved it: "systemd-timesync" (15
+        // chars) ran past COL_CPU and the %CPU value drew over its
+        // tail. The USER column is COL_USER..COL_CPU-8 (104 px),
+        // so a long name must end with an ellipsis inside it.
+        let font = test_font();
+        let mut m = TaskManager::new(theme());
+        m.procs = vec![fake_proc(
+            1034081,
+            0.0,
+            1024,
+            "/lib/systemd/systemd-timesyncd",
+        )];
+        // The fake_proc user is "alice"; replace it with the long name.
+        m.procs[0].user = "systemd-timesync".to_string();
+        m.mem.total_kb = 102400;
+        m.mem.available_kb = 76800;
+        m.status = "1 processes".to_string();
+        let frame = render(&m, &font);
+        let p = &m.theme.palette;
+        let bg = p.background.to_argb();
+        // The truncated name fits the column: at most 104 px wide
+        // (COL_USER..COL_CPU-8) and ends with an ellipsis.
+        let truncated = truncate_end(&font, "systemd-timesync", 18.0, 104.0);
+        assert!(truncated.ends_with('…'), "{truncated}");
+        assert!(text_width(&font, &truncated, 18.0) <= 104.0, "{truncated}");
+        // And the frame's gap between the name column and the %CPU
+        // value (right-aligned, starts past x=240) stays empty —
+        // counting neither bg nor the selected row's field fill.
+        let field = m.theme.palette.field.to_argb();
+        let mut leaked = 0;
+        for y in LIST_Y0..LIST_Y0 + ROW_H {
+            for x in 212..240 {
+                let p = frame.pixel(x, y);
+                if p != bg && p != field {
+                    leaked += 1;
+                }
+            }
+        }
+        assert_eq!(leaked, 0, "username text leaks into the %CPU column");
+        // And the name is still drawn, truncated with an ellipsis.
+        assert!(frame.count_not_in(bg, COL_USER as u32, LIST_Y0, 210, LIST_Y0 + ROW_H) > 0);
     }
 
     #[test]

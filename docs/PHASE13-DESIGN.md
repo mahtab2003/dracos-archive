@@ -595,6 +595,112 @@ the privileged path (D6) is proven for them.
    `dracwm` untouched, so no live regression is owed this run.
    Full workspace suite re-runs at the M7 gate.
 
+### M4 step 2 (this run — live xdg-shell clients)
+
+The Phase 12 M3/M4/M5 + Phase 13 M2/M3 step-2 pattern, three
+times over: one real xdg-shell toplevel per app (`app_id` = the
+binary name, no fixed size so the compositor tiles it, fresh
+wl_shm buffer per paint, 0-size first configure paints the lib
+default 1280x720 so the window maps), keyboard via xkbcommon,
+markers for the compositor test, `dracwm --task-test` /
+`--log-test` / `--disk-test` test modes. Pointer clicks are NOT
+wired in this step (the Phase 12/13 clients do not do pointer
+either). No kill key is ever sent by the compositor test — the
+task test types Down + `s` only, so no live process is signalled.
+
+1. **`dractask-gui --live` (`src/live.rs`, new):**
+   `key_to_task_key(sym, utf8) -> Option<TaskKey>` — arrows /
+   PageUp / PageDown / Home / End from the syms; `s` →
+   SortCycle; `r` → Refresh; `k` → KillTerm; `K` (utf8 "K",
+   Shift held) → KillKill; Escape closes (returns `None`, never
+   a key). The client calls `refresh_live()` once at start (live
+   `/proc` + `/etc/passwd`; first refresh has no CPU delta, so
+   CPU% reads 0.0 — the frame is not the proof). Markers:
+   `TASK-READY`, `TASK-KEY-RECEIVED key=<evdev> sym=<hex>`,
+   `TASK-STATE procs=<n> selected=<i> selected_pid=<pid>
+   sort=<label> status="<status>"` after every handled key (the
+   state proof), `TASK-CLOSED`, `TASK-EXIT`. Unit tests for the
+   key map (arrows, `s`/`r`/`k`/`K`, Escape is not a key, other
+   keys ignored).
+2. **`draclog-gui --live --file PATH` (`src/live.rs`, new):**
+   `key_to_log_key(sym, utf8) -> Option<LogKey>` — arrows /
+   PageUp / PageDown / Home / End; `0` → FilterAll, `1` →
+   FilterInfo, `2` → FilterWarn, `3` → FilterError; `f` →
+   FollowToggle; Escape closes. The client opens the path with
+   `LogViewer::open` (the `--file` is required — the default
+   ring path does not exist on the VPS host). Markers:
+   `LOG-READY`, `LOG-KEY-RECEIVED`, `LOG-STATE records=<n>
+   visible=<n> selected=<i> filter=<label> follow=<bool>
+   status="<status>"` after every handled key, `LOG-CLOSED`,
+   `LOG-EXIT`. Unit tests for the key map (digits, `f`,
+   Escape is not a key).
+3. **`dracdisk-gui --live` (`src/live.rs`, new):**
+   `key_to_disk_key(sym, utf8) -> Option<DiskKey>` — arrows /
+   PageUp / PageDown / Home / End; `f` → Format (the labelled
+   stub — it writes nothing, so the test may press it);
+   Escape closes. The client calls `load_live()` once at start
+   (live `/sys` + `/proc/mounts`). Markers: `DISK-READY`,
+   `DISK-KEY-RECEIVED`, `DISK-STATE devices=<n>
+   partitions=<n> mounted=<n> selected=<i>
+   selected_label="<label>" status="<status>"` after every
+   handled key, `DISK-CLOSED`, `DISK-EXIT`. Unit tests for the
+   key map.
+4. **`dracwm` test modes:** `TestMode::Task` / `TestMode::Log` /
+   `TestMode::Disk`; `--task-test` / `--log-test` /
+   `--disk-test` in `main.rs`. Task phases: WaitTaskMap →
+   TypeTaskKeys (Down evdev 108, then `s` evdev 31) →
+   WaitTaskEcho (both keys echoed AND the last TASK-STATE has
+   selected=1 and sort=memory) → WaitTaskSettle (3 s, the
+   paint-lag rule) → RenderTaskFrame (validate: both ember
+   bars, title, info line, header, selected row 1 field-filled
+   with the accent tick, status "sorted by memory", footer —
+   geometry = offscreen render +8 px) → SendTaskEscape →
+   WaitTaskClosed. Log phases: WaitLogMap → TypeLogKeys (`3`
+   evdev 4, Down 108, `f` 33) → WaitLogEcho (all keys echoed
+   AND the last LOG-STATE has filter=errors, visible=2,
+   selected=1, follow=true) → WaitLogSettle → RenderLogFrame
+   (validate: both ember bars, title, info line, selected row
+   1 field-filled, error rows in accent, footer) →
+   SendLogEscape → WaitLogClosed. The log fixture is a
+   deterministic temp dir (`draclog-gui-log-test`, cleaned
+   before each run): 32 raw lines in the `draclog` format
+   (10 info + 10 debug + 10 warn + 2 errors) + 1 malformed
+   line (skipped=1), so errors-only shows exactly 2 rows.
+   Disk phases: WaitDiskMap → TypeDiskKeys (Down 108, `f` 33)
+   → WaitDiskEcho (both keys echoed AND the last DISK-STATE
+   has selected=1 and status naming "not yet implemented")
+   → WaitDiskSettle → RenderDiskFrame (validate: both ember
+   bars, title, info line, header, selected row 1
+   field-filled, status line naming the format stub, footer)
+   → SendDiskEscape → WaitDiskClosed. `run_log_test` writes
+   the fixture; `run_task_test` / `run_disk_test` need no
+   fixture (live `/proc` / `/sys` on the host).
+5. **Frames:** `frame-m4a-task-live.png`,
+   `frame-m4b-log-live.png`, `frame-m4c-disk-live.png` —
+   pixel-verified + visually inspected (local md5s = VPS files).
+6. **Regression:** task/log/disk lib + bin tests, selftests
+   re-run (explicit `cargo build` first), `dracwm` lib, plus
+   the six earlier live tests (`--desk-test`, `--fm-test`,
+   `--term-test`, `--store-test`, `--calc-test`, `--edit-test`,
+   `--image-test`, `--archive-test`) green after the
+   session.rs change — eight in total.
+7. **STATUS.md + commit:** prepend the M4 step-2 entry (real
+   numbers, commit hash); local commit, no remote, no push.
+   Sync the tree to the VPS at the end of the run's work.
+
+NEW debt (M4 step 1): kill in the task manager is direct
+`kill(2)` only — another user's process needs the `dracdo`
+daemon client (M4 step 2); the log viewer has no full-text
+search and no live tail beyond the follow re-read; disk
+format/partition/fsck are labelled stubs until the privileged
+path is proven; the task manager has no tree view and no CPU
+graph; log timestamps are UTC (the Phase 12 D5 tzdata debt,
+now visible in the viewer); disk rows sort by device name;
+the +12 px first-column rule (accent tick clearance) is now
+the convention for list renders — the task manager never
+needed it (right-aligned PID) but any new list render must
+apply it.
+
 ## 5. Debt carried into Phase 13
 
 - glibc 2.44 has 5 CVEs (upgrade to 2.45 is maintenance debt);

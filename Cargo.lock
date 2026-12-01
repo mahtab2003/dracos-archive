@@ -282,6 +282,10 @@ dependencies = [
  "dractheme",
  "fontdue",
  "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
 ]
 
 [[package]]
@@ -423,6 +427,10 @@ dependencies = [
  "dractheme",
  "fontdue",
  "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
 ]
 
 [[package]]
@@ -512,6 +520,10 @@ dependencies = [
  "dractheme",
  "fontdue",
  "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
 ]
 
 [[package]]

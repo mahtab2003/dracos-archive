@@ -197,10 +197,47 @@ fn main() -> ExitCode {
         return run_selftest(argv.into_iter());
     }
     if argv.iter().any(|a| a == "--live") {
-        eprintln!("LOG-ERROR: --live is M4 step 2, not implemented yet");
-        return ExitCode::from(2);
+        return run_live(argv.into_iter());
     }
     eprintln!("usage: draclog-gui --selftest [--font PATH] [--out-dir PATH]");
     eprintln!("       draclog-gui --live [--file PATH] [--font PATH] [--exit-after N]");
     ExitCode::from(2)
+}
+
+mod live;
+
+/// Parse `--live` arguments and run the xdg-shell client (Phase 13
+/// M4 step 2). Exit 1 with a LOG-ERROR line on failure.
+fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut file_path: Option<PathBuf> = None;
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--file" => file_path = Some(PathBuf::from(args.next().unwrap_or_default())),
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().unwrap_or_default().parse().unwrap_or(120),
+            other => {
+                eprintln!("LOG-ERROR: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(file_path) = file_path else {
+        eprintln!("LOG-ERROR: --live needs --file PATH");
+        return ExitCode::from(2);
+    };
+    match live::run_live(live::LiveArgs {
+        file_path,
+        font_path,
+        exit_after,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("LOG-ERROR: {e}");
+            ExitCode::from(1)
+        }
+    }
 }

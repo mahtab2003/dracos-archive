@@ -758,6 +758,10 @@ pub fn run_drm_session_test() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })?;
     println!("DRM-SESSION-TEST-OK");
     Ok(())
@@ -813,6 +817,10 @@ pub fn run_greeter_test_drm() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })?;
     println!("DRM-GREETER-TEST-OK");
     Ok(())
@@ -862,6 +870,10 @@ pub fn run_lock_test_drm() -> Result<(), String> {
         archive_file_path: None,
         archive_extract_dir: None,
         archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
     })?;
     println!("DRM-LOCK-TEST-OK");
     Ok(())
