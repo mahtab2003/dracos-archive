@@ -82,6 +82,70 @@ Phase 10 DONE (gate 12/12, commit 4920409). All build/test on the VPN VPS
    for one frame, writes `frame.png` (1280×720, dark `#1a1a1a`-class
    background + ember `#e2482e`-class bar), prints `SELFTEST-OK`, exits 0.
 
+## 3.2. M2 recipe (this run starts it)
+
+1. **API evidence (verified in the vendored Smithay 0.7.0 source, not
+   memory):** `examples/minimal.rs` is the reference compositor
+   (`Display` + `CompositorState`/`XdgShellState`/`ShmState`/`SeatState`,
+   `delegate_*` macros, `on_commit_buffer_handler` in `commit`,
+   `render_elements_from_surface_tree` + `draw_render_elements`,
+   `send_frames_surface_tree`). `Space<Window>`: `map_element` (moves to
+   top, `activate` sets Activated and clears it on others),
+   `elements()` iterates back-to-front, `refresh()` drops dead elements
+   (the unmap path), `element_under` returns `(element, render_location)`.
+   `Window::new_wayland_window`, `on_commit` (bbox from the surface
+   tree), `geometry`, `toplevel`, `wl_surface`. `ListeningSocketSource::
+   with_name("dracwm-0")` for the calloop loop; protocol dispatch is an
+   explicit `display.dispatch_clients()` + `flush_clients()` each
+   iteration (minimal.rs pattern). `Output::create_global` advertises
+   wl_output; `OutputManagerState::new()` needs no display.
+   `Seat::add_keyboard(Default::default(), 200, 200)` /
+   `add_pointer()`; `KeyboardHandle::input` takes an xkb `Keycode`
+   (`Keycode::new(evdev + 8)`; KEY_A = 30 → 38) and `set_focus`;
+   `PointerHandle::motion` takes `(surface, surface-origin)` focus.
+   `SurfaceCachedState` (in `wayland::shell::xdg`) carries the client's
+   min/max size — a toplevel is **floating when min_size == max_size and
+   both non-zero** (fixed-size window); everything else tiles.
+2. **Test client is a separate bin** (`dracwm-test-client`, wayland-client
+   0.31 + wayland-protocols 0.32 `client` feature). `wayland-client` was
+   NOT in the VPS registry cache; `cargo fetch` pulled 0.31.15 from
+   crates.io on 2026-12-01 (network is available). Client rules: commit
+   the surface empty first, attach the shm buffer only after the first
+   configure; file-backed shm pool (`File` in /tmp, unlinked after
+   create); ack every xdg_surface configure; resize the buffer on a
+   sized xdg_toplevel configure; destroy on `Close`; log
+   `KEY-RECEIVED` / `POINTER-MOTION` / `CLIENT-CLOSED` to stdout.
+   Registry handling must `delegate_dispatch!` to `GlobalList` — a
+   hand-written `Dispatch<WlRegistry, …>` would swallow the globals.
+3. **Layout (pure, unit-tested in lib.rs):** `work_area` = output minus
+   the 8 px ember bar; `tile_layout` splits it into equal columns (last
+   column takes the remainder); `centered_rect` centres a floating
+   window, clamped to the area.
+4. **Session (`crates/dracwm/src/session.rs`):** `DracWm` state +
+   calloop loop + a timer-driven state machine (`--session-test`):
+   WaitMap (3 windows, 20 s) → WaitLayout (geometry == layout rect,
+   10 s) → synthetic input (pointer motion to the topmost window's
+   centre + click + KEY_A press/release) → WaitInputEcho (client logs
+   `KEY-RECEIVED` + `POINTER-MOTION`, 5 s) → RenderFirst
+   (`frame-m2-composited.png`, validated: ember bar + two different tile
+   colours + float colour at centre) → `send_close` on the float window
+   → WaitUnmap (2 windows, 5 s) → WaitRelayout → RenderSecond
+   (`frame-m2-after-unmap.png`, validated: float gone, tiles remain).
+   Overall deadline 90 s. The client is spawned AFTER the socket
+   source is inserted, so its first connect cannot race the bind; its
+   stdout is drained by a reader thread into a shared line buffer.
+5. **Rendering:** the M1 Pixman path (one leaked buffer + one Image,
+   readback via `Image::data()`), but each mapped window is drawn with
+   `render_elements_from_surface_tree` at its space location, in
+   `space.elements()` order (back-to-front; float mapped last draws on
+   top). Frame callbacks are sent with `send_frames_surface_tree`
+   after every render.
+6. **Build:** `cargo build -p dracwm --bins -j2 && cargo test -p dracwm
+   --lib -j2` on the VPS in a named screen session
+   (`dracos-p11m2-build`), log `build/phase11/p11m2-build.log`, marker
+   `P11M2-BUILD-SCREEN-EXIT`; `cargo fmt -p dracwm -- --check`
+   separately (marker `P11M2-FMT-EXIT`).
+
 ## 4. Risks & known unknowns
 
 - **Smithay 0.7 API churn:** the headless-backend API moved between 0.5 and

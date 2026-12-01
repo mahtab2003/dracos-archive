@@ -9,6 +9,10 @@ description = "dracOS Wayland compositor (dracwm) — Smithay-based, headless + 
 name = "dracwm"
 path = "src/main.rs"
 
+[[bin]]
+name = "dracwm-test-client"
+path = "src/bin/test-client.rs"
+
 [lib]
 name = "dracwm"
 path = "src/lib.rs"
@@ -18,5 +22,9 @@ smithay = { version = "=0.7.0", default-features = false, features = ["wayland_f
 calloop = "0.14"
 pixman = "0.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Test client only (wayland-client was NOT in the VPS registry cache;
+# cargo fetched 0.31.15 from crates.io on 2026-12-01).
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
 
 [dev-dependencies]

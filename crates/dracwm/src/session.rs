@@ -1,0 +1,907 @@
+//! Phase 11 M2: the dracwm session — Wayland event loop, xdg-shell window
+//! management (tiling + floating layout, focus, synthetic input) and
+//! composited headless rendering.
+//!
+//! `--session-test` runs the full M2 check headlessly: it starts the
+//! compositor, spawns `dracwm-test-client` (2 tiled + 1 floating window),
+//! waits for the windows to map and settle at their layout sizes, sends
+//! synthetic pointer + keyboard input and checks the client echoes it,
+//! renders the composited frame to `frame-m2-composited.png`, closes the
+//! floating window via `xdg_toplevel.close`, waits for the unmap, and
+//! renders `frame-m2-after-unmap.png`. Exit 0 + `SESSION-TEST-OK` on
+//! success.
+//!
+//! API notes (verified against the vendored Smithay 0.7.0 source):
+//! - Clients arrive through `ListeningSocketSource` in the calloop loop;
+//!   protocol messages are dispatched by an explicit
+//!   `display.dispatch_clients()` + `flush_clients()` each iteration (the
+//!   minimal.rs pattern).
+//! - A window is floating when its client set a fixed size, i.e. the
+//!   `SurfaceCachedState` min_size == max_size and both non-zero.
+//! - Unmap is `Space::refresh()` dropping dead elements; the test waits
+//!   for the element count to fall.
+//! - Rendering reuses the M1 Pixman path but draws each mapped window with
+//!   `render_elements_from_surface_tree` at its space location, back to
+//!   front (float mapped last, so it draws on top).
+
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use smithay::backend::input::KeyState;
+use smithay::backend::renderer::element::surface::{
+    render_elements_from_surface_tree, WaylandSurfaceRenderElement,
+};
+use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::pixman::PixmanRenderer;
+use smithay::backend::renderer::utils::{draw_render_elements, on_commit_buffer_handler};
+use smithay::backend::renderer::{Bind, Color32F, Frame, Renderer};
+use smithay::desktop::space::Space;
+use smithay::desktop::{Window, WindowSurfaceType};
+use smithay::input::keyboard::{FilterResult, Keycode};
+use smithay::input::pointer::{ButtonEvent, ButtonState, CursorImageStatus, MotionEvent};
+use smithay::input::{Seat, SeatHandler, SeatState};
+use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::EventLoop;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
+use smithay::reexports::wayland_server::protocol::wl_buffer;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::Display;
+use smithay::utils::{Logical, Physical, Point, Rectangle, Serial, Size, Transform};
+use smithay::wayland::compositor::{
+    with_states, with_surface_tree_downward, CompositorClientState, CompositorHandler,
+    CompositorState, SurfaceAttributes, TraversalAction,
+};
+use smithay::wayland::output::{OutputHandler, OutputManagerState};
+use smithay::wayland::shell::xdg::{
+    PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+    XdgShellState,
+};
+use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::wayland::socket::ListeningSocketSource;
+use smithay::{
+    delegate_compositor, delegate_output, delegate_seat, delegate_shm, delegate_xdg_shell,
+};
+
+use crate::{
+    centered_rect, pixel_at, tile_layout, work_area, ACCENT_BAR_HEIGHT, COLOR_BACKGROUND,
+    COLOR_EMBER, DEFAULT_HEIGHT, DEFAULT_WIDTH,
+};
+
+/// Solid colour of tiled window 1 (blue) — must match the test client's
+/// `--window tile:2e6fe2` argument.
+pub const TILE1_COLOR: [u8; 4] = [0x2e, 0x6f, 0xe2, 0xff];
+/// Solid colour of tiled window 2 (ember) — must match `--window tile:e2482e`.
+pub const TILE2_COLOR: [u8; 4] = COLOR_EMBER;
+/// Solid colour of the floating window (green) — must match `--window float:3fae6a`.
+pub const FLOAT_COLOR: [u8; 4] = [0x3f, 0xae, 0x6a, 0xff];
+/// Fixed size of the floating test window.
+pub const FLOAT_SIZE: Size<i32, Logical> = Size { w: 480, h: 300 };
+/// Number of windows the session test expects the client to map.
+pub const TEST_WINDOW_COUNT: usize = 3;
+/// evdev keycode for KEY_A (30) as an xkb keycode (evdev + 8).
+pub const KEY_A_XKB: u32 = 38;
+/// evdev button code for BTN_LEFT.
+pub const BTN_LEFT: u32 = 0x110;
+
+fn f32_from_u8(v: u8) -> f32 {
+    v as f32 / 255.0
+}
+
+fn color32f(c: [u8; 4]) -> Color32F {
+    Color32F::new(
+        f32_from_u8(c[0]),
+        f32_from_u8(c[1]),
+        f32_from_u8(c[2]),
+        f32_from_u8(c[3]),
+    )
+}
+
+/// Send frame callbacks to every surface in a toplevel's tree (the
+/// minimal.rs helper, unchanged).
+pub fn send_frames_surface_tree(surface: &WlSurface, time: u32) {
+    with_surface_tree_downward(
+        surface,
+        (),
+        |_, _, &()| TraversalAction::DoChildren(()),
+        |_surf, states, &()| {
+            for callback in states
+                .cached_state
+                .get::<SurfaceAttributes>()
+                .current()
+                .frame_callbacks
+                .drain(..)
+            {
+                callback.done(time);
+            }
+        },
+        |_, _, &()| true,
+    );
+}
+
+/// The fixed size a toplevel requested, if it set min_size == max_size
+/// (both non-zero): such a window floats instead of tiling.
+pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
+    with_states(surface, |states| {
+        let s = states
+            .cached_state
+            .get::<SurfaceCachedState>()
+            .current();
+        if s.min_size.w > 0 && s.min_size.h > 0 && s.min_size == s.max_size {
+            Some(s.min_size)
+        } else {
+            None
+        }
+    })
+    .ok()
+    .flatten()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TestPhase {
+    WaitMap,
+    WaitLayout,
+    Input,
+    WaitInputEcho,
+    RenderFirst,
+    WaitUnmap,
+    WaitRelayout,
+    RenderSecond,
+    Done,
+}
+
+#[derive(Debug)]
+enum TestOutcome {
+    Ok,
+    Failed(String),
+}
+
+struct TestState {
+    phase: TestPhase,
+    started: Instant,
+    phase_started: Instant,
+    client_lines: Vec<String>,
+    lines: Arc<Mutex<Vec<String>>>,
+    done: bool,
+    outcome: Option<TestOutcome>,
+}
+
+/// Per-client data attached to each Wayland connection.
+#[derive(Default)]
+struct ClientState {
+    compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+/// The compositor state (Phase 11 M2).
+pub struct DracWm {
+    compositor_state: CompositorState,
+    xdg_shell_state: XdgShellState,
+    shm_state: ShmState,
+    seat_state: SeatState<Self>,
+    /// Kept alive for later milestones (xdg-output, DRM); read by M3+.
+    pub output_manager_state: OutputManagerState,
+    seat: Seat<Self>,
+    space: Space<Window>,
+    /// The single virtual output; kept for M3 (DRM) and the gate.
+    pub output: Output,
+    renderer: PixmanRenderer,
+    image: pixman::Image<'static, 'static>,
+    serial_counter: u32,
+    test: TestState,
+}
+
+impl BufferHandler for DracWm {
+    fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
+}
+
+impl XdgShellHandler for DracWm {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell_state
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        surface.with_pending_state(|state| {
+            state.states.set(xdg_toplevel::State::Activated);
+        });
+        surface.send_configure();
+    }
+
+    fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {}
+
+    fn grab(&mut self, _surface: PopupSurface, _seat: smithay::reexports::wayland_server::protocol::wl_seat::WlSeat, _serial: Serial) {}
+
+    fn reposition_request(&mut self, _surface: PopupSurface, _positioner: PositionerState, _token: u32) {}
+}
+
+impl CompositorHandler for DracWm {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.compositor_state
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a smithay::reexports::wayland_server::Client) -> &'a CompositorClientState {
+        &client.get_data::<ClientState>().unwrap().compositor_state
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        self.handle_toplevel_commit(surface);
+    }
+}
+
+impl ShmHandler for DracWm {
+    fn shm_state(&self) -> &ShmState {
+        &self.shm_state
+    }
+}
+
+impl SeatHandler for DracWm {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<Self> {
+        &mut self.seat_state
+    }
+
+    fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
+    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+}
+
+impl OutputHandler for DracWm {}
+
+delegate_xdg_shell!(DracWm);
+delegate_compositor!(DracWm);
+delegate_shm!(DracWm);
+delegate_seat!(DracWm);
+delegate_output!(DracWm);
+
+/// The calloop event-loop data: compositor state plus the Wayland display.
+struct LoopData {
+    state: DracWm,
+    display: Display<DracWm>,
+}
+
+impl DracWm {
+    fn next_serial(&mut self) -> Serial {
+        self.serial_counter += 1;
+        Serial::from(self.serial_counter)
+    }
+
+    fn is_floating(&self, window: &Window) -> bool {
+        window
+            .toplevel()
+            .and_then(|t| fixed_size(t.wl_surface()))
+            .is_some()
+    }
+
+    /// The layout every mapped window should currently occupy: tiled
+    /// windows split the work area into equal columns, floating windows
+    /// sit centred at their fixed size. Tiled first, floating last, so
+    /// floating windows draw on top.
+    fn expected_layout(&self) -> Vec<(Window, Rectangle<i32, Logical>)> {
+        let area = work_area(DEFAULT_WIDTH, DEFAULT_HEIGHT);
+        let mut tiled = Vec::new();
+        let mut floating = Vec::new();
+        for window in self.space.elements() {
+            if self.is_floating(window) {
+                floating.push(window.clone());
+            } else {
+                tiled.push(window.clone());
+            }
+        }
+        let mut out = Vec::new();
+        for (window, rect) in tiled.iter().zip(tile_layout(tiled.len(), area)) {
+            out.push((window.clone(), rect));
+        }
+        for window in floating {
+            let size = window
+                .toplevel()
+                .and_then(|t| fixed_size(t.wl_surface()))
+                .unwrap_or(FLOAT_SIZE);
+            out.push((window.clone(), centered_rect(size, area)));
+        }
+        out
+    }
+
+    /// Send each mapped window a configure for its layout rectangle.
+    fn layout_windows(&mut self) {
+        for (window, rect) in self.expected_layout() {
+            self.space.map_element(window.clone(), rect.loc, false);
+            if let Some(toplevel) = window.toplevel() {
+                toplevel.with_pending_state(|state| {
+                    state.size = Some(rect.size);
+                });
+                toplevel.send_configure();
+            }
+        }
+    }
+
+    /// True when every mapped window sits at its layout location and its
+    /// committed buffer is exactly the layout size.
+    fn layout_matches(&self) -> bool {
+        self.expected_layout().iter().all(|(window, rect)| {
+            self.space
+                .element_location(window)
+                .map(|loc| loc == rect.loc)
+                .unwrap_or(false)
+                && window.geometry().size == rect.size
+        })
+    }
+
+    /// Map a toplevel on its first commit with a buffer, then re-layout.
+    fn handle_toplevel_commit(&mut self, surface: &WlSurface) {
+        let Some(toplevel) = self
+            .xdg_shell_state
+            .toplevel_surfaces()
+            .iter()
+            .find(|t| t.wl_surface() == surface)
+            .cloned()
+        else {
+            return;
+        };
+        let window = match self
+            .space
+            .elements()
+            .find(|w| {
+                w.toplevel()
+                    .map(|t| t.wl_surface() == surface)
+                    .unwrap_or(false)
+            })
+            .cloned()
+        {
+            Some(w) => w,
+            None => Window::new_wayland_window(toplevel),
+        };
+        window.on_commit();
+        let bbox = window.bbox();
+        if bbox.size.w <= 0 || bbox.size.h <= 0 {
+            return; // no buffer attached yet
+        }
+        let already_mapped = self.space.elements().any(|w| w == &window);
+        if !already_mapped {
+            self.space
+                .map_element(window.clone(), (0, ACCENT_BAR_HEIGHT as i32), true);
+            self.layout_windows();
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(self, Some(surface.clone()), self.next_serial());
+            }
+        }
+    }
+
+    /// The surface under `point` and that surface's origin in compositor
+    /// space (what the pointer focus tuple needs).
+    fn pointer_focus_at(
+        &self,
+        point: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (window, render_loc) = self.space.element_under(point)?;
+        let rel = point - render_loc.to_f64();
+        let (surface, surf_loc) = window.surface_under(rel, WindowSurfaceType::ALL)?;
+        Some((surface, (render_loc + surf_loc).to_f64()))
+    }
+
+    /// Synthetic input for the test: move the pointer to the centre of the
+    /// topmost window, click, focus it, and press + release KEY_A.
+    fn send_synthetic_input(&mut self) {
+        let Some(window) = self.space.elements().last().cloned() else {
+            return;
+        };
+        let Some(loc) = self.space.element_location(&window) else {
+            return;
+        };
+        let geometry = window.geometry();
+        let centre = Point::<f64, Logical>::from((
+            loc.x as f64 + geometry.size.w as f64 / 2.0,
+            loc.y as f64 + geometry.size.h as f64 / 2.0,
+        ));
+        let time = self.test.started.elapsed().as_millis() as u32;
+        if let Some((surface, surface_loc)) = self.pointer_focus_at(centre) {
+            if let Some(pointer) = self.seat.get_pointer() {
+                pointer.motion(
+                    self,
+                    Some((surface.clone(), surface_loc)),
+                    &MotionEvent {
+                        location: centre,
+                        serial: self.next_serial(),
+                        time,
+                    },
+                );
+                pointer.button(
+                    self,
+                    &ButtonEvent {
+                        button: BTN_LEFT,
+                        state: ButtonState::Pressed,
+                        serial: self.next_serial(),
+                        time,
+                    },
+                );
+                pointer.button(
+                    self,
+                    &ButtonEvent {
+                        button: BTN_LEFT,
+                        state: ButtonState::Released,
+                        serial: self.next_serial(),
+                        time,
+                    },
+                );
+            }
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(self, Some(surface.clone()), self.next_serial());
+                keyboard.input::<(), _>(
+                    self,
+                    Keycode::new(KEY_A_XKB),
+                    KeyState::Pressed,
+                    self.next_serial(),
+                    time,
+                    |_, _, _| FilterResult::Forward,
+                );
+                keyboard.input::<(), _>(
+                    self,
+                    Keycode::new(KEY_A_XKB),
+                    KeyState::Released,
+                    self.next_serial(),
+                    time,
+                    |_, _, _| FilterResult::Forward,
+                );
+            }
+            println!(
+                "SESSION-TEST: synthetic input sent to window at ({}, {})",
+                loc.x, loc.y
+            );
+        }
+    }
+
+    /// Ask the floating window(s) to close via xdg_toplevel.close.
+    fn close_float_window(&mut self) {
+        let floating: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|w| self.is_floating(w))
+            .cloned()
+            .collect();
+        for window in floating {
+            if let Some(toplevel) = window.toplevel() {
+                println!("SESSION-TEST: closing float window");
+                toplevel.send_close();
+            }
+        }
+    }
+
+    /// Render one composited frame (background + ember bar + every mapped
+    /// window, back to front) and return the pixels as RGBA8.
+    fn render_frame(&mut self) -> Result<Vec<u8>, String> {
+        let width = DEFAULT_WIDTH;
+        let height = DEFAULT_HEIGHT;
+        let mut target = self
+            .renderer
+            .bind(&mut self.image)
+            .map_err(|e| format!("PixmanRenderer::bind: {e:?}"))?;
+        let size = Size::<i32, Physical>::from((width as i32, height as i32));
+        let mut frame = self
+            .renderer
+            .render(&mut target, size, Transform::Normal)
+            .map_err(|e| format!("PixmanRenderer::render: {e:?}"))?;
+        frame
+            .clear(color32f(COLOR_BACKGROUND), &[Rectangle::from_size(size)])
+            .map_err(|e| format!("frame.clear background: {e:?}"))?;
+        frame
+            .clear(
+                color32f(COLOR_EMBER),
+                &[Rectangle::new(
+                    (0, 0).into(),
+                    (width as i32, ACCENT_BAR_HEIGHT as i32).into(),
+                )],
+            )
+            .map_err(|e| format!("frame.clear accent bar: {e:?}"))?;
+
+        let mut elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = Vec::new();
+        for window in self.space.elements() {
+            let loc = self
+                .space
+                .element_location(window)
+                .unwrap_or((0, 0).into());
+            if let Some(surface) = window.wl_surface() {
+                elements.extend(render_elements_from_surface_tree(
+                    &mut self.renderer,
+                    surface,
+                    (loc.x, loc.y),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                ));
+            }
+        }
+        let damage = Rectangle::from_size(size);
+        draw_render_elements(&mut frame, 1.0, &elements, &[damage])
+            .map_err(|e| format!("draw_render_elements: {e:?}"))?;
+
+        let sync = frame
+            .finish()
+            .map_err(|e| format!("frame.finish: {e:?}"))?;
+        drop(sync);
+        drop(target);
+
+        let time = self.test.started.elapsed().as_millis() as u32;
+        for surface in self.xdg_shell_state.toplevel_surfaces() {
+            send_frames_surface_tree(surface.wl_surface(), time);
+        }
+
+        let count = (width as usize) * (height as usize);
+        let data = unsafe { std::slice::from_raw_parts(self.image.data(), count) };
+        let mut rgba = Vec::with_capacity(count * 4);
+        for p in data {
+            rgba.push(((p >> 16) & 0xff) as u8);
+            rgba.push(((p >> 8) & 0xff) as u8);
+            rgba.push((p & 0xff) as u8);
+            rgba.push(((p >> 24) & 0xff) as u8);
+        }
+        Ok(rgba)
+    }
+
+    fn render_and_save(&mut self, filename: &str) -> Result<Vec<u8>, String> {
+        let rgba = self.render_frame()?;
+        image::save_buffer(
+            filename,
+            &rgba,
+            DEFAULT_WIDTH,
+            DEFAULT_HEIGHT,
+            image::ColorType::Rgba8,
+        )
+        .map_err(|e| format!("writing {filename}: {e}"))?;
+        println!("FRAME-PNG={filename} {DEFAULT_WIDTH}x{DEFAULT_HEIGHT}");
+        Ok(rgba)
+    }
+
+    /// Frame 1: ember bar, two different tile colours at the tile
+    /// centres, float colour at the centre of the output.
+    fn validate_frame1(&self, rgba: &[u8]) -> Result<(), String> {
+        if pixel_at(rgba, DEFAULT_WIDTH, 640, 4) != COLOR_EMBER {
+            return Err("ember bar pixel wrong".to_string());
+        }
+        let left = pixel_at(rgba, DEFAULT_WIDTH, 320, 360);
+        let right = pixel_at(rgba, DEFAULT_WIDTH, 960, 360);
+        if !([TILE1_COLOR, TILE2_COLOR].contains(&left)) {
+            return Err(format!("left tile pixel {left:?} is not a tile colour"));
+        }
+        if !([TILE1_COLOR, TILE2_COLOR].contains(&right)) {
+            return Err(format!("right tile pixel {right:?} is not a tile colour"));
+        }
+        if left == right {
+            return Err("both tiles show the same colour at their centres".to_string());
+        }
+        let centre = pixel_at(rgba, DEFAULT_WIDTH, 640, 364);
+        if centre != FLOAT_COLOR {
+            return Err(format!(
+                "float window centre pixel {centre:?} is not the float colour"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Frame 2: the float window is gone — the centre of the output is a
+    /// tile colour now, and both tiles are still present.
+    fn validate_frame2(&self, rgba: &[u8]) -> Result<(), String> {
+        if pixel_at(rgba, DEFAULT_WIDTH, 640, 4) != COLOR_EMBER {
+            return Err("ember bar pixel wrong".to_string());
+        }
+        let left = pixel_at(rgba, DEFAULT_WIDTH, 320, 360);
+        let right = pixel_at(rgba, DEFAULT_WIDTH, 960, 360);
+        if !([TILE1_COLOR, TILE2_COLOR].contains(&left)) {
+            return Err(format!("left tile pixel {left:?} is not a tile colour"));
+        }
+        if !([TILE1_COLOR, TILE2_COLOR].contains(&right)) {
+            return Err(format!("right tile pixel {right:?} is not a tile colour"));
+        }
+        if left == right {
+            return Err("both tiles show the same colour at their centres".to_string());
+        }
+        let centre = pixel_at(rgba, DEFAULT_WIDTH, 640, 364);
+        if !([TILE1_COLOR, TILE2_COLOR].contains(&centre)) {
+            return Err(format!(
+                "output centre pixel {centre:?} is not a tile colour (float still visible?)"
+            ));
+        }
+        Ok(())
+    }
+
+    fn fail(&mut self, reason: String) {
+        eprintln!("SESSION-TEST-FAIL: {reason}");
+        self.test.phase = TestPhase::Done;
+        self.test.outcome = Some(TestOutcome::Failed(reason));
+        self.test.done = true;
+    }
+
+    fn phase_timeout(&self, secs: u64) -> bool {
+        self.test.phase_started.elapsed() > Duration::from_secs(secs)
+    }
+
+    /// One step of the session-test state machine (called every 100 ms by
+    /// the calloop timer).
+    fn tick(&mut self) {
+        let lines = {
+            let mut guard = self.test.lines.lock().unwrap();
+            std::mem::take(&mut *guard)
+        };
+        self.test.client_lines.extend(lines);
+        self.space.refresh();
+
+        match self.test.phase {
+            TestPhase::WaitMap => {
+                if self.space.elements().count() == TEST_WINDOW_COUNT {
+                    println!("SESSION-TEST: {TEST_WINDOW_COUNT} windows mapped");
+                    self.test.phase = TestPhase::WaitLayout;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for {TEST_WINDOW_COUNT} mapped windows (have {})",
+                        self.space.elements().count()
+                    ));
+                }
+            }
+            TestPhase::WaitLayout => {
+                if self.layout_matches() {
+                    println!("SESSION-TEST: layout matches (2 tiled + 1 floating)");
+                    self.test.phase = TestPhase::Input;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for windows to settle at layout sizes".to_string());
+                }
+            }
+            TestPhase::Input => {
+                self.send_synthetic_input();
+                self.test.phase = TestPhase::WaitInputEcho;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitInputEcho => {
+                let key = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("KEY-RECEIVED"));
+                let ptr = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("POINTER-MOTION"));
+                if key && ptr {
+                    println!("SESSION-TEST: input echo received (key + pointer)");
+                    self.test.phase = TestPhase::RenderFirst;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(5) {
+                    self.fail(format!(
+                        "timeout waiting for input echo (key={key} pointer={ptr})"
+                    ));
+                }
+            }
+            TestPhase::RenderFirst => match self.render_and_save("frame-m2-composited.png") {
+                Ok(rgba) => match self.validate_frame1(&rgba) {
+                    Ok(()) => {
+                        println!("SESSION-TEST: frame 1 validated (2 tiled + 1 floating)");
+                        self.close_float_window();
+                        self.test.phase = TestPhase::WaitUnmap;
+                        self.test.phase_started = Instant::now();
+                    }
+                    Err(e) => self.fail(format!("frame 1 validation: {e}")),
+                },
+                Err(e) => self.fail(format!("frame 1 render: {e}")),
+            },
+            TestPhase::WaitUnmap => {
+                if self.space.elements().count() == TEST_WINDOW_COUNT - 1 {
+                    println!("SESSION-TEST: float window unmapped (2 windows left)");
+                    self.layout_windows();
+                    self.test.phase = TestPhase::WaitRelayout;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(5) {
+                    self.fail(format!(
+                        "timeout waiting for float unmap (have {} windows)",
+                        self.space.elements().count()
+                    ));
+                }
+            }
+            TestPhase::WaitRelayout => {
+                if self.layout_matches() {
+                    self.test.phase = TestPhase::RenderSecond;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(5) {
+                    self.fail("timeout waiting for re-layout after unmap".to_string());
+                }
+            }
+            TestPhase::RenderSecond => match self.render_and_save("frame-m2-after-unmap.png") {
+                Ok(rgba) => match self.validate_frame2(&rgba) {
+                    Ok(()) => {
+                        println!("SESSION-TEST: frame 2 validated (float gone, tiles remain)");
+                        self.test.phase = TestPhase::Done;
+                        self.test.outcome = Some(TestOutcome::Ok);
+                        self.test.done = true;
+                    }
+                    Err(e) => self.fail(format!("frame 2 validation: {e}")),
+                },
+                Err(e) => self.fail(format!("frame 2 render: {e}")),
+            },
+            TestPhase::Done => {}
+        }
+
+        if !self.test.done && self.test.started.elapsed() > Duration::from_secs(90) {
+            self.fail("overall 90s deadline exceeded".to_string());
+        }
+    }
+}
+
+/// Run the M2 session test: compositor + test client + composited
+/// screenshots, headless. Returns Ok on `SESSION-TEST-OK`.
+pub fn run_session_test() -> Result<(), String> {
+    let mut display: Display<DracWm> =
+        Display::new().map_err(|e| format!("Display::new: {e:?}"))?;
+    let dh = display.handle();
+
+    let compositor_state = CompositorState::new::<DracWm>(&dh);
+    let xdg_shell_state = XdgShellState::new::<DracWm>(&dh);
+    let shm_state = ShmState::new::<DracWm>(&dh, vec![]);
+    let output_manager_state = OutputManagerState::new();
+    let mut seat_state = SeatState::new();
+    let mut seat = seat_state.new_wl_seat(&dh, "seat0");
+    let _keyboard = seat
+        .add_keyboard(Default::default(), 200, 200)
+        .map_err(|e| format!("add_keyboard: {e:?}"))?;
+    let _pointer = seat.add_pointer();
+
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    output.create_global::<DracWm>(&dh);
+
+    // Headless render target (same path as the M1 selftest): one leaked
+    // buffer + one pixman Image for the whole session; readback goes
+    // through Image::data() (see the M1 NOTE in main.rs).
+    let pixels: &'static mut [u32] = Box::leak(
+        vec![0u32; (DEFAULT_WIDTH as usize) * (DEFAULT_HEIGHT as usize)].into_boxed_slice(),
+    );
+    let image = pixman::Image::from_slice_mut(
+        pixman::FormatCode::A8R8G8B8,
+        DEFAULT_WIDTH as usize,
+        DEFAULT_HEIGHT as usize,
+        pixels,
+        (DEFAULT_WIDTH as usize) * 4,
+        false,
+    )
+    .map_err(|_| "pixman Image::from_slice_mut failed".to_string())?;
+    let renderer = PixmanRenderer::new().map_err(|e| format!("PixmanRenderer::new: {e:?}"))?;
+
+    let mut space: Space<Window> = Space::default();
+    space.map_output(&output, (0, 0));
+
+    let lines: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let state = DracWm {
+        compositor_state,
+        xdg_shell_state,
+        shm_state,
+        seat_state,
+        output_manager_state,
+        seat,
+        space,
+        output,
+        renderer,
+        image,
+        serial_counter: 0,
+        test: TestState {
+            phase: TestPhase::WaitMap,
+            started: Instant::now(),
+            phase_started: Instant::now(),
+            client_lines: Vec::new(),
+            lines: Arc::clone(&lines),
+            done: false,
+            outcome: None,
+        },
+    };
+
+    let mut event_loop: EventLoop<LoopData> =
+        EventLoop::try_new().map_err(|e| format!("EventLoop::try_new: {e:?}"))?;
+    let handle = event_loop.handle();
+    handle
+        .insert_source(
+            ListeningSocketSource::with_name("dracwm-0")
+                .map_err(|e| format!("ListeningSocketSource: {e:?}"))?,
+            |stream, _, data: &mut LoopData| {
+                match data
+                    .display
+                    .handle()
+                    .insert_client(stream, Arc::new(ClientState::default()))
+                {
+                    Ok(_) => println!("SESSION-TEST: client connected"),
+                    Err(e) => eprintln!("SESSION-TEST: insert_client failed: {e:?}"),
+                }
+            },
+        )
+        .map_err(|e| format!("insert ListeningSocketSource: {e:?}"))?;
+    handle
+        .insert_source(Timer::immediate(), |_, _, data: &mut LoopData| {
+            data.state.tick();
+            TimeoutAction::ToDuration(Duration::from_millis(100))
+        })
+        .map_err(|e| format!("insert timer: {e:?}"))?;
+
+    // Spawn the test client AFTER the socket exists, so its first connect
+    // cannot race the bind.
+    let client_exe = std::env::current_exe()
+        .map_err(|e| format!("current_exe: {e}"))?
+        .with_file_name("dracwm-test-client");
+    let mut child: Child = Command::new(&client_exe)
+        .args([
+            "--window",
+            "tile:2e6fe2",
+            "--window",
+            "tile:e2482e",
+            "--window",
+            "float:3fae6a",
+            "--exit-after",
+            "75",
+        ])
+        .env("WAYLAND_DISPLAY", "dracwm-0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| format!("spawning test client {client_exe:?}: {e}"))?;
+    let child_stdout = child.stdout.take().ok_or("test client stdout not piped")?;
+    {
+        let lines = Arc::clone(&lines);
+        std::thread::spawn(move || {
+            let reader = BufReader::new(child_stdout);
+            for line in reader.lines() {
+                match line {
+                    Ok(l) => {
+                        println!("CLIENT: {l}");
+                        lines.lock().unwrap().push(l);
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+    }
+
+    let mut loop_data = LoopData { state, display };
+    while !loop_data.state.test.done {
+        event_loop
+            .dispatch(Some(Duration::from_millis(50)), &mut loop_data)
+            .map_err(|e| format!("event_loop.dispatch: {e:?}"))?;
+        loop_data
+            .display
+            .dispatch_clients(&mut loop_data.state)
+            .map_err(|e| format!("display.dispatch_clients: {e:?}"))?;
+        loop_data
+            .display
+            .flush_clients()
+            .map_err(|e| format!("display.flush_clients: {e:?}"))?;
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+
+    match loop_data.state.test.outcome {
+        Some(TestOutcome::Ok) => {
+            println!("SESSION-TEST-OK");
+            Ok(())
+        }
+        Some(TestOutcome::Failed(reason)) => Err(format!("session test failed: {reason}")),
+        None => Err("session test ended without an outcome".to_string()),
+    }
+}
