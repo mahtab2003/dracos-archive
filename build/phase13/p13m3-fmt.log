@@ -1,0 +1,213 @@
+Diff in /home/ubuntu/dracos/crates/dracarchive-gui/src/lib.rs:107:
+                     viewer.status = format!(
+                         "{} entries · {}",
+                         entries.len(),
+-                        human_size(entries.iter().filter(|e| e.kind == EntryKind::File).map(|e| e.size).sum())
++                        human_size(
++                            entries
++                                .iter()
++                                .filter(|e| e.kind == EntryKind::File)
++                                .map(|e| e.size)
++                                .sum()
++                        )
+                     );
+                     viewer.entries = entries;
+                 }
+Diff in /home/ubuntu/dracos/crates/dracarchive-gui/src/lib.rs:208:
+         let entries = self.entries.clone();
+         extract_entries(&entries, dest)?;
+         self.extracted_to = Some(dest.to_path_buf());
+-        self.status = format!(
+-            "extracted {} entries to {}",
+-            entries.len(),
+-            dest.display()
+-        );
++        self.status = format!("extracted {} entries to {}", entries.len(), dest.display());
+         Ok(())
+     }
+ 
+Diff in /home/ubuntu/dracos/crates/dracarchive-gui/src/lib.rs:453:
+     render_sized(viewer, font, WIDTH, HEIGHT)
+ }
+ 
+-pub fn render_sized(viewer: &ArchiveViewer, font: &fontdue::Font, width: u32, height: u32) -> Frame {
++pub fn render_sized(
++    viewer: &ArchiveViewer,
++    font: &fontdue::Font,
++    width: u32,
++    height: u32,
++) -> Frame {
+     let p = &viewer.theme.palette;
+     let bg = p.background.to_argb();
+     let text = p.text.to_argb();
+Diff in /home/ubuntu/dracos/crates/dracarchive-gui/src/lib.rs:537:
+             18.0,
+             (CONTENT_X + 12) as i32,
+             baseline,
+-            if idx == viewer.selected { accent } else { muted },
++            if idx == viewer.selected {
++                accent
++            } else {
++                muted
++            },
+         );
+         let shown = truncate_end(font, &entry.path, 18.0, 900.0);
+         draw_text(
+Diff in /home/ubuntu/dracos/crates/dracarchive-gui/src/main.rs:9:
+ //! `dracarchive-gui --help` prints usage.
+ 
+ use dracarchive_gui::{
+-    default_font_path, load_font, render, ArchiveKey, ArchiveViewer, CONTENT_X, FOOTER_Y,
+-    LIST_Y0, ROW_H,
++    default_font_path, load_font, render, ArchiveKey, ArchiveViewer, CONTENT_X, FOOTER_Y, LIST_Y0,
++    ROW_H,
+ };
+ use dracpkg::tar::{write_tar, Entry, EntryKind};
+ use dractheme::Theme;
+Diff in /home/ubuntu/dracos/crates/dracarchive-gui/src/main.rs:92:
+     {
+         return Err(format!("{what}: entry rows missing"));
+     }
+-    if frame.count_not_in(bg, CONTENT_X, (FOOTER_Y - 16) as u32, 1256, FOOTER_Y as u32 + 4) == 0 {
++    if frame.count_not_in(
++        bg,
++        CONTENT_X,
++        (FOOTER_Y - 16) as u32,
++        1256,
++        FOOTER_Y as u32 + 4,
++    ) == 0
++    {
+         return Err(format!("{what}: footer line missing"));
+     }
+     Ok(())
+Diff in /home/ubuntu/dracos/crates/dracarchive-gui/src/main.rs:142:
+         viewer.info_line()
+     );
+     if viewer.load_error.is_some() {
+-        return fail(&format!("fixture tar did not open: {:?}", viewer.load_error));
++        return fail(&format!(
++            "fixture tar did not open: {:?}",
++            viewer.load_error
++        ));
+     }
+     if viewer.entries.len() != 4 {
+         return fail(&format!("expected 4 entries, got {}", viewer.entries.len()));
+Diff in /home/ubuntu/dracos/crates/dracimage-gui/src/lib.rs:328:
+     }
+ 
+     pub fn footer_line(&self) -> String {
+-        "+/- zoom · f fit · 1 actual size · ←/→ previous/next image · arrows pan · Esc close".to_string()
++        "+/- zoom · f fit · 1 actual size · ←/→ previous/next image · arrows pan · Esc close"
++            .to_string()
+     }
+ }
+ 
+Diff in /home/ubuntu/dracos/crates/dracimage-gui/src/lib.rs:767:
+         }
+         let (x0, _, w, _) = v.displayed_rect().unwrap();
+         assert!(x0 < IMAGE_X1, "image must still overlap the view");
+-        assert!(x0 + w as i32 > IMAGE_X0, "image must still overlap the view");
++        assert!(
++            x0 + w as i32 > IMAGE_X0,
++            "image must still overlap the view"
++        );
+         // Pan far left the other way.
+         for _ in 0..400 {
+             v.apply_key(ImageKey::PanLeft);
+Diff in /home/ubuntu/dracos/crates/dracimage-gui/src/lib.rs:830:
+         let green = 0xFF00FF00;
+         let blue = 0xFF0000FF;
+         let white = 0xFFFFFFFF;
+-        for (colour, name) in [(red, "red"), (green, "green"), (blue, "blue"), (white, "white")]
+-        {
++        for (colour, name) in [
++            (red, "red"),
++            (green, "green"),
++            (blue, "blue"),
++            (white, "white"),
++        ] {
+             assert!(
+-                frame.count_in(colour, IMAGE_X0 as u32, IMAGE_Y0 as u32, IMAGE_X1 as u32, IMAGE_Y1 as u32)
+-                    > 1000,
++                frame.count_in(
++                    colour,
++                    IMAGE_X0 as u32,
++                    IMAGE_Y0 as u32,
++                    IMAGE_X1 as u32,
++                    IMAGE_Y1 as u32
++                ) > 1000,
+                 "{name} quadrant missing"
+             );
+         }
+Diff in /home/ubuntu/dracos/crates/dracimage-gui/src/main.rs:87:
+         return Err(format!("{what}: title text missing"));
+     }
+     if viewer.image.is_some()
+-        && frame.count_not_in(bg, IMAGE_X0 as u32, IMAGE_Y0 as u32, IMAGE_X1 as u32, IMAGE_Y1 as u32)
+-            == 0
++        && frame.count_not_in(
++            bg,
++            IMAGE_X0 as u32,
++            IMAGE_Y0 as u32,
++            IMAGE_X1 as u32,
++            IMAGE_Y1 as u32,
++        ) == 0
+     {
+         return Err(format!("{what}: no image pixels in the view area"));
+     }
+Diff in /home/ubuntu/dracos/crates/dracimage-gui/src/main.rs:146:
+         viewer.info_line()
+     );
+     if viewer.image.is_none() {
+-        return fail(&format!("PNG fixture did not decode: {:?}", viewer.load_error));
++        return fail(&format!(
++            "PNG fixture did not decode: {:?}",
++            viewer.load_error
++        ));
+     }
+     if viewer.zoom != Zoom::Fit {
+         return fail("fit zoom expected after open");
+Diff in /home/ubuntu/dracos/crates/dracimage-gui/src/main.rs:161:
+     let green = 0xFF00FF00;
+     let blue = 0xFF0000FF;
+     let white = 0xFFFFFFFF;
+-    for (colour, name) in [(red, "red"), (green, "green"), (blue, "blue"), (white, "white")] {
++    for (colour, name) in [
++        (red, "red"),
++        (green, "green"),
++        (blue, "blue"),
++        (white, "white"),
++    ] {
+         let n = frame.count_in(
+             colour,
+             IMAGE_X0 as u32,
+Diff in /home/ubuntu/dracos/crates/dracimage-gui/src/main.rs:192:
+     }
+     let centre = frame.pixel(frame.width / 2, (IMAGE_Y0 + IMAGE_Y1) as u32 / 2);
+     if ![red, green, blue, white].contains(&centre) {
+-        return fail(&format!("zoom200: centre pixel {centre:#010x} is not a quadrant colour"));
++        return fail(&format!(
++            "zoom200: centre pixel {centre:#010x} is not a quadrant colour"
++        ));
+     }
+     let path = out_dir.join("frame-m3a-image-zoom200.png");
+     if let Err(e) = write_png(&frame, &path) {
+Diff in /home/ubuntu/dracos/crates/dracimage-gui/src/main.rs:208:
+         viewer.info_line()
+     );
+     if viewer.image.is_none() {
+-        return fail(&format!("JPEG fixture did not decode: {:?}", viewer.load_error));
++        return fail(&format!(
++            "JPEG fixture did not decode: {:?}",
++            viewer.load_error
++        ));
+     }
+     if !viewer.path.ends_with("gradient.jpg") {
+-        return fail(&format!("next did not reach gradient.jpg: {}", viewer.path.display()));
++        return fail(&format!(
++            "next did not reach gradient.jpg: {}",
++            viewer.path.display()
++        ));
+     }
+     let frame = render(&viewer, &font);
+     if let Err(e) = validate_frame(&frame, &viewer, "jpeg") {

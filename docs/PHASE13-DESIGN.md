@@ -239,6 +239,132 @@ GUI test sleeps 10 ms before the external rewrite (the
 `dracedit` lib's own pattern) so the refusal is exercised
 deterministically.
 
+## 6. M3 recipe (this run — step 1, skeletons)
+
+Everyday apps II: Image Viewer + Archive Manager. Offscreen
+render first (D1); the live xdg-shell clients are M3 step 2,
+not this run. Ubuntu counterparts (D8): Image Viewer ↔ GNOME
+Image Viewer (Eye of GNOME / Loupe lineage), Archive Manager
+↔ GNOME Archive Manager (File Roller). Deliberate omissions
+recorded now: PNG + JPEG decode only (no WebP/GIF/TIFF yet —
+the `image` crate features are added one format at a time, and
+each needs its own decode proof); nearest-neighbour scaling
+(no bilinear filter yet); archive create is later work (list +
+extract only); plain `.tar` only — a `.drac` package is
+tar+zstd and belongs to `dracpkg`, so opening one here yields
+an honest "not a plain tar archive" error, never a silent
+misread.
+
+### M3a. `dracimage-gui`
+
+1. **Crate:** `crates/dracimage-gui`, workspace member; deps
+   `dractheme`, `fontdue`, `image` with features `["png",
+   "jpeg"]` (the jpeg feature is new here — the M2 crates used
+   png only).
+2. **Decode (pure, unit-testable):** `pub fn decode(bytes:
+   &[u8]) -> Result<DecodedImage, String>` — `image::
+   load_from_memory` → RGBA8; `DecodedImage { width, height,
+   pixels: Vec<u8> }` (RGBA8, row-major). A corrupt file is an
+   honest error string, never a panic. `pub fn
+   is_image_path(path: &Path) -> bool` — extension png/jpg/jpeg
+   (case-insensitive); anything else is refused with "unsupported
+   image format" before any decode is attempted.
+3. **State:** `ImageViewer { path, image: Option<DecodedImage>,
+   load_error: Option<String>, zoom: Zoom, pan: (i32, i32),
+   siblings: Vec<PathBuf>, index: usize, status: String, theme:
+   Theme }` — `Zoom` is Fit | Percent(u32) (50/100/200; `+`/`-`
+   step through them, `f` returns to Fit, `1` is 100%).
+   `pub fn open(path) -> ImageViewer` reads + decodes + collects
+   the sibling images in the same directory (sorted, image
+   extensions only) and sets `index` to the opened file.
+   `next()` / `prev()` cycle the siblings (wrapping) and reload.
+   Pan clamps so the image never leaves the view entirely.
+4. **Keys:** `ImageKey` (ZoomIn, ZoomOut, ZoomFit, Zoom100,
+   Next, Prev, PanLeft/Right/Up/Down). `apply_key` drives the
+   state; zoom changes reset the pan to the centre.
+5. **Render:** ember bar, "Image Viewer" title, path line
+   (truncated from the start) + `WxH · zoom% · n/m` info line,
+   image area (24, 96 .. 1256, 680) — fit scaling preserves
+   aspect, centres the image, nearest-neighbour sampling;
+   100%/200% scale from the centre with pan. A missing/corrupt
+   image renders the error line in accent, never a blank frame.
+   Footer with key hints. Frame 1280×720.
+6. **Tests (lib ≥ 14):** PNG decode of a fixture generated
+   in-test with the `image` PNG encoder (solid blocks +
+   gradient, exact pixel read-back); JPEG decode of a fixture
+   generated in-test with the `image` JPEG encoder (dimensions
+   + approximate pixel read-back — JPEG is lossy, so assert
+   within a tolerance, never exact bytes); corrupt bytes →
+   honest error; non-image extension refused; fit scale math
+   (wide/tall/square vs the view area); zoom steps + pan clamp;
+   next/prev over a temp dir with 3 fixtures (wraps); frame
+   pixels (bar, title, image pixels present — a solid-colour
+   test image gives an exact pixel count; error line shows).
+7. **Selftest (`--selftest`):** fixtures generated in the
+   binary with the `image` encoders (a 320×240 PNG with four
+   solid quadrants + a 160×120 JPEG gradient) into a temp dir;
+   frames — fit PNG, 200% zoom PNG (centre-crop proof), JPEG
+   opened — PNGs + pixel validation, `IMAGE-SELFTEST-OK`.
+   `--live` honestly refuses (exit 2, "M3 step 2, not
+   implemented yet").
+
+### M3b. `dracarchive-gui`
+
+1. **Crate:** `crates/dracarchive-gui`, workspace member; deps
+   `dractheme`, `dracpkg` (its pure-Rust `tar` module — the
+   repo's own tar handling, D5), `fontdue`, `image` (png only,
+   for the frame dump).
+2. **Open (pure, unit-testable):** `pub fn open(path) ->
+   ArchiveViewer` — read bytes, `dracpkg::tar::read_tar` →
+   entries. The `.drac` v1 safety rules in that reader (no
+   absolute paths, no `..`, no device nodes, no setuid, no
+   duplicates, entry/size caps, end-of-archive marker) are the
+   archive reader's rules too — a hostile tar is rejected with
+   its reason, never extracted. A `.drac` file fails here with
+   an honest error (it is zstd-compressed tar, not plain tar).
+3. **State:** `ArchiveViewer { path, entries: Vec<Entry>,
+   load_error: Option<String>, selected: usize, top: usize,
+   status: String, extracted_to: Option<PathBuf>, theme: Theme
+   }` — `total_size()` sums file entries. `ArchiveKey` (Up,
+   Down, PageUp, PageDown, Home, End, ExtractAll,
+   ExtractSelected). Selection clamps; `top` keeps the selected
+   row visible (22 rows per frame).
+4. **Extract (real, safe):** `pub fn extract_all(&mut self,
+   dest: &Path) -> Result<(), String>` and `extract_selected`
+   — write entries under `dest`, each path re-validated with
+   `dracpkg::tar::valid_payload_path` and joined-then-checked to
+   stay inside `dest` (defence in depth: the reader already
+   validated, the writer checks again); parent dirs created;
+   files written with their stored mode (masked to 0o777, no
+   setuid — the reader forbids it); symlinks created via
+   `std::os::unix::fs::symlink` only after
+   `symlink_target_ok`; directories created. On success
+   `extracted_to` is set and the status line names the
+   destination + entry count.
+5. **Render:** ember bar, "Archive Manager" title, path line +
+   `N entries · total size` info line, entry list (kind letter
+   D/F/L, size right-aligned, path), selected row in field
+   colour with accent tick, status line, footer with key hints
+   + the honest label "Create archive: not yet implemented".
+   Frame 1280×720.
+6. **Tests (lib ≥ 12):** open a fixture tar built in-test
+   with `dracpkg::tar::write_tar` (dir + files + symlink,
+   counts/sizes/kinds); selection clamp + paging (`top`
+   follows); extract_all round-trips bytes + modes + symlink
+   target into a temp dir; extract_selected writes one file
+   only; traversal archive rejected; bad-checksum archive
+   rejected; non-tar file rejected; frame pixels (bar, title,
+   entry rows, selected-row highlight, footer label).
+7. **Selftest (`--selftest`):** fixture tar built in the
+   binary with `write_tar` (a dir, two text files, one
+   symlink); frames — list view, after `extract_all` (status
+   proof + the extracted bytes read back and compared) — PNGs
+   + pixel validation, `ARCHIVE-SELFTEST-OK`. `--live`
+   honestly refuses (exit 2).
+8. **Regression:** the two new crates only; `dracdesk` /
+   `dracwm` untouched, so no live regression is owed this run.
+   Full workspace suite re-runs at the M7 gate.
+
 ## 5. Debt carried into Phase 13
 
 - glibc 2.44 has 5 CVEs (upgrade to 2.45 is maintenance debt);

@@ -1,0 +1,24 @@
+[package]
+name = "dracimage-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical image viewer (dracimage-gui) — real PNG/JPEG decode via the image crate, zoom/fit, next/prev, offscreen render first, live xdg-shell client in M3 step 2 (Phase 13 M3)"
+
+[[bin]]
+name = "dracimage-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracimage_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+# Real decode (design §6): PNG + JPEG. The M2 crates used png only;
+# the jpeg feature is new here (zune-jpeg decode, pure Rust).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

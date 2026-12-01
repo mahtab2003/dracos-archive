@@ -1,0 +1,7 @@
+ARCHIVE-SELFTEST: open /tmp/dracarchive-gui-selftest/fixture.tar info=4 entries · 18 B
+ARCHIVE-FRAME-OK list -> build/phase13/frame-m3b-archive-list.png
+ARCHIVE-SELFTEST: extracted 4 entries to /tmp/dracarchive-gui-selftest/extracted
+ARCHIVE-FRAME-OK extracted -> build/phase13/frame-m3b-archive-extracted.png
+ARCHIVE-FRAME-OK selected -> build/phase13/frame-m3b-archive-selected.png
+ARCHIVE-SELFTEST-OK
+P13M3-ARCHIVESELFTEST-EXIT=0

@@ -1,0 +1,26 @@
+[package]
+name = "dracarchive-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical archive manager (dracarchive-gui) — real plain-tar list/extract via the repo's own dracpkg tar reader, offscreen render first, live xdg-shell client in M3 step 2; create is later work (Phase 13 M3)"
+
+[[bin]]
+name = "dracarchive-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracarchive_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# The repo's own tar handling (design D5): pure-Rust ustar
+# reader/writer with the .drac v1 safety rules (no absolute
+# paths, no .., no device nodes, no setuid, no duplicates).
+dracpkg = { path = "../dracpkg" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }

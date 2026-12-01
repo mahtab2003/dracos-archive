@@ -1,0 +1,7 @@
+IMAGE-SELFTEST: fit /tmp/dracimage-gui-selftest/quadrants.png info=320x240 · fit · 2/2
+IMAGE-FRAME-OK fit -> build/phase13/frame-m3a-image-fit.png
+IMAGE-FRAME-OK zoom200 -> build/phase13/frame-m3a-image-zoom200.png
+IMAGE-SELFTEST: jpeg /tmp/dracimage-gui-selftest/gradient.jpg info=160x120 · fit · 1/2
+IMAGE-FRAME-OK jpeg -> build/phase13/frame-m3a-image-jpeg.png
+IMAGE-SELFTEST-OK
+P13M3-IMAGESELFTEST-EXIT=0

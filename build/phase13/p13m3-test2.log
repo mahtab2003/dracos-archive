@@ -1,0 +1,66 @@
+   Compiling dracimage-gui v0.1.0 (/home/ubuntu/dracos/crates/dracimage-gui)
+   Compiling dracarchive-gui v0.1.0 (/home/ubuntu/dracos/crates/dracarchive-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.70s
+     Running unittests src/lib.rs (target/debug/build/dracarchive-gui/3d32884b12a76857/out/dracarchive_gui-3d32884b12a76857)
+
+running 12 tests
+test tests::extract_entries_rejects_traversal_and_escaping_symlink ... ok
+test tests::extract_all_round_trips_bytes_modes_and_symlink ... ok
+test tests::extract_keys_need_a_destination ... ok
+test tests::extract_selected_writes_one_file_only ... ok
+test tests::frame_pixels_bar_title_rows_selected_footer ... ok
+test tests::frame_error_line_shows ... ok
+test tests::human_size_formats ... ok
+test tests::open_empty_tar ... ok
+test tests::open_fixture_lists_entries_with_sizes ... ok
+test tests::selection_clamps_and_paging_follows ... ok
+test tests::traversal_and_bad_checksum_archives_rejected ... ok
+test tests::render_at_guest_size_completes ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.05s
+
+     Running unittests src/main.rs (target/debug/build/dracarchive-gui/8965c743ea4d72ea/out/dracarchive_gui-8965c743ea4d72ea)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracimage-gui/d0c1acd7f60cdb56/out/dracimage_gui-d0c1acd7f60cdb56)
+
+running 14 tests
+test tests::decode_corrupt_bytes_is_an_honest_error ... ok
+test tests::decode_jpeg_dimensions_and_gradient_within_tolerance ... ok
+test tests::decode_png_quadrants_exact ... ok
+test tests::fit_scale_math ... ok
+test tests::frame_error_line_shows ... ok
+test tests::is_image_path_by_extension ... ok
+test tests::next_prev_cycles_siblings_and_wraps ... ok
+test tests::next_resets_zoom_to_fit ... ok
+test tests::open_missing_and_non_image_are_honest_errors ... ok
+test tests::pan_and_rect_are_noops_without_an_image ... ok
+test tests::frame_pixels_bar_title_image ... ok
+test tests::zoom_out_from_fit_goes_to_50 ... ok
+test tests::render_at_guest_size_completes ... ok
+test tests::zoom_steps_and_pan_clamp ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.23s
+
+     Running unittests src/main.rs (target/debug/build/dracimage-gui/8433f2b161c2444d/out/dracimage_gui-8433f2b161c2444d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracarchive_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracimage_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P13M3-TEST2-EXIT=0
