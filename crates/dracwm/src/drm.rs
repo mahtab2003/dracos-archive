@@ -11,8 +11,11 @@
 //! This proves the whole KMS stack end to end on real hardware: seat,
 //! DRM master, resource enumeration, dumb-buffer allocation, mmap render,
 //! modeset, page-flip-visible frame. The production compositor path —
-//! GBM allocator + `DrmCompositor` + `DrmSurface` in the session loop —
-//! is step 2; it builds on the device/session code proven here.
+//! `DrmCompositor` + `DrmSurface` in the session loop — is step 2
+//! (`DrmBackend` + `run_drm_session_test` below); it builds on the
+//! device/session code proven here. (Step 2 uses the dumb-buffer
+//! swapchain on the bochs target; the GBM findings are in the
+//! `DrmSessionCompositor` docs and design doc §3.3.)
 //!
 //! API evidence (vendored Smithay 0.7.0 source + drm 0.14, read on the
 //! VPS 2026-12-01, not memory):
@@ -40,22 +43,27 @@
 //! - Blanking pattern (from `backend/drm/device/legacy.rs`):
 //!   `set_crtc(crtc, None, (0, 0), &[], None)`.
 
-use std::os::unix::io::OwnedFd;
+use std::os::unix::io::{AsRawFd, OwnedFd};
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use drm::buffer::Buffer as DrmBuffer;
+use drm::buffer::{Buffer as DrmBuffer, DrmFourcc};
 use drm::control::{
     connector, crtc, dumbbuffer::DumbMapping, framebuffer, Device as ControlDevice, Mode,
 };
 use rustix::fs::OFlags;
-use smithay::backend::drm::{DrmDevice, DrmDeviceFd};
+use smithay::backend::allocator::dmabuf::{AsDmabuf, Dmabuf};
+use smithay::backend::allocator::dumb::DumbAllocator;
+use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement};
+use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier};
 use smithay::backend::renderer::pixman::PixmanRenderer;
-use smithay::backend::renderer::{Bind, Color32F, Frame as _, Renderer};
+use smithay::backend::renderer::{Bind, Color32F, Frame as _, ImportDma, Renderer};
 use smithay::backend::session::{libseat::LibSeatSession, Session};
+use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
 use smithay::utils::{DeviceFd, Physical, Rectangle, Size, Transform};
 
+use crate::session::{run_session, DracWm, SessionConfig};
 use crate::{frame_is_valid, pixel_at, ACCENT_BAR_HEIGHT, COLOR_BACKGROUND, COLOR_EMBER};
 
 /// Default DRM device node (the VPS's bochs VGA is `/dev/dri/card0`).
@@ -341,5 +349,320 @@ pub fn run_drm_test() -> Result<(), String> {
         .map_err(|e| format!("destroy_dumb_buffer: {e:?}"))?;
     println!("DRM-CLEANUP-OK");
     println!("DRM-TEST-OK");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Phase 11 M3, step 2: DrmCompositor in the session loop (dumb-buffer
+// swapchain on the bochs target; the GBM findings are in the
+// DrmSessionCompositor docs + design doc §3.3).
+// ---------------------------------------------------------------------------
+
+/// PNG evidence files for the DRM session test, written to the current
+/// directory (same frames as the M2 headless test, rendered through the
+/// DrmCompositor onto the real KMS output instead of a CPU buffer).
+pub const DRM_SESSION_FRAME1: &str = "frame-m3-drm-session.png";
+pub const DRM_SESSION_FRAME2: &str = "frame-m3-drm-session-after-unmap.png";
+
+/// The concrete DrmCompositor type for the dumb-buffer backend:
+/// `DumbAllocator` swapchain, `DrmDeviceFd` as the framebuffer exporter
+/// (smithay implements `ExportFramebuffer<DumbBuffer>` for the device fd
+/// itself), `()` user data on queued frames, and the DrmDeviceFd as the
+/// cursor-plane GBM device type (no cursor plane is created — `None` is
+/// passed for the cursor GBM device — but the type parameter still has to
+/// name a device type).
+///
+/// Why dumb buffers and not GBM on this target (proven 2026-12-01, see
+/// design doc §3.3): the VPS's bochs-drm runs mesa's kmsro GBM backend,
+/// which rejects `GBM_BO_USE_WRITE` (EINVAL) and whose primary plane
+/// advertises only the `Invalid` modifier — so a GBM swapchain buffer
+/// carries modifier `Invalid`, and PixmanRenderer hard-requires `Linear`
+/// (`import_dmabuf` returns `UnsupportedModifier(Invalid)`). Dumb buffers
+/// are linear by definition and `DumbAllocator` tags them `Linear`, so
+/// Pixman renders into them. The GBM allocator itself was proven working
+/// on this target (create + dmabuf export OK with `SCANOUT|RENDERING`);
+/// the block is the Pixman↔GBM modifier handshake on this driver, and
+/// GLES is the GBM renderer for such hardware (a later step, not this
+/// one). On real hardware with a real GPU driver the GBM path is the one
+/// to use; the allocator choice is per-target, recorded in §3.3.
+pub type DrmSessionCompositor = DrmCompositor<DumbAllocator, DrmDeviceFd, (), DrmDeviceFd>;
+
+/// The DRM backend for the session test: the KMS device + surface, the
+/// dumb-buffer allocator, and the DrmCompositor that renders the session's
+/// tiled windows onto the real output.
+pub struct DrmBackend {
+    /// Kept alive for the whole session. The surface and the notifier hold
+    /// Arcs to the device internals, but the handle itself is the session
+    /// activation state; dropping it early would be guessing, not knowing.
+    _device: DrmDevice,
+    compositor: DrmSessionCompositor,
+    width: u32,
+    height: u32,
+    /// Set by the page-flip event handler; cleared by the test loop once
+    /// it has seen the flip.
+    pub flip_received: bool,
+    /// Page flips seen so far.
+    pub flips: u32,
+    /// First DRM-side error surfaced to the test loop (event errors and
+    /// `frame_submitted` failures land here instead of panicking the
+    /// calloop callback).
+    pub error: Option<String>,
+}
+
+fn color32f(c: [u8; 4]) -> Color32F {
+    Color32F::new(
+        f32_from_u8(c[0]),
+        f32_from_u8(c[1]),
+        f32_from_u8(c[2]),
+        f32_from_u8(c[3]),
+    )
+}
+
+/// Read the composited pixels back out of a dmabuf: export the swapchain
+/// buffer, mmap its PRIME fd (a dumb-backed dma-buf, so the fd is
+/// mappable — the same mapping PixmanRenderer uses to render into it),
+/// and convert the linear A8R8G8B8 rows to RGBA8.
+/// The alpha byte is forced to 0xff: the swapchain may be Xrgb8888 (its
+/// high byte is undefined padding), and the test content is fully opaque.
+fn readback_dmabuf(dmabuf: &Dmabuf, width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let stride = dmabuf
+        .strides()
+        .next()
+        .ok_or("dmabuf has no planes/strides")? as usize;
+    let fd = dmabuf.handles().next().ok_or("dmabuf has no handles")?;
+    let len = stride * (height as usize);
+    let ptr = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            len,
+            libc::PROT_READ,
+            libc::MAP_SHARED,
+            fd.as_raw_fd(),
+            0,
+        )
+    };
+    if ptr == libc::MAP_FAILED {
+        return Err(format!(
+            "mmap dmabuf fd failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let pixels = unsafe { std::slice::from_raw_parts(ptr as *const u32, len / 4) };
+    let mut rgba = a8r8g8b8_to_rgba(pixels, width, height, stride / 4);
+    for chunk in rgba.chunks_exact_mut(4) {
+        chunk[3] = 0xff;
+    }
+    unsafe {
+        libc::munmap(ptr, len);
+    }
+    Ok(rgba)
+}
+
+/// Build the DRM backend: open the device, create the KMS surface, the
+/// dumb-buffer allocator, the output at the KMS mode, and the
+/// DrmCompositor. Returns the backend, its page-flip event source, the
+/// output (already at the KMS mode), and the mode size.
+fn build_drm_backend() -> Result<(DrmBackend, DrmDeviceNotifier, Output, u32, u32), String> {
+    let device_path =
+        std::env::var("DRACWM_DRM_DEVICE").unwrap_or_else(|_| DEFAULT_DRM_DEVICE.to_string());
+    let path = Path::new(&device_path);
+    println!("DRM-DEVICE={device_path}");
+
+    let (fd, _via) = open_drm_device(path)?;
+    let drm_fd = DrmDeviceFd::new(DeviceFd::from(fd));
+
+    let (mut device, notifier) =
+        DrmDevice::new(drm_fd.clone(), false).map_err(|e| format!("DrmDevice::new: {e:?}"))?;
+    println!(
+        "DRM-DEVICE-OK atomic={} crtcs={}",
+        device.is_atomic(),
+        device.crtcs().len()
+    );
+
+    let (conn_handle, mode, crtc_handle, _name) = pick_output(&drm_fd)?;
+    let (width, height) = mode.size();
+    let width = width as u32;
+    let height = height as u32;
+    println!("DRM-OUTPUT connector={conn_handle:?} crtc={crtc_handle:?} mode={width}x{height}");
+
+    let surface = device
+        .create_surface(crtc_handle, mode, &[conn_handle])
+        .map_err(|e| format!("DrmDevice::create_surface: {e:?}"))?;
+    println!("DRM-SURFACE-OK plane={:?}", surface.plane());
+
+    // Swapchain allocator: dumb buffers, not GBM, on this target. See the
+    // DrmSessionCompositor docs above for the proven reason (kmsro rejects
+    // GBM_BO_USE_WRITE; the plane advertises only the Invalid modifier, so
+    // a GBM swapchain buffer is one Pixman refuses to render into).
+    // Dumb buffers are linear by definition and DumbAllocator tags them
+    // Linear, which is exactly what PixmanRenderer's import_dmabuf
+    // requires. The framebuffer exporter for dumb buffers is the device
+    // fd itself (smithay's ExportFramebuffer<DumbBuffer> impl for
+    // DrmDeviceFd).
+    let allocator = DumbAllocator::new(drm_fd.clone());
+    let exporter: DrmDeviceFd = drm_fd.clone();
+    println!("DRM-ALLOCATOR-OK dumb (Linear dmabufs for Pixman)");
+
+    // Renderer formats come from a throwaway PixmanRenderer: the formats
+    // are static (the SUPPORTED_FORMATS set), and the real renderer lives
+    // in the session state built later.
+    let formats_renderer =
+        PixmanRenderer::new().map_err(|e| format!("PixmanRenderer::new: {e:?}"))?;
+    let renderer_formats = formats_renderer.dmabuf_formats();
+    drop(formats_renderer);
+
+    let output = Output::new(
+        "dracwm-drm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm DRM".to_string(),
+        },
+    );
+    let out_mode = OutputMode::from(mode);
+    output.set_preferred(out_mode);
+    output.change_current_state(Some(out_mode), None, None, Some((0, 0).into()));
+
+    let compositor: DrmSessionCompositor = DrmCompositor::new(
+        &output,
+        surface,
+        None,
+        allocator,
+        exporter,
+        [DrmFourcc::Argb8888, DrmFourcc::Xrgb8888],
+        renderer_formats,
+        device.cursor_size(),
+        None,
+    )
+    .map_err(|e| format!("DrmCompositor::new: {e:?}"))?;
+    println!(
+        "DRM-COMPOSITOR-OK format={:?} modifiers={:?}",
+        compositor.format(),
+        compositor.modifiers()
+    );
+
+    Ok((
+        DrmBackend {
+            _device: device,
+            compositor,
+            width,
+            height,
+            flip_received: false,
+            flips: 0,
+            error: None,
+        },
+        notifier,
+        output,
+        width,
+        height,
+    ))
+}
+
+impl DrmBackend {
+    /// Render one composited frame through the DrmCompositor (the M2
+    /// session's tiled windows, collected from the session state), read the
+    /// composited swapchain buffer back into RGBA8, queue the frame for
+    /// scanout, and write the PNG. The page-flip event that proves the
+    /// frame reached the display arrives asynchronously and is handled by
+    /// `on_vblank`.
+    ///
+    /// `FrameFlags::empty()` forces the composited path: with the default
+    /// flags the compositor may assign a client buffer to the primary plane
+    /// for direct scanout, in which case there is no swapchain buffer to
+    /// read back. Direct scanout is an optimisation, not the path under
+    /// test here — the swapchain allocation, Pixman-on-dmabuf render,
+    /// framebuffer export and KMS commit are all exercised either way.
+    pub fn render_frame(&mut self, state: &mut DracWm, filename: &str) -> Result<Vec<u8>, String> {
+        let elements = state.collect_elements();
+        let result = self
+            .compositor
+            .render_frame(
+                &mut state.renderer,
+                &elements,
+                color32f(COLOR_BACKGROUND),
+                FrameFlags::empty(),
+            )
+            .map_err(|e| format!("DrmCompositor::render_frame: {e:?}"))?;
+        // True screenshot: read the composited swapchain buffer back
+        // through its dmabuf export before it is queued.
+        let rgba = match &result.primary_element {
+            PrimaryPlaneElement::Swapchain(elem) => {
+                let buffer = elem.buffer();
+                let dmabuf = buffer
+                    .export()
+                    .map_err(|e| format!("dmabuf export of swapchain buffer: {e:?}"))?;
+                readback_dmabuf(&dmabuf, self.width, self.height)?
+            }
+            PrimaryPlaneElement::Element(_) => {
+                return Err(
+                    "DrmCompositor scanned an element out directly (expected the \
+                     composited swapchain path with FrameFlags::empty())"
+                        .to_string(),
+                );
+            }
+        };
+        // Dropping the result releases the swapchain slot reference; the
+        // prepared frame itself lives in the compositor until queue_frame.
+        drop(result);
+        self.compositor
+            .queue_frame(())
+            .map_err(|e| format!("DrmCompositor::queue_frame: {e:?}"))?;
+        println!("DRM-QUEUE-OK frame queued for scanout");
+        image::save_buffer(
+            filename,
+            &rgba,
+            self.width,
+            self.height,
+            image::ColorType::Rgba8,
+        )
+        .map_err(|e| format!("writing {filename}: {e}"))?;
+        println!("DRM-FRAME={filename} {}x{}", self.width, self.height);
+        Ok(rgba)
+    }
+
+    /// Page-flip event handler (called from the DrmDeviceNotifier source):
+    /// confirm the queued frame was submitted, count the flip, and send the
+    /// frame callbacks — the Wayland-correct moment for them.
+    pub fn on_vblank(&mut self, state: &mut DracWm) -> Result<(), String> {
+        match self.compositor.frame_submitted() {
+            Ok(Some(())) => {
+                self.flips += 1;
+                self.flip_received = true;
+                println!("DRM-FLIP-OK flips={} (queued frame presented)", self.flips);
+            }
+            Ok(None) => {
+                println!("DRM-FLIP-IGNORED (vblank with no pending frame)");
+            }
+            Err(e) => {
+                let msg = format!("DrmCompositor::frame_submitted: {e:?}");
+                self.error = Some(msg.clone());
+                return Err(msg);
+            }
+        }
+        state.send_frame_callbacks();
+        Ok(())
+    }
+}
+
+/// Run the M3 step-2 session test: the full M2 session (test client, tiling
+/// + floating layout, synthetic input, two composited frames) rendered
+/// through the DrmCompositor backend onto the real KMS output, with
+/// a page-flip event proving each frame reached scanout. The final frame
+/// is left presented on the output — a compositor does not blank on exit.
+/// Returns Ok on `DRM-SESSION-TEST-OK`.
+pub fn run_drm_session_test() -> Result<(), String> {
+    let (backend, notifier, output, width, height) = build_drm_backend()?;
+    println!("DRM-SESSION-START {width}x{height}");
+    run_session(SessionConfig {
+        width,
+        height,
+        output,
+        frame1_png: DRM_SESSION_FRAME1,
+        frame2_png: DRM_SESSION_FRAME2,
+        client_exit_after: 110,
+        drm: Some((backend, notifier)),
+    })?;
+    println!("DRM-SESSION-TEST-OK");
     Ok(())
 }

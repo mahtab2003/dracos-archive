@@ -5,6 +5,9 @@
 //! Phase 11 M2: xdg-shell window management — tiling + floating layout,
 //! focus, synthetic input, composited headless rendering (see
 //! `session` module and docs/PHASE11-DESIGN.md).
+//! Phase 11 M3: DRM/KMS backend — libseat session, dumb-buffer probe
+//! (step 1), GBM allocator + DrmCompositor in the session loop (step 2),
+//! both in the `drm` module.
 
 use smithay::utils::{Logical, Rectangle, Size};
 

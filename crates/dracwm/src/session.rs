@@ -29,6 +29,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use smithay::backend::drm::{DrmDeviceNotifier, DrmEvent};
 use smithay::backend::input::{ButtonState, KeyState};
 use smithay::backend::renderer::element::surface::{
     render_elements_from_surface_tree, WaylandSurfaceRenderElement,
@@ -68,6 +69,7 @@ use smithay::{
     delegate_compositor, delegate_output, delegate_seat, delegate_shm, delegate_xdg_shell,
 };
 
+use crate::drm::DrmBackend;
 use crate::{
     centered_rect, pixel_at, tile_layout, work_area, ACCENT_BAR_HEIGHT, COLOR_BACKGROUND,
     COLOR_EMBER, DEFAULT_HEIGHT, DEFAULT_WIDTH,
@@ -146,6 +148,9 @@ enum TestPhase {
     Input,
     WaitInputEcho,
     RenderFirst,
+    /// DRM only: a frame was rendered + queued; wait for the page-flip
+    /// event before proceeding (proves the frame really reached scanout).
+    WaitFlip,
     WaitUnmap,
     WaitRelayout,
     RenderSecond,
@@ -160,6 +165,11 @@ enum TestOutcome {
 
 struct TestState {
     phase: TestPhase,
+    /// Phase to enter after a page flip is confirmed (WaitFlip only).
+    after_flip: TestPhase,
+    /// PNG filenames for the two composited frames (M2 vs M3 names differ).
+    frame1_png: &'static str,
+    frame2_png: &'static str,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -191,7 +201,15 @@ pub struct DracWm {
     space: Space<Window>,
     /// The single virtual output; kept for M3 (DRM) and the gate.
     pub output: Output,
-    renderer: PixmanRenderer,
+    /// Output size in pixels (headless: 1280x720; DRM: the KMS mode size).
+    /// Layout, rendering and frame validation all derive from this, never
+    /// from the DEFAULT_* constants, so one state machine serves both paths.
+    pub width: u32,
+    pub height: u32,
+    /// Owned by the DRM backend's render path (it renders through the same
+    /// renderer the elements are collected with); the CPU path binds it to
+    /// the leaked image instead.
+    pub(crate) renderer: PixmanRenderer,
     image: pixman::Image<'static, 'static>,
     serial_counter: u32,
     test: TestState,
@@ -277,12 +295,6 @@ delegate_shm!(DracWm);
 delegate_seat!(DracWm);
 delegate_output!(DracWm);
 
-/// The calloop event-loop data: compositor state plus the Wayland display.
-struct LoopData {
-    state: DracWm,
-    display: Display<DracWm>,
-}
-
 impl DracWm {
     fn next_serial(&mut self) -> Serial {
         self.serial_counter += 1;
@@ -301,7 +313,7 @@ impl DracWm {
     /// sit centred at their fixed size. Tiled first, floating last, so
     /// floating windows draw on top.
     fn expected_layout(&self) -> Vec<(Window, Rectangle<i32, Logical>)> {
-        let area = work_area(DEFAULT_WIDTH, DEFAULT_HEIGHT);
+        let area = work_area(self.width, self.height);
         let mut tiled = Vec::new();
         let mut floating = Vec::new();
         for window in self.space.elements() {
@@ -511,19 +523,18 @@ impl DracWm {
         }
     }
 
-    /// Render one composited frame (background + ember bar + every mapped
-    /// window, back to front) and return the pixels as RGBA8.
-    fn render_frame(&mut self) -> Result<Vec<u8>, String> {
-        let width = DEFAULT_WIDTH;
-        let height = DEFAULT_HEIGHT;
-        let size = Size::<i32, Physical>::from((width as i32, height as i32));
-        // Collect the render elements FIRST (the minimal.rs pattern): the
-        // frame borrows the renderer mutably, so no second mutable borrow
-        // of it may happen while the frame is alive. Iterate the space
-        // REVERSED (front to back): draw_render_elements treats the first
-        // elements as topmost — it culls any later element fully covered by
-        // the opaque regions of earlier ones — so back-to-front order makes
-        // it wrongly cull the floating window under the tiles.
+    /// Collect the render elements for every mapped window, front to
+    /// back (the float is mapped last, so it draws on top) — shared by
+    /// the CPU render path below and the DRM backend (`crate::drm`).
+    /// Elements are collected BEFORE any frame is created (the minimal.rs
+    /// pattern): the frame borrows the renderer mutably, so no second
+    /// mutable borrow of it may happen while the frame is alive.
+    /// `draw_render_elements` treats the first elements as topmost — it
+    /// culls any later element fully covered by the opaque regions of
+    /// earlier ones — so back-to-front order would wrongly cull the
+    /// floating window under the tiles (proven by the M2 session-7 frame:
+    /// 0 green pixels).
+    pub fn collect_elements(&mut self) -> Vec<WaylandSurfaceRenderElement<PixmanRenderer>> {
         let mut elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = Vec::new();
         for window in self.space.elements().rev() {
             let loc = self.space.element_location(window).unwrap_or((0, 0).into());
@@ -538,6 +549,26 @@ impl DracWm {
                 ));
             }
         }
+        elements
+    }
+
+    /// Send frame callbacks to every mapped toplevel (called after a frame
+    /// is presented — immediately for the CPU path, on the page-flip event
+    /// for the DRM path, which is the correct Wayland semantics).
+    pub fn send_frame_callbacks(&mut self) {
+        let time = self.test.started.elapsed().as_millis() as u32;
+        for surface in self.xdg_shell_state.toplevel_surfaces() {
+            send_frames_surface_tree(surface.wl_surface(), time);
+        }
+    }
+
+    /// Render one composited frame (background + ember bar + every mapped
+    /// window, back to front) and return the pixels as RGBA8.
+    fn render_frame(&mut self) -> Result<Vec<u8>, String> {
+        let width = self.width;
+        let height = self.height;
+        let size = Size::<i32, Physical>::from((width as i32, height as i32));
+        let elements = self.collect_elements();
         let mut target = self
             .renderer
             .bind(&mut self.image)
@@ -567,10 +598,7 @@ impl DracWm {
         drop(sync);
         drop(target);
 
-        let time = self.test.started.elapsed().as_millis() as u32;
-        for surface in self.xdg_shell_state.toplevel_surfaces() {
-            send_frames_surface_tree(surface.wl_surface(), time);
-        }
+        self.send_frame_callbacks();
 
         let count = (width as usize) * (height as usize);
         let data = unsafe { std::slice::from_raw_parts(self.image.data(), count) };
@@ -589,23 +617,38 @@ impl DracWm {
         image::save_buffer(
             filename,
             &rgba,
-            DEFAULT_WIDTH,
-            DEFAULT_HEIGHT,
+            self.width,
+            self.height,
             image::ColorType::Rgba8,
         )
         .map_err(|e| format!("writing {filename}: {e}"))?;
-        println!("FRAME-PNG={filename} {DEFAULT_WIDTH}x{DEFAULT_HEIGHT}");
+        println!("FRAME-PNG={filename} {}x{}", self.width, self.height);
         Ok(rgba)
+    }
+
+    /// Sample points for frame validation, derived from the output size:
+    /// (bar, left tile centre, right tile centre, work-area centre).
+    /// The work-area centre is where the floating window sits when mapped.
+    fn sample_points(&self) -> ((u32, u32), (u32, u32), (u32, u32), (u32, u32)) {
+        let w = self.width;
+        let h = self.height;
+        (
+            (w / 2, 4),
+            (w / 4, h / 2),
+            (3 * w / 4, h / 2),
+            (w / 2, ACCENT_BAR_HEIGHT + (h - ACCENT_BAR_HEIGHT) / 2),
+        )
     }
 
     /// Frame 1: ember bar, two different tile colours at the tile
     /// centres, float colour at the centre of the output.
     fn validate_frame1(&self, rgba: &[u8]) -> Result<(), String> {
-        if pixel_at(rgba, DEFAULT_WIDTH, 640, 4) != COLOR_EMBER {
+        let ((bx, by), (lx, ly), (rx, ry), (cx, cy)) = self.sample_points();
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
             return Err("ember bar pixel wrong".to_string());
         }
-        let left = pixel_at(rgba, DEFAULT_WIDTH, 320, 360);
-        let right = pixel_at(rgba, DEFAULT_WIDTH, 960, 360);
+        let left = pixel_at(rgba, self.width, lx, ly);
+        let right = pixel_at(rgba, self.width, rx, ry);
         if !([TILE1_COLOR, TILE2_COLOR].contains(&left)) {
             return Err(format!("left tile pixel {left:?} is not a tile colour"));
         }
@@ -615,7 +658,7 @@ impl DracWm {
         if left == right {
             return Err("both tiles show the same colour at their centres".to_string());
         }
-        let centre = pixel_at(rgba, DEFAULT_WIDTH, 640, 364);
+        let centre = pixel_at(rgba, self.width, cx, cy);
         if centre != FLOAT_COLOR {
             return Err(format!(
                 "float window centre pixel {centre:?} is not the float colour"
@@ -627,11 +670,12 @@ impl DracWm {
     /// Frame 2: the float window is gone — the centre of the output is a
     /// tile colour now, and both tiles are still present.
     fn validate_frame2(&self, rgba: &[u8]) -> Result<(), String> {
-        if pixel_at(rgba, DEFAULT_WIDTH, 640, 4) != COLOR_EMBER {
+        let ((bx, by), (lx, ly), (rx, ry), (cx, cy)) = self.sample_points();
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
             return Err("ember bar pixel wrong".to_string());
         }
-        let left = pixel_at(rgba, DEFAULT_WIDTH, 320, 360);
-        let right = pixel_at(rgba, DEFAULT_WIDTH, 960, 360);
+        let left = pixel_at(rgba, self.width, lx, ly);
+        let right = pixel_at(rgba, self.width, rx, ry);
         if !([TILE1_COLOR, TILE2_COLOR].contains(&left)) {
             return Err(format!("left tile pixel {left:?} is not a tile colour"));
         }
@@ -641,7 +685,7 @@ impl DracWm {
         if left == right {
             return Err("both tiles show the same colour at their centres".to_string());
         }
-        let centre = pixel_at(rgba, DEFAULT_WIDTH, 640, 364);
+        let centre = pixel_at(rgba, self.width, cx, cy);
         if !([TILE1_COLOR, TILE2_COLOR].contains(&centre)) {
             return Err(format!(
                 "output centre pixel {centre:?} is not a tile colour (float still visible?)"
@@ -650,7 +694,7 @@ impl DracWm {
         Ok(())
     }
 
-    fn fail(&mut self, reason: String) {
+    pub(crate) fn fail(&mut self, reason: String) {
         eprintln!("SESSION-TEST-FAIL: {reason}");
         self.test.phase = TestPhase::Done;
         self.test.outcome = Some(TestOutcome::Failed(reason));
@@ -662,8 +706,11 @@ impl DracWm {
     }
 
     /// One step of the session-test state machine (called every 100 ms by
-    /// the calloop timer).
-    fn tick(&mut self) {
+    /// the calloop timer). `drm` is `Some` for the DRM session test: both
+    /// frames are then rendered through the DrmCompositor and queued for
+    /// scanout, and the test waits for the page-flip event (WaitFlip)
+    /// before proceeding.
+    fn tick(&mut self, mut drm: Option<&mut DrmBackend>) {
         let lines = {
             let mut guard = self.test.lines.lock().unwrap();
             std::mem::take(&mut *guard)
@@ -719,18 +766,51 @@ impl DracWm {
                     ));
                 }
             }
-            TestPhase::RenderFirst => match self.render_and_save("frame-m2-composited.png") {
-                Ok(rgba) => match self.validate_frame1(&rgba) {
-                    Ok(()) => {
-                        println!("SESSION-TEST: frame 1 validated (2 tiled + 1 floating)");
-                        self.close_float_window();
-                        self.test.phase = TestPhase::WaitUnmap;
-                        self.test.phase_started = Instant::now();
+            TestPhase::RenderFirst => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.frame1_png),
+                    None => self.render_and_save(self.test.frame1_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_frame1(&rgba) {
+                        Ok(()) => {
+                            println!("SESSION-TEST: frame 1 validated (2 tiled + 1 floating)");
+                            self.close_float_window();
+                            if drm.is_some() {
+                                // The frame is queued for scanout; prove
+                                // the flip landed before trusting it.
+                                self.test.phase = TestPhase::WaitFlip;
+                                self.test.after_flip = TestPhase::WaitUnmap;
+                            } else {
+                                self.test.phase = TestPhase::WaitUnmap;
+                            }
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("frame 1 validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("frame 1 render: {e}")),
+                }
+            }
+            TestPhase::WaitFlip => {
+                let err = drm.as_ref().and_then(|d| d.error.clone());
+                let flipped = drm.as_ref().map(|d| d.flip_received).unwrap_or(false);
+                if let Some(e) = err {
+                    self.fail(format!("DRM error while waiting for flip: {e}"));
+                } else if flipped {
+                    println!("SESSION-TEST: page flip confirmed");
+                    if let Some(d) = drm.as_mut() {
+                        d.flip_received = false;
                     }
-                    Err(e) => self.fail(format!("frame 1 validation: {e}")),
-                },
-                Err(e) => self.fail(format!("frame 1 render: {e}")),
-            },
+                    self.test.phase = self.test.after_flip;
+                    self.test.phase_started = Instant::now();
+                    if self.test.phase == TestPhase::Done {
+                        self.test.outcome = Some(TestOutcome::Ok);
+                        self.test.done = true;
+                    }
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for DRM page flip".to_string());
+                }
+            }
             TestPhase::WaitUnmap => {
                 if self.space.elements().count() == TEST_WINDOW_COUNT - 1 {
                     println!("SESSION-TEST: float window unmapped (2 windows left)");
@@ -752,18 +832,30 @@ impl DracWm {
                     self.fail("timeout waiting for re-layout after unmap".to_string());
                 }
             }
-            TestPhase::RenderSecond => match self.render_and_save("frame-m2-after-unmap.png") {
-                Ok(rgba) => match self.validate_frame2(&rgba) {
-                    Ok(()) => {
-                        println!("SESSION-TEST: frame 2 validated (float gone, tiles remain)");
-                        self.test.phase = TestPhase::Done;
-                        self.test.outcome = Some(TestOutcome::Ok);
-                        self.test.done = true;
-                    }
-                    Err(e) => self.fail(format!("frame 2 validation: {e}")),
-                },
-                Err(e) => self.fail(format!("frame 2 render: {e}")),
-            },
+            TestPhase::RenderSecond => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.frame2_png),
+                    None => self.render_and_save(self.test.frame2_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_frame2(&rgba) {
+                        Ok(()) => {
+                            println!("SESSION-TEST: frame 2 validated (float gone, tiles remain)");
+                            if drm.is_some() {
+                                self.test.phase = TestPhase::WaitFlip;
+                                self.test.after_flip = TestPhase::Done;
+                                self.test.phase_started = Instant::now();
+                            } else {
+                                self.test.phase = TestPhase::Done;
+                                self.test.outcome = Some(TestOutcome::Ok);
+                                self.test.done = true;
+                            }
+                        }
+                        Err(e) => self.fail(format!("frame 2 validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("frame 2 render: {e}")),
+                }
+            }
             TestPhase::Done => {}
         }
 
@@ -773,9 +865,38 @@ impl DracWm {
     }
 }
 
-/// Run the M2 session test: compositor + test client + composited
-/// screenshots, headless. Returns Ok on `SESSION-TEST-OK`.
-pub fn run_session_test() -> Result<(), String> {
+/// The calloop event-loop data: compositor state plus the Wayland display.
+/// `drm` is `Some` for the DRM session test (M3 step 2): the backend
+/// renders both frames and the page-flip event source feeds it.
+struct LoopData {
+    state: DracWm,
+    display: Display<DracWm>,
+    drm: Option<DrmBackend>,
+}
+
+/// Configuration for one session-test run. The headless (M2) and DRM
+/// (M3 step 2) runs share the whole state machine; only the output size,
+/// the frame filenames and the render backend differ.
+pub struct SessionConfig {
+    /// Output size in pixels (headless 1280x720; DRM = the KMS mode).
+    pub width: u32,
+    pub height: u32,
+    /// The output, already carrying its mode (virtual for headless, the
+    /// real KMS mode for DRM — the DrmCompositor reads it at build time).
+    pub output: Output,
+    /// PNG filenames for the two composited frames.
+    pub frame1_png: &'static str,
+    pub frame2_png: &'static str,
+    /// Test-client lifetime in seconds (must exceed the 90 s deadline).
+    pub client_exit_after: u64,
+    /// DRM backend + its page-flip event source, or `None` for headless.
+    pub drm: Option<(DrmBackend, DrmDeviceNotifier)>,
+}
+
+/// Run the session test: compositor + test client + composited
+/// screenshots, headless or through the DRM backend. Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_session(config: SessionConfig) -> Result<(), String> {
     let display: Display<DracWm> = Display::new().map_err(|e| format!("Display::new: {e:?}"))?;
     let dh = display.handle();
 
@@ -790,35 +911,24 @@ pub fn run_session_test() -> Result<(), String> {
         .map_err(|e| format!("add_keyboard: {e:?}"))?;
     let _pointer = seat.add_pointer();
 
-    let output = Output::new(
-        "dracwm-0".to_string(),
-        PhysicalProperties {
-            size: (0, 0).into(),
-            subpixel: Subpixel::Unknown,
-            make: "dracOS".to_string(),
-            model: "dracwm virtual".to_string(),
-        },
-    );
-    let mode = Mode {
-        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
-        refresh: 60000,
-    };
-    output.set_preferred(mode);
-    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    let output = config.output;
     output.create_global::<DracWm>(&dh);
 
     // Headless render target (same path as the M1 selftest): one leaked
     // buffer + one pixman Image for the whole session; readback goes
-    // through Image::data() (see the M1 NOTE in main.rs).
-    let pixels: &'static mut [u32] = Box::leak(
-        vec![0u32; (DEFAULT_WIDTH as usize) * (DEFAULT_HEIGHT as usize)].into_boxed_slice(),
-    );
+    // through Image::data() (see the M1 NOTE in main.rs). The DRM run
+    // never binds this image — its frames go through the GBM swapchain —
+    // but the buffer is still allocated at the session size.
+    let width = config.width;
+    let height = config.height;
+    let pixels: &'static mut [u32] =
+        Box::leak(vec![0u32; (width as usize) * (height as usize)].into_boxed_slice());
     let image = pixman::Image::from_slice_mut(
         pixman::FormatCode::A8R8G8B8,
-        DEFAULT_WIDTH as usize,
-        DEFAULT_HEIGHT as usize,
+        width as usize,
+        height as usize,
         pixels,
-        (DEFAULT_WIDTH as usize) * 4,
+        (width as usize) * 4,
         false,
     )
     .map_err(|_| "pixman Image::from_slice_mut failed".to_string())?;
@@ -837,11 +947,16 @@ pub fn run_session_test() -> Result<(), String> {
         seat,
         space,
         output,
+        width,
+        height,
         renderer,
         image,
         serial_counter: 0,
         test: TestState {
             phase: TestPhase::WaitMap,
+            after_flip: TestPhase::WaitUnmap,
+            frame1_png: config.frame1_png,
+            frame2_png: config.frame2_png,
             started: Instant::now(),
             phase_started: Instant::now(),
             client_lines: Vec::new(),
@@ -870,10 +985,37 @@ pub fn run_session_test() -> Result<(), String> {
         .map_err(|e| format!("insert ListeningSocketSource: {e:?}"))?;
     handle
         .insert_source(Timer::immediate(), |_, _, data: &mut LoopData| {
-            data.state.tick();
+            data.state.tick(data.drm.as_mut());
             TimeoutAction::ToDuration(Duration::from_millis(100))
         })
         .map_err(|e| format!("insert timer: {e:?}"))?;
+
+    // DRM run: the page-flip event source drives frame_submitted() on the
+    // backend (and through it the frame callbacks), so the state machine's
+    // WaitFlip phase can prove the queued frame really reached scanout.
+    let mut drm_backend = None;
+    if let Some((backend, notifier)) = config.drm {
+        drm_backend = Some(backend);
+        handle
+            .insert_source(notifier, |event, _, data: &mut LoopData| match event {
+                DrmEvent::VBlank(crtc) => {
+                    println!("DRM-VBLANK crtc={crtc:?}");
+                    if let Some(drm) = data.drm.as_mut() {
+                        if let Err(e) = drm.on_vblank(&mut data.state) {
+                            eprintln!("DRM-VBLANK-FAIL: {e}");
+                            data.state.fail(format!("page flip handling: {e}"));
+                        }
+                    }
+                }
+                DrmEvent::Error(e) => {
+                    eprintln!("DRM-EVENT-ERROR: {e:?}");
+                    if let Some(drm) = data.drm.as_mut() {
+                        drm.error = Some(format!("{e:?}"));
+                    }
+                }
+            })
+            .map_err(|e| format!("insert DrmDeviceNotifier: {e:?}"))?;
+    }
 
     // Spawn the test client AFTER the socket exists, so its first connect
     // cannot race the bind.
@@ -889,7 +1031,7 @@ pub fn run_session_test() -> Result<(), String> {
             "--window",
             "float:3fae6a",
             "--exit-after",
-            "75",
+            &config.client_exit_after.to_string(),
         ])
         .env("WAYLAND_DISPLAY", "dracwm-0")
         .stdout(Stdio::piped())
@@ -913,7 +1055,11 @@ pub fn run_session_test() -> Result<(), String> {
         });
     }
 
-    let mut loop_data = LoopData { state, display };
+    let mut loop_data = LoopData {
+        state,
+        display,
+        drm: drm_backend,
+    };
     while !loop_data.state.test.done {
         event_loop
             .dispatch(Some(Duration::from_millis(50)), &mut loop_data)
@@ -939,4 +1085,33 @@ pub fn run_session_test() -> Result<(), String> {
         Some(TestOutcome::Failed(reason)) => Err(format!("session test failed: {reason}")),
         None => Err("session test ended without an outcome".to_string()),
     }
+}
+
+/// Run the M2 session test: compositor + test client + composited
+/// screenshots, headless. Returns Ok on `SESSION-TEST-OK`.
+pub fn run_session_test() -> Result<(), String> {
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m2-composited.png",
+        frame2_png: "frame-m2-after-unmap.png",
+        client_exit_after: 75,
+        drm: None,
+    })
 }
