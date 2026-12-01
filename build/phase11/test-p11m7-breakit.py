@@ -174,8 +174,19 @@ def case_bad_client():
         p3 = raw_probe(sockpath, b"\x00" * 64, "zeroed-header")
         check("bad-client: zeroed header", p3)
         time.sleep(1)
-        check("bad-client: compositor still alive after probes",
-              proc.poll() is None)
+        # The session test can finish normally between the last probe
+        # and this poll — a clean exit (rc 0 + SESSION-TEST-OK, which
+        # is only printed on clean completion) is a pass, not a kill:
+        # the probes did not break it. Only a crash / dirty exit fails.
+        alive = proc.poll() is None
+        if alive:
+            check("bad-client: compositor still alive after probes", True)
+        else:
+            with open(logpath, errors="replace") as f:
+                done_ok = "SESSION-TEST-OK" in f.read()
+            check("bad-client: compositor still alive after probes",
+                  proc.returncode == 0 and done_ok,
+                  f"rc={proc.returncode} finished-cleanly={done_ok}")
     try:
         rc = proc.wait(timeout=180)
     except subprocess.TimeoutExpired:

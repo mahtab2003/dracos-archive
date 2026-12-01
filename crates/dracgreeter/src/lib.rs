@@ -568,7 +568,10 @@ mod tests {
         for c in "correct horse battery staple".chars() {
             st.push_char(c);
         }
-        assert!(st.attempt_auth(&auth), "correct password must work after the flood");
+        assert!(
+            st.attempt_auth(&auth),
+            "correct password must work after the flood"
+        );
         assert!(st.authed);
         assert!(!st.error);
     }

@@ -73,12 +73,21 @@ step_build() {
   [ -f "$SYSROOT/usr/lib/libcrypt.so.1" ] || { echo "libcrypt missing in sysroot — run 'libxcrypt' first"; exit 1; }
   cd ~/dracos
   echo "=== sysroot cargo build started $(date -u +%FT%TZ) ==="
+  # Phase 11 M7: the GUI .pc files live in the sysroot closure dir
+  # (build/phase11/install-gui-libs-sysroot.sh). They must win over
+  # the host .pc files, so the sysroot closure dir comes first; the
+  # host dirs follow, then the pre-existing sysroot from-source dirs
+  # — so only GUI-lib resolution changes vs earlier phases.
+  # PKG_CONFIG_SYSROOT_DIR is deliberately NOT set: it would rewrite
+  # every -I/-L path for all crates, including ones that built fine
+  # against host .pc files for 8 phases.
+  export PKG_CONFIG_PATH="$SYSROOT/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:$SYSROOT/usr/lib64/pkgconfig:$SYSROOT/usr/lib/pkgconfig"
   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/build/phase3/x86_64-dracos-gcc" \
     CARGO_TARGET_DIR="$HOME/dracos/target-sysroot" \
     cargo build --release --workspace 2>&1 | tee "$LOG.build"
   test "${PIPESTATUS[0]}" -eq 0 || { echo "CARGO BUILD FAILED"; exit 1; }
   echo "=== cargo build exit 0 ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui; do
     [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
     echo "$b: $(stat -c %s "$OUT/$b") bytes"
   done
@@ -90,11 +99,11 @@ step_verify() {
   [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== linkage (readelf -d NEEDED) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui; do
     echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui; do
     max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "$b: max $max"
     case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac

@@ -39,4 +39,21 @@ for a in "$@"; do
   fi
   prev="$a"
 done
-exec gcc-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib64" -L"$SYSROOT/lib64" "$@"
+# Phase 11 M7 fix — indirect deps need -rpath-link, not just -L.
+# Proven 2026-12-01 (build2): dracwm's link fails with undefined
+# references from the host libseat.so / libgbm.so (sd_bus_*@LIBSYSTEMD,
+# drmIoctl, XML_*) even though -L/usr/lib/x86_64-linux-gnu is on the
+# link line — under `gcc --sysroot=...` ld does NOT resolve a shared
+# library's DT_NEEDED entries from -L directories ("not found (try
+# using -rpath or -rpath-link)"). Reproduced standalone (t2.c/t3.c):
+# `-lseat` alone fails; `-Wl,-rpath-link,<dir>` links cleanly.
+# The rpath-link dirs cover the sysroot lib dirs (incl. the GUI
+# closure dir $SYSROOT/usr/lib/x86_64-linux-gnu, installed by
+# build/phase11/install-gui-libs-sysroot.sh). -rpath-link is link-time
+# only: it embeds no rpath in the binary, so runtime search (the
+# guest's /lib64) is unaffected.
+exec gcc-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib64" -L"$SYSROOT/lib64" \
+  -Wl,-rpath-link,"$SYSROOT/usr/lib/x86_64-linux-gnu" \
+  -Wl,-rpath-link,"$SYSROOT/usr/lib64" \
+  -Wl,-rpath-link,"$SYSROOT/lib64" \
+  -Wl,-rpath-link,"$SYSROOT/usr/lib" "$@"
