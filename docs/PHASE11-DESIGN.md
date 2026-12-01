@@ -1,0 +1,108 @@
+# Phase 11 — GUI Platform: Design
+
+Date: 2026-12-01 · Plan §10 Phase 11: "GUI platform: Wayland compositor +
+greeter + lock, settings skeleton, theme engine; screenshot gate starts".
+Phase 10 DONE (gate 12/12, commit 4920409). All build/test on the VPN VPS
+129.151.46.67 only.
+
+## 0. What already exists (do not rebuild)
+
+- Core+TUI system boots on x86_64, i686, aarch64, armv7 + Pi images
+  (Phase 10): kernel 6.18.65-dracos, dracinit, dracsh, drac-coreutils,
+  dracnet, dracpkg, dracdo, drackey, dracpol, dracbox, dracpam, dracinstall.
+- Auth stack to reuse: `dracpam` (PAM-compatible auth, Phase 7),
+  `dracdo` (privilege escalation, no setuid), `dracpol` (privilege prompts).
+- TUI settings front-end `dracsettings-tui` exists; the GUI settings app is a
+  new crate, not a port.
+- No Wayland code exists anywhere in the tree. No compositor, greeter, lock,
+  theme engine, GUI toolkit. This phase is greenfield.
+- Plan §8 is the polish spec (dark-first, ember-red accent, Inter-class
+  font, rounded 10–12 px, no copied assets); §2 rule 10 (screenshot-verified
+  GUI) applies from the first GUI phase.
+
+## 1. Decisions (locked for this phase)
+
+| # | Decision | Why |
+|---|----------|-----|
+| D1 | Compositor library: **Smithay 0.7.0, pinned `=0.7.0` from crates.io** — NOT a git dependency | Smithay itself recommends git + frequent updates; our reproducible-build gate (§5B/S) needs a pinned release. Pin exact; revisit the pin deliberately, never silently. |
+| D2 | Renderer first: **PixmanRenderer (software) rendering into an owned CPU buffer** — no backend module | Smithay 0.7.0 **removed the `backend::headless` module** (verified in the vendored 0.7.0 source: no `backend::headless`, no "headless" in src/). The M1 path is `PixmanRenderer` + `Offscreen`/`Bind` over a `pixman::Image` wrapping our own `Vec<u32>` (leaked to satisfy `Image<'static,'static>`), with the frame read back from that buffer. No GPU on the VPS, no GPU in QEMU by default. GLES/DRM is M3, not M1. |
+| D3 | Backends: **no-backend CPU render (CI/QEMU/test) + DRM/KMS via libseat (real hardware)**; winit backend for dev-nesting only, never shipped | Matches the niri/selkies shape: one compositor, two output paths. The CPU-render path is what the gate runs; DRM must not become the only path. |
+| D4 | Feature set (M1): `wayland_frontend`, `desktop`, `renderer_pixman`, minimal — `default-features = false` | Default features pull DRM/GBM/libinput/libseat/winit/X11/XWayland + EGL. Those arrive with the milestones that need them (M3 pulls DRM/GBM/libseat; XWayland is Phase 15, NOT this phase). |
+| D5 | Greeter/lock are **Wayland clients** (layer-shell), not compositor plugins | They can be tested, screenshotted and replaced without touching dracwm. The compositor only owns session switching + input grab. |
+| D6 | Auth goes through **dracpam**; session launch through **dracinit service control** | No new auth code, no setuid anywhere (Phase 7 rule). The greeter never runs as root and never execs a session itself. |
+| D7 | Theme engine is a **data crate** (`dractheme`): TOML theme files, palette + fonts + scale, no rendering code | Greeter, lock, settings and (later) dracdesk share one theme source; a theme file must be loadable and validatable in a unit test with no display. |
+| D8 | Text rendering: **fontdue (pure Rust) + DejaVu Sans from the sysroot** for greeter/lock text in this phase | No system fontconfig/harfbuzz dependency in the GUI stack yet; revisit if shaping (RTL, §5P) needs harfbuzz — that is Phase 13+ work, recorded as debt if deferred. |
+| D9 | Screenshot gate: every visual milestone produces **PNG frames rendered by the headless compositor**, inspected against §8, and committed as evidence | QEMU has no display; the PNG dump is the screenshot. A milestone with no PNG is not done. |
+
+## 2. Milestones
+
+| M | Deliverable | Gate evidence |
+|---|-------------|---------------|
+| M1 | `dracwm` crate: Smithay compositor core — creates a Wayland `Display` + listening socket, renders a solid dracOS-dark frame with the ember accent bar via PixmanRenderer into an owned CPU buffer, dumps `frame.png`; `--selftest` exits 0 on success; host unit tests | `cargo build` + `cargo test` on VPS, PNG screenshot, selftest log |
+| M2 | xdg-shell toplevels + window management: map/unmap, tiling + floating layout, focus, synthetic keyboard/pointer input; a minimal test client (wayland-client, solid-colour surface) maps, receives configure, gets screenshotted composited; event loop + `ListeningSocketSource` so clients can actually connect (M1 only binds the socket) | test-client + compositor logs, composited PNG, test counts |
+| M3 | DRM/KMS backend: libseat session, GBM allocator, Pixman (and GLES where EGL exists) on DRM; runs under QEMU `-device virtio-gpu-pci` headless-capture path + documents the real-hardware path | QEMU virtio-gpu run log, frame dump, fallback matrix |
+| M4 | `dracgreeter`: layer-shell login screen — user list, password prompt, dracpam auth, session launch via dracinit; wrong-password rejection; screenshot | greeter PNG (idle + error state), auth test counts |
+| M5 | `draclock`: lock screen — input grab, password unlock via dracpam, unlock returns to the session; lock on idle/suspend signal; screenshot | lock PNG, unlock test counts, grab proof |
+| M6 | `dractheme` + `dracsettings-gui` skeleton: theme crate (TOML load/validate, dark/light, ember accent, scale) + settings app shell with real pages where a backend exists (display, network via dracnet, users via dracaccount) and honestly-labelled stubs elsewhere | theme unit tests, settings PNG, stub list as debt |
+| M7 | Gate: fmt, workspace host suite, sysroot build (x86_64; cross-arch attempted, result recorded honestly), headless compositor run inside QEMU guest + PNG, break-it (kill compositor mid-frame, corrupt theme file, bad Wayland client, greeter auth flood), security review, PHASE11-REPORT.md + commit | gate log, report, commit |
+
+## 3. M1 recipe (this run starts it)
+
+1. **System deps (VPS, apt, dracOS need only):** `libwayland-dev libdrm-dev
+   libgbm-dev libseat-dev libudev-dev libxkbcommon-dev libinput-dev
+   libegl-dev libpixman-1-dev` — all available in jammy (candidates checked
+   2026-12-01: wayland 1.20.0, drm 2.4.113, gbm 23.2.1, seat 0.6.4,
+   udev 249.11, xkbcommon 1.4.0, input 1.20.0, egl 1.4.0). Install the full
+   set now; M1 compiles only against the subset it needs.
+2. **Crate:** `crates/dracwm`, added to workspace members; `smithay =
+   { version = "=0.7.0", default-features = false, features =
+   ["wayland_frontend", "desktop", "renderer_pixman"] }`, `calloop`,
+   `image` (PNG dump) as needed. Edition stays 2021 for our crates;
+   smithay 0.7 needs rustc >= 1.88 (VPS has 1.100.0 — fine).
+3. **API reference:** the vendored smithay 0.7.0 source (registry cache on
+   the VPS after `cargo fetch`) is the authority — do NOT write the
+   compositor from memory. Verified 2026-12-01: **no `backend::headless`
+   in 0.7.0**; the M1 render path is `PixmanRenderer::new()` →
+   `pixman::Image::from_slice_mut(A8R8G8B8, …)` over a leaked `Vec<u32>` →
+   `Bind::bind` → `Renderer::render` → `Frame::clear` (background, then
+   ember bar) → `Frame::finish`; `Display::<()>::new()` +
+   `ListeningSocket::bind("dracwm-0")` for the socket. `Frame::finish`
+   returns a `SyncPoint`; Pixman rendering is synchronous CPU work.
+4. **Build:** `cargo build -p dracwm` on the VPS in a named screen session
+   (`dracos-p11m1-build`); smithay's dep tree is large — expect 20–40 min
+   on 2 vCPU / 956 MB RAM, `-j2`, swap present. Do not block a watchdog run
+   on it; check next run.
+5. **Selftest:** `dracwm --selftest` starts the compositor headless, waits
+   for one frame, writes `frame.png` (1280×720, dark `#1a1a1a`-class
+   background + ember `#e2482e`-class bar), prints `SELFTEST-OK`, exits 0.
+
+## 4. Risks & known unknowns
+
+- **Smithay 0.7 API churn:** the headless-backend API moved between 0.5 and
+  0.7; the vendored example is the fix, not memory. Budget one compile-fix
+  cycle in M1.
+- **Pixman system dep:** `renderer_pixman` links system libpixman via
+  pkg-config (`libpixman-1-dev`); if the `pixman` crate needs a newer
+  libpixman than jammy's 0.40, fall back to the bundled build or record it.
+- **RAM:** smithay + wayland crates are heavy; `-j2` with 4 GB swap held for
+  the kernel/QEMU builds, but watch `free` — if the linker OOMs, drop to
+  `-j1` and record it.
+- **Cross-arch:** smithay links system libs (xkbcommon, pixman, wayland);
+  cross-building dracwm for i686/aarch64/armv7 needs those libs per-arch in
+  the sysroot. M7 attempts it and records the honest result; it is NOT an
+  M1 blocker.
+- **No GPU anywhere we own:** GLES/DRM paths cannot be fully proven until
+  QEMU virtio-gpu (M3) or real hardware (owner). The headless path is the
+  gate; DRM is proven as far as QEMU allows.
+- **Greeter session model:** how dracwm hands a verified session to dracinit
+  without a setuid helper is a design question for M4, not M1 — do not
+  pre-solve it here.
+
+## 5. Debt carried into Phase 11 (from Phase 10 + earlier)
+
+glibc 2.44 5 CVEs (upgrade to 2.45 is maintenance debt); Phase 9 debt;
+M3 debt (armv7 image ships without the C userland); pre-existing
+drac-coreutils host-test failure (`chmod_octal_symbolic_reference`);
+i386 `_llseek` latent gap; x86_64 live ISO carries the rootfs ownership
+defect (normalize fix needed in the live-media pipeline); real-Pi hardware
+boot test is an owner checklist item (plan §12.5). None of these block M1.

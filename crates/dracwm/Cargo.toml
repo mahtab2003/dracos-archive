@@ -1,0 +1,22 @@
+[package]
+name = "dracwm"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "dracOS Wayland compositor (dracwm) — Smithay-based, headless + DRM backends"
+
+[[bin]]
+name = "dracwm"
+path = "src/main.rs"
+
+[lib]
+name = "dracwm"
+path = "src/lib.rs"
+
+[dependencies]
+smithay = { version = "=0.7.0", default-features = false, features = ["wayland_frontend", "desktop", "renderer_pixman"] }
+calloop = "0.14"
+pixman = "0.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
