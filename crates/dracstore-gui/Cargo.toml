@@ -1,0 +1,25 @@
+[package]
+name = "dracstore-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical software centre (dracstore-gui) — package list from the real dracpkg repo index (signature-verified cache or parse-only file) + real installed state, offscreen render first; install/remove/update are honestly-labelled stubs (Phase 12 M5 step 1)"
+
+[[bin]]
+name = "dracstore-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracstore_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+dracpkg = { path = "../dracpkg" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]

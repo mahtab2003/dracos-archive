@@ -481,6 +481,94 @@ toplevel focus path).
    debug binary (M5/M7 test-image pattern), the from-source
    sysroot build of the new code is M6-gate work.
 
+## 3i. M5 recipe — `dracstore-gui` software centre, step 1 offscreen (this run)
+
+Step 1 only (offscreen, D1): the live xdg-shell client + install
+via dracpkg are later work, like M1's step 2. The list is REAL —
+it comes from a dracpkg repo index, never an invented catalogue —
+and the installed state is REAL — it comes from dracpkg's
+installed records, never a fixture list. Install / Remove /
+Update are honestly-labelled stubs in this step: the toolbar
+shows them, the footer says they are not implemented yet, and
+there is no write path anywhere in this crate.
+
+1. **Crate:** `crates/dracstore-gui`, added to workspace members;
+   deps `dractheme`, `dracpkg`, `fontdue = "0.9"`, `image` (png
+   only). No smithay yet (offscreen first, D1).
+2. **Index loading — two paths, labelled honestly:**
+   `load_verified(config: &ClientConfig)` uses
+   `RepoClient::load_cached`, which re-verifies the Ed25519
+   signature over the cached `index.json` bytes and fails closed
+   on a bad signature, a wrong channel/arch, or an over-cap
+   index (the dracpkg client rule — the store never bypasses
+   it). `load_index_file(path)` parses a file with
+   `dracpkg::repo::parse_index` only — no signature exists for
+   a bare file — and the state records it as unverified. A
+   missing, corrupt, or tampered index sets `index_error`
+   (shown as an error line, never a crash) and leaves the list
+   empty; a bad index never yields a partial list. The frame
+   shows the source: `stable/x86_64 — signature verified` or
+   `file <path> — parse only, not signature-verified`.
+3. **Installed state:** `InstallRoot::resolve_with_root`
+   + `dracpkg::install::list_installed` reads the real
+   installed records. A corrupt record is a hard error (the
+   dracpkg rule), surfaced as `installed_error`, never silently
+   treated as "not installed". A missing installed dir means
+   nothing is installed — an empty list, not an error.
+4. **State:** `StoreState { theme, index, index_error,
+   index_label, installed, installed_error, selected,
+   search_query, show_installed_only }`. `status_of(pkg)`:
+   NotInstalled / Installed(version) / UpdateAvailable
+   (installed version, index version — `Version` is `Ord`).
+   `filtered()`: case-insensitive substring on the name, plus
+   the installed-only toggle. `StoreKey` (Up/Down/Char/
+   Backspace/ToggleInstalled/Escape) + `apply_key` keep the
+   state machine unit-testable without Wayland; selection
+   clamps; typing edits the query (Escape clears it first,
+   then closes — the desk rule, not this step's live client).
+5. **Render (1280x720):** ember 8 px bar, "Software Centre"
+   title, repo line (channel/arch + verified label), search
+   field (field colour, query text or "Search packages..."
+   placeholder), toolbar Install / Remove / Update (field
+   colour, muted text — visibly not primary actions), column
+   headers Name / Version / Size / Status, rows (letter tile
+   in accent, name, version, human size, status text:
+   "Installed 0.1.0" accent, "Update 0.1.0 → 0.2.0" accent,
+   uninstalled muted "—"; selected row = selected fill +
+   ember tick; max 12 rows, then "+ N more"), empty / error
+   states as honest lines, status + footer at fixed y (the
+   settings Users-page lesson). The footer carries the count,
+   the installed count, and the stub note: "Install / Remove /
+   Update are not implemented yet".
+6. **Selftest:** `dracstore-gui --selftest` writes a fixture
+   index (5 packages, real schema, parsed by the real
+   `parse_index` — versions chosen to exercise all three
+   statuses) + a fixture installed root (2 records written by
+   dracpkg's own `render_db`: one at the index version, one
+   older) and renders three frames — all (5 packages),
+   search "desk" (1 match — every fixture name contains
+   "drac", so "drac" would match all 5), installed-only (2 packages) —
+   each pixel-validated + written to `build/phase12/` as
+   `frame-m5-*.png`. `STORE-SELFTEST-OK` is the final line.
+   `--index PATH [--installed-root PATH]` renders one real
+   index instead (the step-1 proof against the repo's own
+   `repo/stable/x86_64/index.json`).
+7. **Gate evidence for this step:** `cargo build` + `cargo
+   test -p dracstore-gui` (18 lib tests) + `cargo fmt --check`
+   green on the VPS, selftest `STORE-SELFTEST-OK`, the three
+   M5 frames pixel-verified + visually inspected, the real
+   repo index loaded + rendered (1 package, hello-drac
+   0.1.0), regression (dracwm, greeter, lock, settings-gui,
+   dractheme, dracdesk, dracfm-gui, dracterm) green — only
+   the workspace manifest is shared. The live xdg-shell
+   client + install/remove via dracpkg (guest proof) are M5
+   step 2, not this step. Debt: the index carries no
+   description (the schema has name/version/arch/file/sha256/
+   size only — descriptions would need a manifest read per
+   package, later work); no icon theme yet (letter tiles,
+   Phase 13 owns it); the store never fetches — `dracpkg
+   update` owns the network, the store reads the cache.
+
 ## 3g. M4 recipe — `dracterm` terminal, step 1 offscreen (this run)
 
 Step 1 only (offscreen, D1): the live xdg-shell client is later
