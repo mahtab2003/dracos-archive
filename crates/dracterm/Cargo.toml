@@ -1,0 +1,27 @@
+[package]
+name = "dracterm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical terminal (dracterm) — real dracsh over a PTY, scrollback render offscreen first; live xdg-shell client is later work (Phase 12 M4 step 1)"
+
+[[bin]]
+name = "dracterm"
+path = "src/main.rs"
+
+[lib]
+name = "dracterm"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# Text rendering (design D1): fontdue + DejaVu Sans Mono loaded from a
+# path at runtime — never embedded, never fontconfig. Mono, not Sans:
+# a terminal needs real monospace columns so the cursor sits on its
+# character. Same pair as the greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
+# PTY spawn + polling: libc::openpty/fork/execvp/poll (design D6).
+libc = "0.2"
+
+[dev-dependencies]

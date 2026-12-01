@@ -1,0 +1,11 @@
+TERM-SELFTEST: spawned target/debug/dracsh (pty 80x22)
+TERM-SELFTEST: prompt seen
+TERM-SELFTEST: echo round-trip OK (HELLO-DRACTERM in scrollback)
+TERM-SELFTEST: dracsh exited cleanly
+TERM-SELFTEST: marker on visible row 0
+TERM-FRAME-OK live -> build/phase12/frame-m4-term.png
+TERM-SELFTEST: live lines=22 scrollback=0
+TERM-FRAME-OK seeded -> build/phase12/frame-m4-term-seeded.png
+TERM-SELFTEST: seeded lines=35 scrollback=13
+TERM-SELFTEST-OK
+P12M4-SELFTEST2-EXIT=0

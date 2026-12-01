@@ -1,0 +1,12 @@
+   Compiling dracterm v0.1.0 (/home/ubuntu/dracos/crates/dracterm)
+warning: constant `TIOCSWINSZ` is never used
+   --> crates/dracterm/src/lib.rs:326:7
+    |
+326 | const TIOCSWINSZ: libc::c_ulong = 0x5414;
+    |       ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `dracterm` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.45s
+P12M4-BUILD-EXIT=0

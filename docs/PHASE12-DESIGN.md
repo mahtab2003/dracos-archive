@@ -409,3 +409,79 @@ toplevel (`handle_toplevel_commit` sets focus when not locked).
    refactor is nil here (no compositor change except the test
    mode), but the regression still runs because the fm client
    shares the toplevel focus path with the session test.
+
+## 3g. M4 recipe — `dracterm` terminal, step 1 offscreen (this run)
+
+Step 1 only (offscreen, D1): the live xdg-shell client is later
+work, like M1's step 2. The terminal spawns the REAL `dracsh`
+over a PTY — a terminal that does not run a real shell is a
+stub, not a terminal (D6).
+
+1. **Crate:** `crates/dracterm`, added to workspace members;
+   deps `dractheme`, `fontdue = "0.9"`, `image` (png only),
+   `libc = "0.2"` (openpty/fork/exec/poll). No smithay yet
+   (offscreen first, D1). The font is DejaVu **Sans Mono**
+   (`/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf`) — a
+   terminal needs real monospace columns, and the proportional
+   Sans the other apps use would drift the cursor off its cell.
+2. **PTY** (`crates/dracterm/src/lib.rs`, `spawn_pty` + `Pty`):
+   `libc::openpty` (80x22 via `TIOCSWINSZ`) + fork; the child
+   does `setsid`, `TIOCSCTTY`, dup2s the slave onto 0/1/2 and
+   `execvp`s the shell; the parent closes the slave and reads
+   the master non-blocking (`poll` + `read`, EIO = child gone).
+   `try_wait` (`waitpid` `WNOHANG`) and `kill` (SIGKILL +
+   reap) bound the child's life. The child gets a scratch
+   `HOME` (so `dracsh` writes its history file there, never
+   into the real home) and `TERM=xterm`. A missing program is
+   an honest error string, never a panic.
+3. **Screen model** (`TermState`, 80x22 grid + scrollback):
+   `feed_bytes` decodes UTF-8 across read chunks (a split
+   multi-byte char is held in a pending buffer, never
+   replaced with U+FFFD mid-char) and runs a small VT state
+   machine — CR, LF, BS, TAB (to the next multiple of 8),
+   printable chars with wrap at `cols`, CSI `K` (erase in
+   line), `J` (erase in display), `H`/`f` (cursor position),
+   `A`/`B`/`C`/`D` (cursor moves), `G`/`d`, `m` (SGR, ignored
+   — no colour support yet, debt), unknown CSI ignored. The
+   dracsh line editor's redraw pattern (`\r` + `\x1b[K` +
+   prompt + line) is the case the parser must get right: it
+   rewrites the current row in place, never appends a new
+   one. Scrolled-off rows move to `scrollback`, capped at
+   1000 lines (oldest evicted). `all_lines` is scrollback +
+   screen rows, trailing spaces trimmed; `contains` searches
+   it (the selftest's marker proof).
+4. **Render (1280x720):** ember 8 px bar, "Terminal" title,
+   a meta line (`<shell> · 80x22 · N lines`), the screen's
+   last `MAX_LINES` rows in 20 px mono (line height 26 — the
+   screen is 22 rows, so the whole screen always fits), a
+   filled cursor block at the cursor cell
+   (accent; positioned by the mono advance so it sits on its
+   character), and a fixed footer (the shell path + the
+   scrollback count). Long lines wrap at `cols` in the
+   parser, so the render never truncates mid-line.
+5. **Selftest:** `dracterm --selftest [--shell PATH]
+   [--font PATH] [--out-dir PATH]` spawns the real `dracsh`
+   (default `target/debug/dracsh` when it exists, else
+   `dracsh` on PATH), waits for the `dracos$ ` prompt, sends
+   `echo HELLO-DRACTERM`, waits for `HELLO-DRACTERM` in the
+   scrollback (the echo round-trip proof — typed input echoed
+   by the real shell, output printed by the real shell),   sends `exit`, waits for the child to exit, renders the
+   live frame (`frame-m4-term.png`, pixel-validated: bar,
+   title, meta, marker row, cursor block, footer), then
+   renders a seeded frame (`frame-m4-term-seeded.png`: a
+   100-char line proving wrap, a tab, a CSI redraw, 30 lines
+   proving scroll) and prints `TERM-SELFTEST-OK`.
+6. **Gate evidence for this step:** `cargo build` + `cargo
+   test -p dracterm` (18 lib tests, incl. a PTY round-trip
+   against `/bin/cat` so the lib tests never depend on
+   `dracsh` being built) + `cargo fmt --check` green on the
+   VPS, selftest `TERM-SELFTEST-OK`, the two M4 frames
+   pixel-verified + visually inspected, regression (dracwm,
+   greeter, lock, settings-gui, dractheme, dracdesk,
+   dracfm-gui) green — only the workspace manifest is shared.
+   The live xdg-shell client + the `dracwm --term-test` are
+   M4 step 2, not this step. Debt: SGR colours ignored (the
+   render is monochrome text); no scrollback keys yet
+   (Shift+PageUp is step-2 work); the shell path in the
+   footer is the host debug path on the VPS, not the guest
+   `/bin/dracsh`.
