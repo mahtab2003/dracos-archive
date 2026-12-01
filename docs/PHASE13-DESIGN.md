@@ -445,6 +445,156 @@ this step (the Phase 12/13 clients do not do pointer either).
    numbers, commit hash); local commit, no remote, no push.
    Sync the tree to the VPS at the end of the run's work.
 
+## 7. M4 recipe (this run — step 1, skeletons)
+
+System apps I: Task Manager + Log Viewer + Disk Tool. Offscreen
+render first (D1); the live xdg-shell clients are M4 step 2,
+not this run. Ubuntu counterparts (D8): Task Manager ↔ GNOME
+System Monitor (Processes tab), Log Viewer ↔ GNOME Logs, Disk
+Tool ↔ GNOME Disks. Deliberate omissions recorded now: the task
+manager kills with the `dracmon-tui` model's direct `kill(2)`
+only — it refuses PID 1 and itself, and can only signal
+processes the caller may already signal; killing another user's
+process via the `dracdo` daemon is M4 step-2 work, and the
+footer says so. The log viewer reads the `draclog` ring file
+only (no journald — dracOS has none); the disk tool lists
+devices/partitions/mounts and reports mount info — format,
+partition and fsck actions are honestly-labelled stubs until
+the privileged path (D6) is proven for them.
+
+### M4a. `dractask-gui`
+
+1. **Crate:** `crates/dractask-gui`, workspace member; deps
+   `dractheme`, `dracmon-tui` (the `/proc` snapshot model, D5),
+   `fontdue`, `image` (png only, for the frame dump).
+2. **State:** `TaskManager { procs: Vec<Process>, cpu: CpuTotals,
+   mem: MemInfo, cpu_busy: f32, sort: SortKey, selected: usize,
+   top: usize, status: String, refresh_error: Option<String>,
+   proc_root: PathBuf, passwd_path: PathBuf, theme: Theme }` —
+   `refresh(proc_root, passwd_path)` reads a `Snapshot`, fills
+   per-process CPU% against the previous snapshot
+   (`with_cpu_pct`), sorts, and stores the snapshot as `prev`;
+   a read failure sets `refresh_error` and the status line,
+   never a panic. `refresh_live()` reads `/proc` + `/etc/passwd`.
+3. **Keys:** `TaskKey` (Up, Down, PageUp, PageDown, Home, End,
+   SortCycle, KillTerm, KillKill, Refresh). SortCycle steps
+   Cpu → Mem → Pid and re-sorts (CPU/Mem descending, PID
+   ascending — the model's own order). KillTerm/KillKill call
+   `dracmon_tui::kill_process` on the selected pid and report
+   the result in the status line (refusals included — the
+   model refuses PID 1, the monitor itself, and bad signals).
+4. **Render:** ember bar, "Task Manager" title, info line
+   (`N processes · CPU x% · Mem used / total`, right-aligned),
+   column header row (`PID USER %CPU %MEM RSS COMMAND`) in
+   muted, process rows (22 per frame, selected row in field
+   colour with accent tick), status line, footer with key hints
+   + the honest label "kill: own processes only · other users
+   need dracdo". Frame 1280×720.
+5. **Tests (lib ≥ 14):** refresh over a fixture `/proc` tree
+   (2 processes, one with a tricky comm, one kernel-style —
+   the `dracmon-tui` fixture shape) reads both + mem figures;
+   CPU% from a two-snapshot delta with advanced ticks (the
+   model's own test, through the GUI refresh path); sort cycle
+   order (Cpu → Mem → Pid); selection clamp + paging (`top`
+   follows); kill refusals (PID 1, self, bad signal) + a real
+   kill of a spawned `sleep` (SIGTERM, reaped); refresh error
+   on a missing proc root; frame pixels (bar, title, header,
+   rows, selected-row highlight, footer label).
+6. **Selftest (`--selftest`):** fixture `/proc` tree in a temp
+   dir (3 processes: a busy one, a big-RSS one, a kernel
+   thread); frames — list sorted by CPU, then sorted by memory
+   with the selection moved — PNGs + pixel validation; the
+   CPU% proof (advance one process's ticks between two
+   refreshes, assert 30–70%); `TASK-SELFTEST-OK`. `--live`
+   honestly refuses (exit 2, "M4 step 2, not implemented yet").
+
+### M4b. `draclog-gui`
+
+1. **Crate:** `crates/draclog-gui`, workspace member; deps
+   `dractheme`, `draclog` (the ring-file records, D5), `fontdue`,
+   `image` (png only).
+2. **State:** `LogViewer { path, records: Vec<Record>, skipped:
+   usize, load_error: Option<String>, min_level: Option<Level>,
+   selected: usize, top: usize, status: String, follow: bool,
+   theme: Theme }` — `open(path, theme)` reads with
+   `draclog::read_records` (malformed lines counted in
+   `skipped`, never fatal); `reload()` re-reads the same path
+   (the follow path). `visible()` filters by `min_level`
+   (`None` = all; a level shows records at or above it).
+3. **Keys:** `LogKey` (Up, Down, PageUp, PageDown, Home, End,
+   FilterAll, FilterInfo, FilterWarn, FilterError, FollowToggle).
+   Digit keys set the filter (0 all, 1 info+, 2 warn+,
+   3 errors only); `f` toggles follow. Filter/selection state
+   is kept consistent: filtering clamps the selection into the
+   visible list.
+4. **Render:** ember bar, "Log Viewer" title, path line +
+   info line (`N records · M skipped · filter: all|info+|…`,
+   right-aligned), record rows (time `HH:MM:SS` + `[LEVEL]` +
+   unit + message, truncated; Error level in accent, the rest
+   in text/muted), selected row in field colour with accent
+   tick, status line, footer with key hints. Frame 1280×720.
+5. **Tests (lib ≥ 12):** open a fixture log (all four levels
+   + one malformed line → `skipped == 1`); filter counts
+   (all/info+/warn+/errors); selection clamp + paging;
+   reload picks up an appended record; load error on a
+   missing file; frame pixels (bar, title, rows, error row
+   accent, filter line).
+6. **Selftest (`--selftest`):** fixture log written with the
+   `draclog::Logger` (32 records: 10 info + 10 debug + 10 warn +
+   2 errors) +
+   one hand-written malformed line; frames — all records,
+   then errors-only with the selection moved — PNGs + pixel
+   validation; `LOG-SELFTEST-OK`. `--live` honestly refuses
+   (exit 2).
+
+### M4c. `dracdisk-gui`
+
+1. **Crate:** `crates/dracdisk-gui`, workspace member; deps
+   `dractheme`, `dracdisk` (sysfs block devices + mounts,
+   D5), `fontdue`, `image` (png only).
+2. **State:** `DiskViewer { devices: Vec<BlockDevice>, mounts:
+   Vec<Mount>, rows: Vec<DiskRow>, selected: usize, top: usize,
+   status: String, load_error: Option<String>, theme: Theme }`
+   — `DiskRow { label, size_bytes, mountpoint: Option<String>,
+   fstype: Option<String>, is_partition: bool }`, built by
+   `rebuild_rows`: one row per device (`sda`, size, model in
+   the label when present) plus one indented row per partition
+   (`└─ sda1`), each matched to its mountpoint by
+   `/dev/<name>` in the mounts list. `load(sys_root,
+   proc_root, theme)` reads both lists; a missing sysfs is a
+   load error, a missing mounts file yields an empty mount
+   list + a status note (read-only mounts info is best-effort).
+   `load_live()` reads `/sys` + `/proc`.
+3. **Keys:** `DiskKey` (Up, Down, PageUp, PageDown, Home, End,
+   Format). Format is the labelled stub (D6): it sets the
+   status to "Format /dev/X: not yet implemented — needs the
+   privileged path (dracdo/dracdisk as root)" and writes
+   nothing.
+4. **Render:** ember bar, "Disk Tool" title, info line
+   (`N devices · M partitions · K mounted`, right-aligned),
+   column header row (`DEVICE SIZE MOUNTED AT TYPE`) in muted,
+   device/partition rows (22 per frame, selected row in field
+   colour with accent tick), status line, footer with key hints
+   + "format: not yet implemented". Frame 1280×720.
+5. **Tests (lib ≥ 12):** load over a fixture sysfs tree
+   (vda 20 GiB + 2 partitions, sda with a model + 1 partition,
+   a size-less entry skipped) + a fixture mounts file (one
+   `\040`-escaped mountpoint, proving the unescape path);
+   row building (device rows, indented partition rows,
+   mountpoint + fstype matching); format stub status names
+   the selected device and writes nothing; selection clamp +
+   paging; load error on a missing sysfs; frame pixels (bar,
+   title, header, rows, selected-row highlight, footer label).
+6. **Selftest (`--selftest`):** fixture sysfs + mounts in a
+   temp dir (same shape as the tests, plus a second disk);
+   frames — device list, then selection on a partition with
+   the Format key pressed (status proof) — PNGs + pixel
+   validation; `DISK-SELFTEST-OK`. `--live` honestly refuses
+   (exit 2).
+7. **Regression:** the three new crates only; `dracdesk` /
+   `dracwm` untouched, so no live regression is owed this run.
+   Full workspace suite re-runs at the M7 gate.
+
 ## 5. Debt carried into Phase 13
 
 - glibc 2.44 has 5 CVEs (upgrade to 2.45 is maintenance debt);

@@ -1,0 +1,25 @@
+[package]
+name = "dractask-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical task manager (dractask-gui) — real process list from the dracmon-tui /proc model, sort + kill, offscreen render first, live xdg-shell client in M4 step 2 (Phase 13 M4)"
+
+[[bin]]
+name = "dractask-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dractask_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# The /proc snapshot model (design D5): CPU totals, memory,
+# processes, sort, kill with PID-1/self refusals.
+dracmon-tui = { path = "../dracmon-tui" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }

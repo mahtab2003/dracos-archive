@@ -1,0 +1,25 @@
+[package]
+name = "draclog-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical log viewer (draclog-gui) — real draclog ring-file records, level filter + follow, offscreen render first, live xdg-shell client in M4 step 2 (Phase 13 M4)"
+
+[[bin]]
+name = "draclog-gui"
+path = "src/main.rs"
+
+[lib]
+name = "draclog_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# The ring-file records (design D5): read_records skips malformed
+# lines with a count, never fatally.
+draclog = { path = "../draclog" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
