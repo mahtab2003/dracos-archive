@@ -14,5 +14,29 @@
 # resolves under the sysroot. Without this, libxcrypt 4.5.2 fails to
 # link: glibc 2.44 headers redirect strtoul to __isoc23_strtoul
 # (GLIBC_2.38), which host glibc 2.35 does not provide.
+#
+# Phase 11 M7 fix — host-run artifacts link against the HOST libc.
+# Cargo uses this same linker for build scripts and proc-macro libraries
+# (host == target triple here), but those run/load on the HOST: a
+# sysroot-linked build script cannot even start under the host loader.
+# Proven 2026-12-01: proc-macro2's build script (it spawns `rustc
+# --version`, pulling in std's pidfd_spawnp path) linked against the
+# sysroot recorded pidfd_spawnp@GLIBC_2.39 / pidfd_getpid@GLIBC_2.39 and
+# the host loader (glibc 2.35) refused it with "GLIBC_2.39 not found".
+# Earlier phases never hit this: their build scripts spawn nothing, so
+# the weak pidfd symbols were never referenced. Detect host-run links by
+# rustc's argv — build scripts link as `build_script_build`, proc-macro
+# crates pass `--crate-type proc-macro` — and link those with plain
+# host gcc-12. Everything else keeps the sysroot link.
 SYSROOT="${DRACOS_SYSROOT:-$HOME/dracos/sysroot/x86_64}"
+prev=""
+for a in "$@"; do
+  case "$a" in
+    */build_script_build) exec gcc-12 "$@" ;;
+  esac
+  if [ "$prev" = "--crate-type" ] && [ "$a" = "proc-macro" ]; then
+    exec gcc-12 "$@"
+  fi
+  prev="$a"
+done
 exec gcc-12 --sysroot="$SYSROOT" -L"$SYSROOT/usr/lib64" -L"$SYSROOT/lib64" "$@"

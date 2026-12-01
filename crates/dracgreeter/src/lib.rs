@@ -539,6 +539,41 @@ mod tests {
     }
 
     #[test]
+    fn auth_flood_neither_bypasses_nor_wedges() {
+        // Phase 11 M7 break-it: 50 consecutive wrong passwords in ONE
+        // session state (as a real greeter would see them), then the
+        // correct one. Every wrong attempt must fail with the generic
+        // error and a cleared password; the correct password must still
+        // authenticate afterwards — the flood neither bypasses auth nor
+        // wedges it (no lockout in the greeter path; draclock's 5-fail
+        // cooldown is the lock screen's own mechanism).
+        let root = fixture_root();
+        let auth = GreeterAuth::open(&root).unwrap();
+        let mut st = GreeterState::new(vec![User {
+            name: "alice".into(),
+            display: "Alice Liddell".into(),
+        }]);
+        for i in 0..50 {
+            for c in format!("wrong password {i}").chars() {
+                st.push_char(c);
+            }
+            assert!(!st.attempt_auth(&auth), "flood attempt {i} must fail");
+            assert!(!st.authed, "flood attempt {i} must not auth");
+            assert!(st.error, "flood attempt {i} must set the error");
+            assert!(
+                st.password.is_empty(),
+                "password must be cleared after flood attempt {i}"
+            );
+        }
+        for c in "correct horse battery staple".chars() {
+            st.push_char(c);
+        }
+        assert!(st.attempt_auth(&auth), "correct password must work after the flood");
+        assert!(st.authed);
+        assert!(!st.error);
+    }
+
+    #[test]
     fn read_users_lists_people_only() {
         let root = tmp_root();
         fs::write(
