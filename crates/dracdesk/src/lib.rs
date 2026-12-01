@@ -54,6 +54,20 @@ pub const TILE_ICON: u32 = 64;
 pub const GRID_COLS: usize = 4;
 pub const GRID_DX: u32 = 140;
 pub const GRID_DY: u32 = 116;
+/// Notification centre / quick-settings panel geometry: right side,
+/// below the top panel, same width for both (only one is open at a
+/// time in this milestone).
+pub const SIDE_PANEL_X: u32 = 880;
+pub const SIDE_PANEL_Y: u32 = 56;
+pub const SIDE_PANEL_W: u32 = 384;
+pub const SIDE_PANEL_H: u32 = 400;
+/// Notification rows: header 40 px, then rows of 84 px.
+pub const NOTIF_ROW_H: u32 = 84;
+pub const NOTIF_HEADER_H: u32 = 40;
+/// Quick-settings rows: header 40 px, then rows of 56 px.
+pub const QS_ROW_H: u32 = 56;
+/// Maximum notifications kept in memory (D8: in-memory only).
+pub const NOTIF_CAP: usize = 20;
 
 /// Default applications directory (freedesktop `.desktop` files).
 pub fn default_apps_dir() -> PathBuf {
@@ -197,6 +211,258 @@ pub fn clock_utc_now() -> String {
     format!("{h:02}:{m:02}")
 }
 
+/// One notification. `received_at` is seconds since the Unix epoch
+/// (UTC); the panel shows a relative age ("just now", "5m ago").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notification {
+    pub id: u64,
+    pub app: String,
+    pub title: String,
+    pub body: String,
+    pub received_at: u64,
+}
+
+impl Notification {
+    /// Relative age against `now_secs` (epoch seconds). Future
+    /// timestamps (clock skew) read as "just now", never negative.
+    pub fn age_text(&self, now_secs: u64) -> String {
+        let age = now_secs.saturating_sub(self.received_at);
+        if age < 60 {
+            "just now".to_string()
+        } else if age < 3600 {
+            format!("{}m ago", age / 60)
+        } else if age < 86_400 {
+            format!("{}h ago", age / 3600)
+        } else {
+            format!("{}d ago", age / 86_400)
+        }
+    }
+}
+
+/// In-memory notification centre (design D8: persisted nowhere in
+/// this phase). Newest first when listed; the oldest item is evicted
+/// once the cap is reached — the centre never grows unboundedly.
+#[derive(Debug, Clone)]
+pub struct NotificationCentre {
+    pub items: Vec<Notification>,
+    next_id: u64,
+}
+
+impl NotificationCentre {
+    pub fn new() -> Self {
+        NotificationCentre {
+            items: Vec::new(),
+            next_id: 1,
+        }
+    }
+
+    /// Add a notification, returning its id. Evicts the oldest item
+    /// when the cap would be exceeded.
+    pub fn add(&mut self, app: &str, title: &str, body: &str) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        self.items.push(Notification {
+            id,
+            app: app.to_string(),
+            title: title.to_string(),
+            body: body.to_string(),
+            received_at: now,
+        });
+        while self.items.len() > NOTIF_CAP {
+            self.items.remove(0);
+        }
+        id
+    }
+
+    /// Add a notification with an explicit timestamp (tests / fixtures).
+    pub fn add_at(&mut self, app: &str, title: &str, body: &str, received_at: u64) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.items.push(Notification {
+            id,
+            app: app.to_string(),
+            title: title.to_string(),
+            body: body.to_string(),
+            received_at,
+        });
+        while self.items.len() > NOTIF_CAP {
+            self.items.remove(0);
+        }
+        id
+    }
+
+    /// Dismiss one notification by id. `false` means no such id —
+    /// dismissing an unknown id is a no-op, never an error.
+    pub fn dismiss(&mut self, id: u64) -> bool {
+        let before = self.items.len();
+        self.items.retain(|n| n.id != id);
+        self.items.len() < before
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Newest first — the order the panel renders.
+    pub fn list_newest(&self) -> Vec<&Notification> {
+        self.items.iter().rev().collect()
+    }
+}
+
+impl Default for NotificationCentre {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Three canned notifications for fixtures / screenshots. Times are
+/// relative to `now_secs` so the ages render deterministically.
+pub fn fixture_notifications(now_secs: u64) -> NotificationCentre {
+    let mut c = NotificationCentre::new();
+    c.add_at(
+        "Software Centre",
+        "Updates available",
+        "3 package updates are ready to install.",
+        now_secs.saturating_sub(120),
+    );
+    c.add_at(
+        "Files",
+        "USB drive connected",
+        "Backup drive mounted at /media/usb0.",
+        now_secs.saturating_sub(3_600),
+    );
+    c.add_at(
+        "Terminal",
+        "Build finished",
+        "dracwm built successfully in 1m 33s.",
+        now_secs.saturating_sub(30),
+    );
+    c
+}
+
+/// State of one quick-settings toggle. `On`/`Off` only when a real
+/// backend reports the state; anything without a backend is
+/// `Unavailable` with the honest reason (design D2/M2: read-only
+/// state where a backend exists, honestly-labelled stubs elsewhere).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QsState {
+    On,
+    Off,
+    Unavailable(String),
+}
+
+/// Quick settings: Wi-Fi (probed from sysfs), Bluetooth (no backend
+/// in dracOS yet — always an honestly-labelled stub in this phase),
+/// brightness (probed from `/sys/class/backlight`, `None` = no device).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuickSettings {
+    pub wifi: QsState,
+    pub bluetooth: QsState,
+    /// Brightness level 0–100, or `None` when no backlight exists.
+    pub brightness: Option<u8>,
+}
+
+impl QuickSettings {
+    /// Probe the real system: Wi-Fi from `/sys/class/net`,
+    /// brightness from `/sys/class/backlight`.
+    pub fn gather() -> Self {
+        QuickSettings {
+            wifi: probe_wifi(Path::new("/sys/class/net")),
+            bluetooth: QsState::Unavailable("No Bluetooth backend yet".to_string()),
+            brightness: probe_brightness(Path::new("/sys/class/backlight")),
+        }
+    }
+
+    /// Fixture for screenshots: Wi-Fi on, Bluetooth unavailable,
+    /// brightness 80%.
+    pub fn fixture() -> Self {
+        QuickSettings {
+            wifi: QsState::On,
+            bluetooth: QsState::Unavailable("No Bluetooth backend yet".to_string()),
+            brightness: Some(80),
+        }
+    }
+
+    /// One-line state text for a toggle (used by the panel render).
+    pub fn wifi_label(&self) -> String {
+        match &self.wifi {
+            QsState::On => "On".to_string(),
+            QsState::Off => "Off".to_string(),
+            QsState::Unavailable(r) => r.clone(),
+        }
+    }
+}
+
+/// Probe Wi-Fi state under `net_root` (normally `/sys/class/net`):
+/// the first interface with a `wireless` subdirectory is the Wi-Fi
+/// device; its `operstate` file says up/down. No wireless interface
+/// means no Wi-Fi device — `Unavailable`, never a guessed state.
+pub fn probe_wifi(net_root: &Path) -> QsState {
+    let entries = match fs::read_dir(net_root) {
+        Ok(e) => e,
+        Err(_) => return QsState::Unavailable("No Wi-Fi device".to_string()),
+    };
+    let mut names: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    names.sort();
+    for iface in names {
+        if !iface.join("wireless").exists() {
+            continue;
+        }
+        let state = fs::read_to_string(iface.join("operstate"))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if state == "up" {
+            return QsState::On;
+        }
+        return QsState::Off;
+    }
+    QsState::Unavailable("No Wi-Fi device".to_string())
+}
+
+/// Probe brightness under `backlight_root` (normally
+/// `/sys/class/backlight`): the first device with `brightness` and
+/// `max_brightness` files gives a 0–100 level. No device means
+/// `None` — brightness is not simulated.
+pub fn probe_brightness(backlight_root: &Path) -> Option<u8> {
+    let entries = fs::read_dir(backlight_root).ok()?;
+    let mut names: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    names.sort();
+    for dev in names {
+        let cur: u64 = fs::read_to_string(dev.join("brightness"))
+            .ok()
+            .and_then(|s| s.trim().parse().ok())?;
+        let max: u64 = fs::read_to_string(dev.join("max_brightness"))
+            .ok()
+            .and_then(|s| s.trim().parse().ok())?;
+        if max == 0 {
+            continue;
+        }
+        return Some(((cur * 100) / max).min(100) as u8);
+    }
+    None
+}
+
+/// Truncate `s` to at most `max_chars` characters, adding "…" when
+/// truncated, so panel text never overflows its row.
+pub fn truncate_str(s: &str, max_chars: usize) -> String {
+    let count = s.chars().count();
+    if count <= max_chars {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
 /// Everything the shell shows, gathered once.
 #[derive(Debug, Clone)]
 pub struct DeskState {
@@ -211,10 +477,21 @@ pub struct DeskState {
     pub apps: AppList,
     /// Clock text as drawn (UTC `HH:MM`).
     pub clock: String,
+    /// In-memory notifications (M2).
+    pub notifications: NotificationCentre,
+    /// Quick-settings state, probed at gather time (M2).
+    pub qs: QuickSettings,
+    /// Whether the notification centre panel is open.
+    pub notif_open: bool,
+    /// Whether the quick-settings panel is open.
+    pub qs_open: bool,
 }
 
 impl DeskState {
-    /// Gather live data: apps from `apps_dir`, clock now.
+    /// Gather live data: apps from `apps_dir`, clock now, quick
+    /// settings probed from sysfs. Notifications start empty — the
+    /// centre fills only from real events (M2 step 1 has no producer
+    /// yet; fixtures cover the render).
     pub fn gather(apps_dir: &Path) -> Self {
         DeskState {
             theme: Theme::dark_default(),
@@ -223,11 +500,19 @@ impl DeskState {
             search_query: String::new(),
             apps: list_apps(apps_dir),
             clock: clock_utc_now(),
+            notifications: NotificationCentre::new(),
+            qs: QuickSettings::gather(),
+            notif_open: false,
+            qs_open: false,
         }
     }
 
     /// Fixture state for tests / screenshots with canned data.
     pub fn fixture() -> Self {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         DeskState {
             theme: Theme::dark_default(),
             active_workspace: 0,
@@ -240,6 +525,10 @@ impl DeskState {
                 skipped: vec![("broken.desktop".to_string(), "missing Exec=".to_string())],
             },
             clock: "12:00".to_string(),
+            notifications: fixture_notifications(now),
+            qs: QuickSettings::fixture(),
+            notif_open: false,
+            qs_open: false,
         }
     }
 
@@ -729,6 +1018,290 @@ fn draw_launcher(frame: &mut Frame, font: &fontdue::Font, state: &DeskState) {
     );
 }
 
+/// Draw the notification centre panel (right side, below the top
+/// panel): header with the count, newest-first rows (app, title,
+/// body, age), footer hint. An empty centre says so honestly.
+fn draw_notif_panel(frame: &mut Frame, font: &fontdue::Font, state: &DeskState) {
+    let p = &state.theme.palette;
+    let surface = p.surface.to_argb();
+    let field = p.field.to_argb();
+    let text = p.text.to_argb();
+    let muted = p.muted.to_argb();
+
+    let (x0, y0) = (SIDE_PANEL_X, SIDE_PANEL_Y);
+    let (x1, y1) = (x0 + SIDE_PANEL_W, y0 + SIDE_PANEL_H);
+    fill_rect(frame, x0, y0, x1, y1, surface);
+    // Header underline.
+    fill_rect(
+        frame,
+        x0,
+        y0 + NOTIF_HEADER_H,
+        x1,
+        y0 + NOTIF_HEADER_H + 1,
+        field,
+    );
+
+    let count = state.notifications.count();
+    let header = if count == 1 {
+        "Notifications (1)".to_string()
+    } else {
+        format!("Notifications ({count})")
+    };
+    draw_text(
+        frame,
+        font,
+        &header,
+        18.0,
+        (x0 + 16) as i32,
+        (y0 + 27) as i32,
+        text,
+    );
+
+    if count == 0 {
+        draw_text(
+            frame,
+            font,
+            "(no notifications yet)",
+            16.0,
+            (x0 + 16) as i32,
+            (y0 + 80) as i32,
+            muted,
+        );
+        return;
+    }
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let max_rows = ((SIDE_PANEL_H - NOTIF_HEADER_H - 32) / NOTIF_ROW_H) as usize;
+    for (i, n) in state
+        .notifications
+        .list_newest()
+        .iter()
+        .take(max_rows)
+        .enumerate()
+    {
+        let ry = y0 + NOTIF_HEADER_H + 8 + i as u32 * NOTIF_ROW_H;
+        // Row separator (skip before the first row).
+        if i > 0 {
+            fill_rect(frame, x0 + 16, ry - 4, x1 - 16, ry - 3, field);
+        }
+        // App + age on the first line, title, then body.
+        draw_text(
+            frame,
+            font,
+            &n.app,
+            13.0,
+            (x0 + 16) as i32,
+            (ry + 15) as i32,
+            muted,
+        );
+        let age = n.age_text(now);
+        let aw = text_width(font, &age, 13.0);
+        draw_text(
+            frame,
+            font,
+            &age,
+            13.0,
+            x1 as i32 - 16 - aw,
+            (ry + 15) as i32,
+            muted,
+        );
+        draw_text(
+            frame,
+            font,
+            &truncate_str(&n.title, 30),
+            16.0,
+            (x0 + 16) as i32,
+            (ry + 38) as i32,
+            text,
+        );
+        draw_text(
+            frame,
+            font,
+            &truncate_str(&n.body, 44),
+            14.0,
+            (x0 + 16) as i32,
+            (ry + 60) as i32,
+            muted,
+        );
+    }
+    // Footer: how many are shown, and the dismiss hint.
+    let shown = count.min(max_rows);
+    let footer = if count > shown {
+        format!("Showing {shown} of {count} — Clear all")
+    } else {
+        "Clear all".to_string()
+    };
+    draw_text(
+        frame,
+        font,
+        &footer,
+        13.0,
+        (x0 + 16) as i32,
+        (y1 - 12) as i32,
+        muted,
+    );
+}
+
+/// Draw one quick-settings row: label left, state pill right. The
+/// pill is a filled square (no text inside it — the label sits left
+/// of it, so pixel checks can sample the pill corner without landing
+/// on a glyph). `Unavailable` rows show the reason as muted text.
+fn draw_qs_row(
+    frame: &mut Frame,
+    font: &fontdue::Font,
+    state: &DeskState,
+    label: &str,
+    qs_state: &QsState,
+    y: u32,
+) {
+    let p = &state.theme.palette;
+    let field = p.field.to_argb();
+    let selected = p.selected.to_argb();
+    let text = p.text.to_argb();
+    let muted = p.muted.to_argb();
+    let accent = p.accent.to_argb();
+
+    let (x0, x1) = (SIDE_PANEL_X, SIDE_PANEL_X + SIDE_PANEL_W);
+    draw_text(
+        frame,
+        font,
+        label,
+        16.0,
+        (x0 + 16) as i32,
+        (y + 34) as i32,
+        text,
+    );
+    // State pill: 28x28 at the row's right end.
+    let px0 = x1 - 44;
+    let pill = match qs_state {
+        QsState::On => accent,
+        QsState::Off => selected,
+        QsState::Unavailable(_) => field,
+    };
+    fill_rect(frame, px0, y + 14, px0 + 28, y + 42, pill);
+    match qs_state {
+        QsState::On => {
+            draw_text(
+                frame,
+                font,
+                "On",
+                14.0,
+                px0 as i32 - 40,
+                (y + 34) as i32,
+                text,
+            );
+        }
+        QsState::Off => {
+            draw_text(
+                frame,
+                font,
+                "Off",
+                14.0,
+                px0 as i32 - 40,
+                (y + 34) as i32,
+                text,
+            );
+        }
+        QsState::Unavailable(reason) => {
+            let rw = text_width(font, reason, 13.0);
+            draw_text(
+                frame,
+                font,
+                reason,
+                13.0,
+                px0 as i32 - 12 - rw,
+                (y + 34) as i32,
+                muted,
+            );
+        }
+    }
+}
+
+/// Draw the quick-settings panel: Wi-Fi / Bluetooth rows plus a
+/// brightness slider (filled bar + percent), or the honest "no
+/// backlight device" line when the probe found none.
+fn draw_qs_panel(frame: &mut Frame, font: &fontdue::Font, state: &DeskState) {
+    let p = &state.theme.palette;
+    let surface = p.surface.to_argb();
+    let field = p.field.to_argb();
+    let text = p.text.to_argb();
+    let muted = p.muted.to_argb();
+    let accent = p.accent.to_argb();
+
+    let (x0, y0) = (SIDE_PANEL_X, SIDE_PANEL_Y);
+    let x1 = x0 + SIDE_PANEL_W;
+    fill_rect(frame, x0, y0, x1, y0 + SIDE_PANEL_H, surface);
+    fill_rect(
+        frame,
+        x0,
+        y0 + NOTIF_HEADER_H,
+        x1,
+        y0 + NOTIF_HEADER_H + 1,
+        field,
+    );
+    draw_text(
+        frame,
+        font,
+        "Quick Settings",
+        18.0,
+        (x0 + 16) as i32,
+        (y0 + 27) as i32,
+        text,
+    );
+
+    let mut y = y0 + NOTIF_HEADER_H + 8;
+    draw_qs_row(frame, font, state, "Wi-Fi", &state.qs.wifi, y);
+    y += QS_ROW_H;
+    draw_qs_row(frame, font, state, "Bluetooth", &state.qs.bluetooth, y);
+    y += QS_ROW_H;
+
+    // Brightness row.
+    draw_text(
+        frame,
+        font,
+        "Brightness",
+        16.0,
+        (x0 + 16) as i32,
+        (y + 34) as i32,
+        text,
+    );
+    match state.qs.brightness {
+        Some(level) => {
+            // Track + filled proportion, then the percent.
+            let tx0 = x0 + 16;
+            let tx1 = x1 - 80;
+            fill_rect(frame, tx0, y + 44, tx1, y + 52, field);
+            let fill_w = (tx1 - tx0) * level as u32 / 100;
+            if fill_w > 0 {
+                fill_rect(frame, tx0, y + 44, tx0 + fill_w, y + 52, accent);
+            }
+            draw_text(
+                frame,
+                font,
+                &format!("{level}%"),
+                14.0,
+                tx1 as i32 + 12,
+                (y + 56) as i32,
+                text,
+            );
+        }
+        None => {
+            draw_text(
+                frame,
+                font,
+                "No backlight device",
+                13.0,
+                (x0 + 16) as i32,
+                (y + 56) as i32,
+                muted,
+            );
+        }
+    }
+}
+
 /// Render the desktop frame (panel + wallpaper wordmark, no launcher).
 pub fn render_desktop(state: &DeskState, font: &fontdue::Font) -> Frame {
     render_desktop_sized(state, font, WIDTH, HEIGHT)
@@ -766,7 +1339,29 @@ pub fn render_desktop_sized(
         (height / 2 + 20) as i32,
         muted,
     );
+    // Side panels (M2), drawn last so they sit above the wallpaper.
+    // The launcher (when open) is drawn over these by render_launcher.
+    if state.notif_open {
+        draw_notif_panel(&mut frame, font, state);
+    }
+    if state.qs_open {
+        draw_qs_panel(&mut frame, font, state);
+    }
     frame
+}
+
+/// Render the desktop frame with the notification centre open.
+pub fn render_notifications(state: &DeskState, font: &fontdue::Font) -> Frame {
+    let mut s = state.clone();
+    s.notif_open = true;
+    render_desktop(&s, font)
+}
+
+/// Render the desktop frame with the quick-settings panel open.
+pub fn render_quick_settings(state: &DeskState, font: &fontdue::Font) -> Frame {
+    let mut s = state.clone();
+    s.qs_open = true;
+    render_desktop(&s, font)
 }
 
 /// Render the desktop frame with the launcher window open.
@@ -1128,5 +1723,250 @@ mod tests {
             source: PathBuf::from("/x/missing.desktop"),
         };
         assert!(launch_app(&missing).is_err());
+    }
+
+    #[test]
+    fn notif_add_lists_newest_first() {
+        let mut c = NotificationCentre::new();
+        let a = c.add("App A", "First", "body one");
+        let b = c.add("App B", "Second", "body two");
+        assert_ne!(a, b);
+        assert_eq!(c.count(), 2);
+        let newest: Vec<&str> = c.list_newest().iter().map(|n| n.title.as_str()).collect();
+        assert_eq!(newest, vec!["Second", "First"]);
+    }
+
+    #[test]
+    fn notif_dismiss_removes_and_unknown_is_noop() {
+        let mut c = NotificationCentre::new();
+        let a = c.add("App", "One", "body");
+        c.add("App", "Two", "body");
+        assert!(c.dismiss(a));
+        assert_eq!(c.count(), 1);
+        assert_eq!(c.list_newest()[0].title, "Two");
+        // Unknown id: no-op, false — never an error.
+        assert!(!c.dismiss(9999));
+        assert_eq!(c.count(), 1);
+        c.clear();
+        assert_eq!(c.count(), 0);
+        assert!(c.list_newest().is_empty());
+    }
+
+    #[test]
+    fn notif_cap_evicts_oldest() {
+        let mut c = NotificationCentre::new();
+        for i in 0..=NOTIF_CAP {
+            c.add("App", &format!("N{i}"), "body");
+        }
+        assert_eq!(c.count(), NOTIF_CAP);
+        // N0 (the oldest) was evicted; N1 is now the oldest kept.
+        let oldest = c.items.first().unwrap();
+        assert_eq!(oldest.title, "N1");
+        let newest_list = c.list_newest();
+        let newest = newest_list.first().unwrap();
+        assert_eq!(newest.title, format!("N{NOTIF_CAP}"));
+    }
+
+    #[test]
+    fn notif_age_text_bands() {
+        let n = Notification {
+            id: 1,
+            app: "A".to_string(),
+            title: "T".to_string(),
+            body: "B".to_string(),
+            received_at: 1000,
+        };
+        assert_eq!(n.age_text(1000), "just now");
+        assert_eq!(n.age_text(1059), "just now");
+        assert_eq!(n.age_text(1060), "1m ago");
+        assert_eq!(n.age_text(1000 + 90), "1m ago");
+        assert_eq!(n.age_text(1000 + 3600), "1h ago");
+        assert_eq!(n.age_text(1000 + 86_400), "1d ago");
+        // Future timestamp (clock skew) never goes negative.
+        assert_eq!(n.age_text(500), "just now");
+    }
+
+    #[test]
+    fn probe_wifi_no_device_is_unavailable() {
+        let dir = std::env::temp_dir().join("dracdesk-test-net-empty");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(
+            probe_wifi(&dir),
+            QsState::Unavailable("No Wi-Fi device".to_string())
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn probe_wifi_reads_operstate() {
+        let dir = std::env::temp_dir().join("dracdesk-test-net-wifi");
+        let _ = fs::remove_dir_all(&dir);
+        let wlan = dir.join("wlan0");
+        fs::create_dir_all(wlan.join("wireless")).unwrap();
+        fs::create_dir_all(dir.join("eth0")).unwrap();
+        fs::write(wlan.join("operstate"), "up\n").unwrap();
+        assert_eq!(probe_wifi(&dir), QsState::On);
+        fs::write(wlan.join("operstate"), "down\n").unwrap();
+        assert_eq!(probe_wifi(&dir), QsState::Off);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn probe_brightness_present_and_absent() {
+        let dir = std::env::temp_dir().join("dracdesk-test-backlight");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(probe_brightness(&dir), None);
+        let dev = dir.join("intel_backlight");
+        fs::create_dir_all(&dev).unwrap();
+        fs::write(dev.join("brightness"), "400\n").unwrap();
+        fs::write(dev.join("max_brightness"), "1000\n").unwrap();
+        assert_eq!(probe_brightness(&dir), Some(40));
+        // A zero max is skipped, not a divide-by-zero.
+        fs::write(dev.join("max_brightness"), "0\n").unwrap();
+        assert_eq!(probe_brightness(&dir), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn qs_fixture_states() {
+        let qs = QuickSettings::fixture();
+        assert_eq!(qs.wifi, QsState::On);
+        assert_eq!(
+            qs.bluetooth,
+            QsState::Unavailable("No Bluetooth backend yet".to_string())
+        );
+        assert_eq!(qs.brightness, Some(80));
+        assert_eq!(qs.wifi_label(), "On");
+    }
+
+    #[test]
+    fn truncate_str_caps_length() {
+        assert_eq!(truncate_str("short", 10), "short");
+        assert_eq!(truncate_str("abcdefghij", 10), "abcdefghij");
+        let t = truncate_str("abcdefghijklmnop", 10);
+        assert_eq!(t.chars().count(), 10);
+        assert!(t.ends_with('…'));
+    }
+
+    #[test]
+    fn notif_frame_pixels() {
+        let font = test_font();
+        let s = DeskState::fixture();
+        assert_eq!(s.notifications.count(), 3);
+        let f = render_notifications(&s, &font);
+        let p = &s.theme.palette;
+        // Panel surface at a bare corner (below the header underline,
+        // right of the header text, above the first row).
+        assert_eq!(
+            f.pixel(SIDE_PANEL_X + SIDE_PANEL_W - 4, SIDE_PANEL_Y + 4),
+            p.surface.to_argb()
+        );
+        // Header text present.
+        assert!(
+            f.count_not_in(
+                p.surface.to_argb(),
+                SIDE_PANEL_X + 16,
+                SIDE_PANEL_Y + 8,
+                SIDE_PANEL_X + 220,
+                SIDE_PANEL_Y + 36
+            ) > 0
+        );
+        // First (newest) notification title text present.
+        let row0 = SIDE_PANEL_Y + NOTIF_HEADER_H + 8;
+        assert!(
+            f.count_not_in(
+                p.surface.to_argb(),
+                SIDE_PANEL_X + 16,
+                row0 + 22,
+                SIDE_PANEL_X + 300,
+                row0 + 40
+            ) > 0
+        );
+        // Footer "Clear all" text present.
+        assert!(
+            f.count_not_in(
+                p.surface.to_argb(),
+                SIDE_PANEL_X + 16,
+                SIDE_PANEL_Y + SIDE_PANEL_H - 30,
+                SIDE_PANEL_X + 200,
+                SIDE_PANEL_Y + SIDE_PANEL_H - 4
+            ) > 0
+        );
+    }
+
+    #[test]
+    fn notif_empty_frame_shows_empty_state() {
+        let font = test_font();
+        let mut s = DeskState::fixture();
+        s.notifications.clear();
+        let f = render_notifications(&s, &font);
+        let p = &s.theme.palette;
+        // The empty-state line is drawn inside the panel.
+        assert!(
+            f.count_not_in(
+                p.surface.to_argb(),
+                SIDE_PANEL_X + 16,
+                SIDE_PANEL_Y + 60,
+                SIDE_PANEL_X + 300,
+                SIDE_PANEL_Y + 90
+            ) > 0
+        );
+        // And the panel is otherwise bare surface at a row slot.
+        assert_eq!(
+            f.pixel(SIDE_PANEL_X + 100, SIDE_PANEL_Y + 200),
+            p.surface.to_argb()
+        );
+    }
+
+    #[test]
+    fn qs_frame_pixels() {
+        let font = test_font();
+        let s = DeskState::fixture();
+        let f = render_quick_settings(&s, &font);
+        let p = &s.theme.palette;
+        // Panel surface at a bare corner.
+        assert_eq!(
+            f.pixel(SIDE_PANEL_X + SIDE_PANEL_W - 4, SIDE_PANEL_Y + 4),
+            p.surface.to_argb()
+        );
+        // Header text present.
+        assert!(
+            f.count_not_in(
+                p.surface.to_argb(),
+                SIDE_PANEL_X + 16,
+                SIDE_PANEL_Y + 8,
+                SIDE_PANEL_X + 220,
+                SIDE_PANEL_Y + 36
+            ) > 0
+        );
+        // Wi-Fi row (first row): On pill is the accent colour.
+        // The pill is 28x28 at the row's right end; sample its corner.
+        let row0 = SIDE_PANEL_Y + NOTIF_HEADER_H + 8;
+        let px0 = SIDE_PANEL_X + SIDE_PANEL_W - 44;
+        assert_eq!(f.pixel(px0 + 2, row0 + 16), p.accent.to_argb());
+        // Bluetooth row (second row): Unavailable pill is field colour.
+        let row1 = row0 + QS_ROW_H;
+        assert_eq!(f.pixel(px0 + 2, row1 + 16), p.field.to_argb());
+        // Brightness row: track at 90% across is still field colour
+        // (level 80 fills the first 80%), fill at 25% is accent.
+        let row2 = row1 + QS_ROW_H;
+        let tx0 = SIDE_PANEL_X + 16;
+        let tx1 = SIDE_PANEL_X + SIDE_PANEL_W - 80;
+        assert_eq!(f.pixel(tx0 + 40, row2 + 48), p.accent.to_argb());
+        assert_eq!(f.pixel(tx1 - 10, row2 + 48), p.field.to_argb());
+    }
+
+    #[test]
+    fn panels_render_at_guest_size() {
+        let font = test_font();
+        let s = DeskState::fixture();
+        let f1 = render_notifications(&s, &font);
+        assert_eq!((f1.width, f1.height), (WIDTH, HEIGHT));
+        let mut s2 = DeskState::fixture();
+        s2.qs_open = true;
+        let f2 = render_desktop_sized(&s2, &font, 1024, 768);
+        assert_eq!((f2.width, f2.height), (1024, 768));
     }
 }

@@ -14,7 +14,7 @@ mod live;
 
 use dracdesk::{
     default_apps_dir, default_font_path, list_apps, load_font, render_desktop, render_launcher,
-    write_fixture_apps, DeskState, Frame,
+    render_notifications, render_quick_settings, write_fixture_apps, DeskState, Frame,
 };
 use image::{ImageBuffer, Rgba};
 use std::path::{Path, PathBuf};
@@ -214,8 +214,139 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
         filtered_path.display()
     );
 
+    // M2: notification centre frame (3 fixture notifications).
+    // Fixture state carries them; the gathered state starts empty
+    // (no producer yet), so build the frame from the fixture.
+    let mut notif_state = DeskState::fixture();
+    notif_state.clock = state.clock.clone();
+    if notif_state.notifications.count() != 3 {
+        return fail(&format!(
+            "fixture should carry 3 notifications, got {}",
+            notif_state.notifications.count()
+        ));
+    }
+    let notif_frame = render_notifications(&notif_state, &font);
+    if let Err(e) = validate_notifications(&notif_frame, &notif_state) {
+        return fail(&e);
+    }
+    let notif_path = out_dir.join("frame-m2-notifications.png");
+    if let Err(e) = write_png(&notif_frame, &notif_path) {
+        return fail(&e);
+    }
+    println!("DESK-FRAME-OK notifications -> {}", notif_path.display());
+
+    // M2: empty notification centre (the honest empty state).
+    let notif_count = notif_state.notifications.count();
+    notif_state.notifications.clear();
+    let empty_frame = render_notifications(&notif_state, &font);
+    if let Err(e) = validate_notifications_empty(&empty_frame, &notif_state) {
+        return fail(&e);
+    }
+    let empty_path = out_dir.join("frame-m2-notifications-empty.png");
+    if let Err(e) = write_png(&empty_frame, &empty_path) {
+        return fail(&e);
+    }
+    println!(
+        "DESK-FRAME-OK notifications-empty -> {}",
+        empty_path.display()
+    );
+
+    // M2: quick-settings frame (fixture: Wi-Fi on, Bluetooth
+    // unavailable, brightness 80%).
+    let qs_state = DeskState::fixture();
+    let qs_frame = render_quick_settings(&qs_state, &font);
+    if let Err(e) = validate_quick_settings(&qs_frame, &qs_state) {
+        return fail(&e);
+    }
+    let qs_path = out_dir.join("frame-m2-quicksettings.png");
+    if let Err(e) = write_png(&qs_frame, &qs_path) {
+        return fail(&e);
+    }
+    println!("DESK-FRAME-OK quicksettings -> {}", qs_path.display());
+    println!(
+        "DESK-SELFTEST: notifications={} wifi={} brightness={:?}",
+        notif_count,
+        qs_state.qs.wifi_label(),
+        qs_state.qs.brightness,
+    );
+
     println!("DESK-SELFTEST-OK");
     ExitCode::SUCCESS
+}
+
+/// Validate a notification-centre frame: panel surface, header text,
+/// first notification title, footer.
+fn validate_notifications(frame: &Frame, state: &DeskState) -> Result<(), String> {
+    let p = &state.theme.palette;
+    let surface = p.surface.to_argb();
+    let (x0, y0) = (dracdesk::SIDE_PANEL_X, dracdesk::SIDE_PANEL_Y);
+    let x1 = x0 + dracdesk::SIDE_PANEL_W;
+    let y1 = y0 + dracdesk::SIDE_PANEL_H;
+    if frame.pixel(x1 - 4, y0 + 4) != surface {
+        return Err("notifications: panel surface wrong".to_string());
+    }
+    if frame.count_not_in(surface, x0 + 16, y0 + 8, x0 + 220, y0 + 36) == 0 {
+        return Err("notifications: header text missing".to_string());
+    }
+    let row0 = y0 + dracdesk::NOTIF_HEADER_H + 8;
+    if frame.count_not_in(surface, x0 + 16, row0 + 22, x0 + 300, row0 + 40) == 0 {
+        return Err("notifications: first title missing".to_string());
+    }
+    if frame.count_not_in(surface, x0 + 16, y1 - 30, x0 + 200, y1 - 4) == 0 {
+        return Err("notifications: footer missing".to_string());
+    }
+    Ok(())
+}
+
+/// Validate the empty notification-centre frame: the empty-state
+/// line is present and the row area is bare surface.
+fn validate_notifications_empty(frame: &Frame, state: &DeskState) -> Result<(), String> {
+    let p = &state.theme.palette;
+    let surface = p.surface.to_argb();
+    let (x0, y0) = (dracdesk::SIDE_PANEL_X, dracdesk::SIDE_PANEL_Y);
+    if frame.count_not_in(surface, x0 + 16, y0 + 60, x0 + 300, y0 + 90) == 0 {
+        return Err("notifications-empty: empty-state text missing".to_string());
+    }
+    if frame.pixel(x0 + 100, y0 + 200) != surface {
+        return Err("notifications-empty: row area not bare surface".to_string());
+    }
+    Ok(())
+}
+
+/// Validate a quick-settings frame: header, Wi-Fi On pill (accent),
+/// Bluetooth Unavailable pill (field), brightness fill + track.
+fn validate_quick_settings(frame: &Frame, state: &DeskState) -> Result<(), String> {
+    let p = &state.theme.palette;
+    let surface = p.surface.to_argb();
+    let field = p.field.to_argb();
+    let accent = p.accent.to_argb();
+    let (x0, y0) = (dracdesk::SIDE_PANEL_X, dracdesk::SIDE_PANEL_Y);
+    let x1 = x0 + dracdesk::SIDE_PANEL_W;
+    if frame.pixel(x1 - 4, y0 + 4) != surface {
+        return Err("quicksettings: panel surface wrong".to_string());
+    }
+    if frame.count_not_in(surface, x0 + 16, y0 + 8, x0 + 220, y0 + 36) == 0 {
+        return Err("quicksettings: header text missing".to_string());
+    }
+    let row0 = y0 + dracdesk::NOTIF_HEADER_H + 8;
+    let px0 = x1 - 44;
+    if frame.pixel(px0 + 2, row0 + 16) != accent {
+        return Err("quicksettings: Wi-Fi On pill wrong".to_string());
+    }
+    let row1 = row0 + dracdesk::QS_ROW_H;
+    if frame.pixel(px0 + 2, row1 + 16) != field {
+        return Err("quicksettings: Bluetooth pill wrong".to_string());
+    }
+    let row2 = row1 + dracdesk::QS_ROW_H;
+    let tx0 = x0 + 16;
+    let tx1 = x1 - 80;
+    if frame.pixel(tx0 + 40, row2 + 48) != accent {
+        return Err("quicksettings: brightness fill wrong".to_string());
+    }
+    if frame.pixel(tx1 - 10, row2 + 48) != field {
+        return Err("quicksettings: brightness track wrong".to_string());
+    }
+    Ok(())
 }
 
 fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {

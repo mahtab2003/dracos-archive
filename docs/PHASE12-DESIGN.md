@@ -163,3 +163,53 @@ never needed: **dracwm must hold more than one layer surface**.
    pixel-verified + visually inspected, and the greeter/session/lock
    regression tests re-run green (they share the refactored layer
    code).
+
+## 3c. M2 recipe — notifications + quick settings (this run)
+
+Step 1 only (offscreen, D1): the live layer-shell step is later
+work, like M1's step 2. The shell gains the state + renders; the
+live client does not open these panels yet (debt).
+
+1. **Notification centre** (`crates/dracdesk/src/lib.rs`):
+   `Notification { id, app, title, body, received_at }` +
+   `NotificationCentre` (in-memory, D8): `add`/`add_at` (id
+   assigned, oldest evicted past `NOTIF_CAP` = 20), `dismiss(id)`
+   (false for unknown ids, never an error), `clear`, `count`,
+   `list_newest` (newest first). `age_text` ("just now" / "Nm ago"
+   / "Nh ago" / "Nd ago"; future timestamps read "just now").
+   `DeskState` gains `notifications`, `notif_open`.
+2. **Quick settings:** `QsState` (On/Off/Unavailable(reason)) +
+   `QuickSettings { wifi, bluetooth, brightness: Option<u8> }`.
+   Wi-Fi is probed from `/sys/class/net` (first iface with a
+   `wireless` subdir; `operstate` up → On, else Off; none →
+   Unavailable "No Wi-Fi device"). Brightness is probed from
+   `/sys/class/backlight` (first device with `brightness` +
+   `max_brightness` → 0–100; none → `None`). Bluetooth has no
+   backend in dracOS yet → always Unavailable "No Bluetooth backend
+   yet", honestly labelled. Probes take a root path so tests can
+   fabricate sysfs. `DeskState` gains `qs`, `qs_open`.
+   Toggling is NOT implemented in this step: the panel shows
+   read-only state (design §2: read-only where a backend exists,
+   stubs elsewhere) — applying changes is later work.
+3. **Render:** one shared side panel (x 880, y 56, 384x400, below
+   the top panel): notification rows (app + age, title, body,
+   truncated to fit; header "Notifications (N)"; footer "Clear
+   all" / "Showing N of M") and quick-settings rows (Wi-Fi /
+   Bluetooth state pills — accent = On, selected = Off, field =
+   Unavailable — with the reason text; brightness slider bar +
+   percent, or "No backlight device"). `render_notifications` /
+   `render_quick_settings` helpers; `render_desktop_sized` draws
+   whichever panel is open (QS above notifications when both are).
+4. **Selftest:** extends the M1 selftest — notifications frame (3
+   fixture notifications), empty-centre frame, quick-settings
+   frame (fixture: Wi-Fi On, Bluetooth unavailable, brightness
+   80%), each pixel-validated + written to `build/phase12/` as
+   `frame-m2-*.png`. `DESK-SELFTEST-OK` still the final line.
+5. **Gate evidence for this step:** `cargo build` + `cargo test -p
+   dracdesk` (20 old + 13 new) + `cargo fmt --check` green on the
+   VPS, selftest `DESK-SELFTEST-OK`, the three M2 frames
+   pixel-verified + visually inspected, regression (dracwm 14/14,
+   greeter, lock, settings-gui, dractheme) green — the shared
+   render path (`render_desktop_sized`) is touched by the panel
+   hook, so the M1 frames are re-validated by the same selftest
+   run.
