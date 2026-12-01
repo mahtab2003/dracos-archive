@@ -586,6 +586,10 @@ pub enum DeskKey {
     /// Workspace number key (0-based workspace index; the live
     /// client converts the pressed digit).
     Workspace(usize),
+    /// Toggle the notification centre (F2 in the live client).
+    Notifications,
+    /// Toggle the quick-settings panel (F3 in the live client).
+    QuickSettings,
 }
 
 impl DeskState {
@@ -594,27 +598,63 @@ impl DeskState {
     ///
     /// When the launcher is open, characters edit the search query,
     /// Backspace deletes, Escape closes it (and clears the query —
-    /// reopening starts fresh), Return launches. When it is closed,
-    /// only Workspace keys do anything (digits switch workspace);
-    /// typing with no launcher open is dropped, never queued.
+    /// reopening starts fresh), Return launches. F2 toggles the
+    /// notification centre and F3 toggles quick settings; opening
+    /// one closes the other. While a side panel is open only
+    /// Escape / F2 / F3 act — the launcher is behind the panel, so
+    /// typing and Return are dropped, never queued — and Escape
+    /// closes the side panel first, the launcher second. When the
+    /// launcher is closed, only Workspace keys do anything (digits
+    /// switch workspace); typing with no launcher open is dropped,
+    /// never queued.
     pub fn apply_key(&mut self, key: DeskKey) -> Option<AppEntry> {
         if self.launcher_open {
-            match key {
-                DeskKey::Char(c) => {
-                    self.search_query.push(c);
-                    None
+            if self.notif_open || self.qs_open {
+                // Side panel open: only panel keys act.
+                match key {
+                    DeskKey::Escape => {
+                        self.notif_open = false;
+                        self.qs_open = false;
+                        None
+                    }
+                    DeskKey::Notifications => {
+                        self.qs_open = false;
+                        self.notif_open = !self.notif_open;
+                        None
+                    }
+                    DeskKey::QuickSettings => {
+                        self.notif_open = false;
+                        self.qs_open = !self.qs_open;
+                        None
+                    }
+                    _ => None,
                 }
-                DeskKey::Backspace => {
-                    self.search_query.pop();
-                    None
+            } else {
+                match key {
+                    DeskKey::Char(c) => {
+                        self.search_query.push(c);
+                        None
+                    }
+                    DeskKey::Backspace => {
+                        self.search_query.pop();
+                        None
+                    }
+                    DeskKey::Escape => {
+                        self.launcher_open = false;
+                        self.search_query.clear();
+                        None
+                    }
+                    DeskKey::Return => self.launch_selected(),
+                    DeskKey::Notifications => {
+                        self.notif_open = true;
+                        None
+                    }
+                    DeskKey::QuickSettings => {
+                        self.qs_open = true;
+                        None
+                    }
+                    DeskKey::Workspace(_) => None,
                 }
-                DeskKey::Escape => {
-                    self.launcher_open = false;
-                    self.search_query.clear();
-                    None
-                }
-                DeskKey::Return => self.launch_selected(),
-                DeskKey::Workspace(_) => None,
             }
         } else {
             match key {
@@ -625,6 +665,20 @@ impl DeskState {
                 _ => None,
             }
         }
+    }
+
+    /// Fill the notification centre + quick settings from the
+    /// fixtures (the `--live --fixture` test path: the real system
+    /// has no notification producer yet, so a live run would always
+    /// show the empty centre — the caller labels the fixture as
+    /// such). Apps + clock are left exactly as gathered.
+    pub fn seed_fixtures(&mut self) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        self.notifications = fixture_notifications(now);
+        self.qs = QuickSettings::fixture();
     }
 }
 
@@ -1375,7 +1429,13 @@ pub fn render_launcher_sized(
     width: u32,
     height: u32,
 ) -> Frame {
-    let mut frame = render_desktop_sized(state, font, width, height);
+    // The launcher surface never paints a side panel: the panel has
+    // its own fullscreen layer surface (topmost) — painting it here
+    // would put a partial panel under the launcher window.
+    let mut plain = state.clone();
+    plain.notif_open = false;
+    plain.qs_open = false;
+    let mut frame = render_desktop_sized(&plain, font, width, height);
     draw_launcher(&mut frame, font, state);
     frame
 }
@@ -1684,6 +1744,107 @@ mod tests {
         s.launcher_open = true;
         assert!(s.apply_key(DeskKey::Workspace(1)).is_none());
         assert_eq!(s.active_workspace, 2);
+    }
+
+    #[test]
+    fn apply_key_f2_f3_toggle_and_switch_panels() {
+        let mut s = DeskState::fixture();
+        s.launcher_open = true;
+        // F2 opens notifications.
+        assert!(s.apply_key(DeskKey::Notifications).is_none());
+        assert!(s.notif_open);
+        assert!(!s.qs_open);
+        // F2 again closes it.
+        assert!(s.apply_key(DeskKey::Notifications).is_none());
+        assert!(!s.notif_open);
+        // F3 opens quick settings.
+        assert!(s.apply_key(DeskKey::QuickSettings).is_none());
+        assert!(s.qs_open);
+        assert!(!s.notif_open);
+        // F2 switches: notifications open, quick settings closed.
+        assert!(s.apply_key(DeskKey::Notifications).is_none());
+        assert!(s.notif_open);
+        assert!(!s.qs_open);
+        // F3 switches back.
+        assert!(s.apply_key(DeskKey::QuickSettings).is_none());
+        assert!(s.qs_open);
+        assert!(!s.notif_open);
+    }
+
+    #[test]
+    fn apply_key_escape_closes_side_panel_first() {
+        let mut s = DeskState::fixture();
+        s.launcher_open = true;
+        s.search_query = "set".to_string();
+        assert!(s.apply_key(DeskKey::Notifications).is_none());
+        assert!(s.notif_open);
+        // First Escape closes the panel only: launcher stays open
+        // and the query survives.
+        assert!(s.apply_key(DeskKey::Escape).is_none());
+        assert!(!s.notif_open);
+        assert!(s.launcher_open);
+        assert_eq!(s.search_query, "set");
+        // Second Escape closes the launcher and clears the query.
+        assert!(s.apply_key(DeskKey::Escape).is_none());
+        assert!(!s.launcher_open);
+        assert_eq!(s.search_query, "");
+    }
+
+    #[test]
+    fn apply_key_keys_dropped_while_side_panel_open() {
+        let mut s = DeskState::fixture();
+        s.launcher_open = true;
+        s.search_query = "set".to_string();
+        assert!(s.apply_key(DeskKey::Notifications).is_none());
+        // Typing, Backspace and Return are dropped while the panel
+        // is open — the launcher is behind it, so nothing may queue.
+        assert!(s.apply_key(DeskKey::Char('x')).is_none());
+        assert!(s.apply_key(DeskKey::Backspace).is_none());
+        assert!(s.apply_key(DeskKey::Return).is_none());
+        assert_eq!(s.search_query, "set");
+        assert!(s.notif_open);
+    }
+
+    #[test]
+    fn apply_key_side_keys_ignored_when_launcher_closed() {
+        let mut s = DeskState::fixture();
+        assert!(!s.launcher_open);
+        assert!(s.apply_key(DeskKey::Notifications).is_none());
+        assert!(s.apply_key(DeskKey::QuickSettings).is_none());
+        assert!(!s.notif_open);
+        assert!(!s.qs_open);
+    }
+
+    #[test]
+    fn seed_fixtures_fills_centre_and_qs() {
+        let mut s = DeskState::gather(&PathBuf::from("/nonexistent-apps-dir"));
+        assert_eq!(s.notifications.count(), 0);
+        s.seed_fixtures();
+        assert_eq!(s.notifications.count(), 3);
+        assert_eq!(s.qs.wifi_label(), "On");
+        assert_eq!(s.qs.brightness, Some(80));
+        // Apps + clock are untouched by the seeding.
+        assert_eq!(s.apps.apps.len(), 0);
+    }
+
+    #[test]
+    fn launcher_frame_never_paints_side_panel() {
+        let font = test_font();
+        let mut s = DeskState::fixture();
+        s.launcher_open = true;
+        s.notif_open = true;
+        let frame = render_launcher(&s, &font);
+        // The side-panel rect must stay bare desktop background in
+        // the launcher frame — the panel owns its own surface.
+        let bg = s.theme.palette.background.to_argb();
+        assert_eq!(
+            frame.pixel(SIDE_PANEL_X + SIDE_PANEL_W - 4, SIDE_PANEL_Y + 4),
+            bg
+        );
+        assert_eq!(frame.pixel(SIDE_PANEL_X + 100, SIDE_PANEL_Y + 200), bg);
+        // The launcher itself still renders (first tile present).
+        let field = s.theme.palette.field.to_argb();
+        assert_eq!(frame.pixel(GRID_X + 4, GRID_Y + 4), field);
     }
 
     #[test]

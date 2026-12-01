@@ -130,6 +130,12 @@ pub const KEY_A_XKB: u32 = 38;
 pub const BTN_LEFT: u32 = 0x110;
 /// evdev keycode for KEY_ENTER (28).
 pub const KEY_ENTER_EVDEV: u32 = 28;
+/// evdev keycode for KEY_ESC (1).
+pub const KEY_ESC_EVDEV: u32 = 1;
+/// evdev keycodes for KEY_F2 (60) / KEY_F3 (61): the desk-test keys
+/// that open the notification centre / quick settings (M2 step 2).
+pub const KEY_F2_EVDEV: u32 = 60;
+pub const KEY_F3_EVDEV: u32 = 61;
 /// evdev keycodes for the fixture password "correct horse battery
 /// staple" (a=30 b=48 c=46 e=18 h=35 l=38 o=24 p=25 r=19 s=31 t=20
 /// y=21 space=57), typed one per tick in the greeter test.
@@ -163,6 +169,19 @@ fn layer_of_surface(surface: &WlSurface) -> Layer {
             .current()
             .layer
     })
+}
+
+/// Whether a layer surface asked for Exclusive keyboard
+/// interactivity (the focus-restoration rule in `layer_destroyed`
+/// hands focus to such a surface when the focused one is destroyed).
+fn layer_is_exclusive(surface: &WlSurface) -> bool {
+    with_states(surface, |states| {
+        states
+            .cached_state
+            .get::<LayerSurfaceCachedState>()
+            .current()
+            .keyboard_interactivity
+    }) == KeyboardInteractivity::Exclusive
 }
 
 fn color32f(c: [u8; 4]) -> Color32F {
@@ -299,6 +318,25 @@ enum TestPhase {
     /// Desk mode only: wait for DESK-LAUNCH + the marker file the
     /// launched app writes (the launch is real only when the app ran).
     WaitDeskLaunch,
+    /// Desk mode only (Phase 12 M2 step 2): send F2 (notifications,
+    /// round 0) or F3 (quick settings, round 1) to open a side panel.
+    SendSideKey,
+    /// Desk mode only: wait for the side-panel layer surface to map
+    /// (3 mapped surfaces: panel + launcher + side).
+    WaitSideMap,
+    /// Desk mode only: let the side panel's paints settle before
+    /// rendering (same lag rule as WaitSettle).
+    WaitSideSettle,
+    /// Desk mode only: render the composited side-panel frame +
+    /// validate it (notifications round 0, quick settings round 1).
+    RenderSideFrame,
+    /// Desk mode only: send Escape to close the open side panel.
+    SendSideEscape,
+    /// Desk mode only: wait for the side-panel layer surface to
+    /// unmap (back to 2 mapped surfaces) — the focus-restoration
+    /// proof is the launcher frame validating + Enter launching
+    /// after this, not the count alone.
+    WaitSideUnmap,
     Done,
 }
 
@@ -352,6 +390,19 @@ struct TestState {
     desk_key_index: usize,
     /// Desk mode: the marker file the launched app must write.
     desk_marker: Option<std::path::PathBuf>,
+    /// Desk mode (Phase 12 M2 step 2): which side-panel round is in
+    /// flight — 0 = notifications (F2), 1 = quick settings (F3).
+    side_round: u8,
+    /// Desk mode: true once both side-panel rounds completed — the
+    /// next RenderFirst is the launcher-again frame, and its success
+    /// sends Enter (the focus-restoration proof).
+    desk_side_done: bool,
+    /// Desk mode: PNG filenames for the composited side-panel frames
+    /// (round 0 notifications, round 1 quick settings) and the
+    /// launcher-again frame after both rounds.
+    side_notif_png: &'static str,
+    side_qs_png: &'static str,
+    desk_after_png: &'static str,
     /// Greeter mode (M4 step 3): the handoff directory the greeter
     /// writes its session request into; verified in WaitHandoff.
     handoff_dir: Option<std::path::PathBuf>,
@@ -523,12 +574,34 @@ impl WlrLayerShellHandler for DracWm {
         // A destroyed surface must not keep the keyboard focus: the
         // launcher surface is destroyed by the desk client on Escape
         // / launch, and its Exclusive interactivity held the focus.
-        // (The lock path below restores focus to a session window.)
+        // Focus restoration (M2 step 2): the newest remaining mapped
+        // Exclusive layer surface takes focus back — the launcher
+        // when a side panel closes — instead of leaving the seat
+        // focusless. With no such surface the seat goes focusless
+        // (the panel has None interactivity, so Escape / launch
+        // still clear it). The lock path below overrides this with
+        // a session window.
         if let Some(keyboard) = self.seat.get_keyboard() {
             if keyboard.current_focus().as_ref() == Some(&destroyed) {
                 let serial = self.next_serial();
-                keyboard.set_focus(self, None, serial);
-                println!("SESSION-TEST: keyboard focus cleared (layer surface destroyed)");
+                let restore = if !was_lock {
+                    self.layer_surfaces.iter().rev().find_map(|l| {
+                        let wl = l.wl_surface().clone();
+                        if self.layer_mapped.contains(&wl) && layer_is_exclusive(&wl) {
+                            Some(wl)
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    None
+                };
+                keyboard.set_focus(self, restore.clone(), serial);
+                if restore.is_some() {
+                    println!("SESSION-TEST: keyboard focus restored to a layer surface");
+                } else {
+                    println!("SESSION-TEST: keyboard focus cleared (layer surface destroyed)");
+                }
             }
         }
         if was_lock {
@@ -1375,6 +1448,96 @@ impl DracWm {
         Ok(())
     }
 
+    /// Side-panel frame (notifications, M2 step 2): ember bar,
+    /// panel surface, the side panel's own surface, the header text
+    /// and the first notification title. Geometry mirrors the
+    /// dracdesk offscreen render (SIDE_PANEL_X 880, SIDE_PANEL_Y
+    /// 56, NOTIF_HEADER_H 40, NOTIF_ROW_H 84): the header band is
+    /// y 64..92, the first row's title band y 126..144.
+    fn validate_side_notif_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("side notifications: ember bar pixel wrong".to_string());
+        }
+        let surface = [0x24, 0x24, 0x24, 0xff];
+        if pixel_at(rgba, self.width, 1000, 28) != surface {
+            return Err("side notifications: panel pixel wrong".to_string());
+        }
+        if pixel_at(rgba, self.width, 1260, 60) != surface {
+            return Err("side notifications: side panel surface wrong".to_string());
+        }
+        let mut header_px = 0usize;
+        for y in 64..92 {
+            for x in 896..1100 {
+                if pixel_at(rgba, self.width, x, y) != surface {
+                    header_px += 1;
+                }
+            }
+        }
+        if header_px == 0 {
+            return Err("side notifications: header text missing".to_string());
+        }
+        let mut title_px = 0usize;
+        for y in 126..144 {
+            for x in 896..1180 {
+                if pixel_at(rgba, self.width, x, y) != surface {
+                    title_px += 1;
+                }
+            }
+        }
+        if title_px == 0 {
+            return Err("side notifications: first title missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Side-panel frame (quick settings, M2 step 2): ember bar,
+    /// panel surface, the side panel's own surface, the header text,
+    /// the Wi-Fi On pill (accent), the Bluetooth Unavailable pill
+    /// (field), and the brightness fill (accent) + track (field).
+    /// The fixture QS is Wi-Fi On, Bluetooth unavailable,
+    /// brightness 80%: rows start y=104, 56 px apart; the pill is
+    /// 28x28 at x 1220..1248; the brightness track is y 260..268,
+    /// fill 896..1126.
+    fn validate_side_qs_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("side quicksettings: ember bar pixel wrong".to_string());
+        }
+        let surface = [0x24, 0x24, 0x24, 0xff];
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if pixel_at(rgba, self.width, 1000, 28) != surface {
+            return Err("side quicksettings: panel pixel wrong".to_string());
+        }
+        if pixel_at(rgba, self.width, 1260, 60) != surface {
+            return Err("side quicksettings: side panel surface wrong".to_string());
+        }
+        let mut header_px = 0usize;
+        for y in 64..92 {
+            for x in 896..1100 {
+                if pixel_at(rgba, self.width, x, y) != surface {
+                    header_px += 1;
+                }
+            }
+        }
+        if header_px == 0 {
+            return Err("side quicksettings: header text missing".to_string());
+        }
+        if pixel_at(rgba, self.width, 1222, 120) != COLOR_EMBER {
+            return Err("side quicksettings: Wi-Fi On pill wrong".to_string());
+        }
+        if pixel_at(rgba, self.width, 1222, 176) != field {
+            return Err("side quicksettings: Bluetooth pill wrong".to_string());
+        }
+        if pixel_at(rgba, self.width, 936, 264) != COLOR_EMBER {
+            return Err("side quicksettings: brightness fill wrong".to_string());
+        }
+        if pixel_at(rgba, self.width, 1174, 264) != field {
+            return Err("side quicksettings: brightness track wrong".to_string());
+        }
+        Ok(())
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -1476,9 +1639,17 @@ impl DracWm {
                 }
             }
             TestPhase::RenderFirst => {
+                // Desk mode renders twice: the first launcher frame
+                // to frame1_png, the launcher-again frame (after the
+                // side-panel rounds) to desk_after_png.
+                let frame_path = if self.test.mode == TestMode::Desk && self.test.desk_side_done {
+                    self.test.desk_after_png
+                } else {
+                    self.test.frame1_png
+                };
                 let rendered = match drm.as_deref_mut() {
-                    Some(d) => d.render_frame(self, self.test.frame1_png),
-                    None => self.render_and_save(self.test.frame1_png),
+                    Some(d) => d.render_frame(self, frame_path),
+                    None => self.render_and_save(frame_path),
                 };
                 match rendered {
                     Ok(rgba) => {
@@ -1489,7 +1660,7 @@ impl DracWm {
                         };
                         match valid {
                             Ok(()) => {
-                                println!("SESSION-TEST: frame 1 validated");
+                                println!("SESSION-TEST: frame 1 validated ({frame_path})");
                                 match self.test.mode {
                                     TestMode::Session => {
                                         self.close_float_window();
@@ -1506,7 +1677,18 @@ impl DracWm {
                                         self.test.phase = TestPhase::SendEnter;
                                     }
                                     TestMode::Desk => {
-                                        self.test.phase = TestPhase::SendDeskEnter;
+                                        // First render: open the side
+                                        // panels next. Second render
+                                        // (after both rounds): the
+                                        // launcher frame validating
+                                        // again IS the focus-restoration
+                                        // proof — Enter must reach the
+                                        // launcher from here.
+                                        if self.test.desk_side_done {
+                                            self.test.phase = TestPhase::SendDeskEnter;
+                                        } else {
+                                            self.test.phase = TestPhase::SendSideKey;
+                                        }
                                     }
                                     TestMode::Lock => {
                                         // Session proven (3 windows, input
@@ -1840,6 +2022,105 @@ impl DracWm {
                     self.fail("timeout waiting for desk launch".to_string());
                 }
             }
+            TestPhase::SendSideKey => {
+                // Round 0: F2 opens notifications. Round 1: F3 opens
+                // quick settings. The key goes to the launcher (it
+                // holds Exclusive focus); the side surface takes
+                // focus on map.
+                let (evdev, name) = if self.test.side_round == 0 {
+                    (KEY_F2_EVDEV, "notifications")
+                } else {
+                    (KEY_F3_EVDEV, "quicksettings")
+                };
+                self.send_key_evdev(evdev);
+                println!(
+                    "SESSION-TEST: side key sent (round {}: {name})",
+                    self.test.side_round
+                );
+                self.test.phase = TestPhase::WaitSideMap;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitSideMap => {
+                if self.layer_mapped.len() == 3 {
+                    println!("SESSION-TEST: side panel mapped (3 surfaces)");
+                    self.test.phase = TestPhase::WaitSideSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for side panel map (mapped={})",
+                        self.layer_mapped.len()
+                    ));
+                }
+            }
+            TestPhase::WaitSideSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the launcher, not the panel.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!(
+                        "SESSION-TEST: side settled (layer commits: {})",
+                        self.layer_commits
+                    );
+                    self.test.phase = TestPhase::RenderSideFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderSideFrame => {
+                let (path, name) = if self.test.side_round == 0 {
+                    (self.test.side_notif_png, "notifications")
+                } else {
+                    (self.test.side_qs_png, "quicksettings")
+                };
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, path),
+                    None => self.render_and_save(path),
+                };
+                match rendered {
+                    Ok(rgba) => {
+                        let valid = if self.test.side_round == 0 {
+                            self.validate_side_notif_frame(&rgba)
+                        } else {
+                            self.validate_side_qs_frame(&rgba)
+                        };
+                        match valid {
+                            Ok(()) => {
+                                println!("SESSION-TEST: side frame validated ({name})");
+                                self.test.phase = TestPhase::SendSideEscape;
+                                self.test.phase_started = Instant::now();
+                            }
+                            Err(e) => self.fail(format!("side frame validation ({name}): {e}")),
+                        }
+                    }
+                    Err(e) => self.fail(format!("side frame render: {e}")),
+                }
+            }
+            TestPhase::SendSideEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to side panel");
+                self.test.phase = TestPhase::WaitSideUnmap;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitSideUnmap => {
+                if self.layer_mapped.len() == 2 {
+                    println!("SESSION-TEST: side panel unmapped (2 surfaces)");
+                    if self.test.side_round == 0 {
+                        self.test.side_round = 1;
+                        self.test.phase = TestPhase::SendSideKey;
+                    } else {
+                        // Both rounds done: settle, then re-render
+                        // the launcher frame (RenderFirst, second
+                        // pass) — the focus-restoration proof.
+                        self.test.desk_side_done = true;
+                        self.test.phase = TestPhase::WaitSettle;
+                    }
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(10) {
+                    self.fail(format!(
+                        "timeout waiting for side panel unmap (mapped={})",
+                        self.layer_mapped.len()
+                    ));
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -2131,6 +2412,13 @@ pub struct SessionConfig {
     /// Desk mode: the marker file the launched app must write;
     /// `None` elsewhere.
     pub desk_marker: Option<std::path::PathBuf>,
+    /// Desk mode (Phase 12 M2 step 2): PNG filenames for the
+    /// composited side-panel frames (notifications, quick settings)
+    /// and the launcher-again frame after both rounds; unused in
+    /// other modes (set to a placeholder there).
+    pub side_notif_png: &'static str,
+    pub side_qs_png: &'static str,
+    pub desk_after_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -2222,6 +2510,11 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             },
             desk_key_index: 0,
             desk_marker: config.desk_marker.clone(),
+            side_round: 0,
+            desk_side_done: false,
+            side_notif_png: config.side_notif_png,
+            side_qs_png: config.side_qs_png,
+            desk_after_png: config.desk_after_png,
             handoff_dir: config.handoff_dir.clone(),
             lock_spawn_requested: false,
             lock_client_spawned: false,
@@ -2344,6 +2637,7 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                     "--live".to_string(),
                     "--apps-dir".to_string(),
                     apps_dir.to_string_lossy().into_owned(),
+                    "--fixture".to_string(),
                     "--exit-after".to_string(),
                     config.client_exit_after.to_string(),
                 ],
@@ -2489,6 +2783,9 @@ pub fn run_session_test() -> Result<(), String> {
         handoff_dir: None,
         desk_apps_dir: None,
         desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
     })
 }
 
@@ -2538,6 +2835,9 @@ pub fn run_greeter_test() -> Result<(), String> {
         handoff_dir: Some(handoff_dir),
         desk_apps_dir: None,
         desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
     })
 }
 
@@ -2580,16 +2880,23 @@ pub fn run_lock_test() -> Result<(), String> {
         handoff_dir: None,
         desk_apps_dir: None,
         desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
     })
 }
 
-/// Run the Phase 12 M1 step-2 desk test: compositor + `dracdesk
-/// --live` as a two-surface layer-shell client — the panel (48 px
-/// strip) and the launcher (fullscreen) map, the compositor types
-/// the query "mark", the composited frame is validated (panel +
-/// filtered launcher: only the Marker tile), Enter is sent, and the
-/// launch is proven by the marker file the launched app writes — not
-/// by the shell's word alone. Returns Ok on `SESSION-TEST-OK`.
+/// Run the Phase 12 desk test: compositor + `dracdesk --live
+/// --fixture` as a layer-shell client — the panel (48 px strip) and
+/// the launcher (fullscreen) map, the compositor types the query
+/// "mark", the composited frame is validated (panel + filtered
+/// launcher: only the Marker tile). Then the M2 step-2 rounds: F2
+/// opens the notification centre (validated composited frame), Escape
+/// closes it, F3 opens quick settings (validated), Escape closes it,
+/// the launcher frame is validated again (the focus-restoration
+/// proof), Enter is sent, and the launch is proven by the marker
+/// file the launched app writes — not by the shell's word alone.
+/// Returns Ok on `SESSION-TEST-OK`.
 pub fn run_desk_test() -> Result<(), String> {
     // Deterministic scratch dir (no pid in the name), cleaned before
     // each run. Two apps: Marker (whose Exec writes the marker file)
@@ -2642,13 +2949,16 @@ pub fn run_desk_test() -> Result<(), String> {
         frame1_png: "frame-m1-desk-live.png",
         frame2_png: "frame-m1-desk-live-after.png",
         lock_frame_png: "frame-m1-desk-lock-unused.png",
-        client_exit_after: 75,
-        deadline_secs: 90,
+        client_exit_after: 120,
+        deadline_secs: 150,
         drm: None,
         mode: TestMode::Desk,
         handoff_dir: None,
         desk_apps_dir: Some(apps_dir),
         desk_marker: Some(marker),
+        side_notif_png: "frame-m2-side-notif.png",
+        side_qs_png: "frame-m2-side-qs.png",
+        desk_after_png: "frame-m2-side-after.png",
     })
 }
 

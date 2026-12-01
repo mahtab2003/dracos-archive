@@ -353,6 +353,7 @@ fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
     let mut apps_dir = default_apps_dir();
     let mut font_path = default_font_path();
     let mut exit_after: u64 = 600;
+    let mut fixture = false;
     let mut args = args;
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -360,9 +361,10 @@ fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
             "--apps-dir" => apps_dir = PathBuf::from(args.next().unwrap_or_default()),
             "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
             "--exit-after" => exit_after = args.next().and_then(|v| v.parse().ok()).unwrap_or(600),
+            "--fixture" => fixture = true,
             "--help" | "-h" => {
                 println!(
-                    "usage: dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS]"
+                    "usage: dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS] [--fixture]"
                 );
                 return ExitCode::SUCCESS;
             }
@@ -373,6 +375,7 @@ fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
         apps_dir,
         font_path,
         exit_after,
+        fixture,
     }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(&e),
@@ -383,7 +386,7 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]");
-        println!("       dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS]");
+        println!("       dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS] [--fixture]");
         return ExitCode::SUCCESS;
     }
     if argv.iter().any(|a| a == "--selftest") {
@@ -393,6 +396,8 @@ fn main() -> ExitCode {
         return run_live(argv.into_iter());
     }
     eprintln!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]");
-    eprintln!("       dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS]");
+    eprintln!(
+        "       dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS] [--fixture]"
+    );
     ExitCode::from(2)
 }

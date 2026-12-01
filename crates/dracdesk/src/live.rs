@@ -16,6 +16,14 @@
 //!   exclusive zone 0, Exclusive keyboard interactivity — it takes
 //!   focus on map and receives the typed query.
 //!
+//! A third surface, the side panel (`dracdesk-side`, M2 step 2),
+//! exists only while a notification centre or quick-settings panel
+//! is open: fullscreen, Top layer, exclusive zone 0, Exclusive
+//! keyboard — it takes focus from the launcher on map, and the
+//! compositor returns focus to the launcher when it is destroyed.
+//! F2 opens notifications, F3 opens quick settings, Escape closes
+//! the open panel first and the launcher second.
+//!
 //! The compositor suggests each surface's size by namespace (the
 //! panel gets the output width x 48, the launcher fullscreen); the
 //! client renders at the size its Configure event carries and never
@@ -204,6 +212,11 @@ struct LiveState {
     keyboard: Option<WlKeyboard>,
     panel: LayerClient,
     launcher: LayerClient,
+    /// The side-panel surface (`dracdesk-side`, M2 step 2): created
+    /// on demand when a panel opens, destroyed when it closes — it
+    /// never exists while no panel is open, so the compositor's
+    /// mapped-surface count is itself the open/close proof.
+    side: LayerClient,
     desk: DeskState,
     font: fontdue::Font,
     xkb_context: xkb::Context,
@@ -323,6 +336,62 @@ impl LiveState {
         let _ = std::io::stdout().flush();
     }
 
+    /// Create the side-panel surface, if it does not exist yet
+    /// (switching panels reuses it — only the paint changes).
+    /// Fullscreen, Top layer, exclusive zone 0, Exclusive keyboard:
+    /// while a panel is open it holds the focus, and the compositor
+    /// returns focus to the launcher when it is destroyed.
+    fn open_side(&mut self, qh: &QueueHandle<Self>) {
+        if self.side.surface.is_some() {
+            return;
+        }
+        let (surface, layer_surface) = self.create_layer_surface(
+            qh,
+            "dracdesk-side",
+            zwlr_layer_shell_v1::Layer::Top,
+            zwlr_layer_surface_v1::Anchor::Top
+                | zwlr_layer_surface_v1::Anchor::Bottom
+                | zwlr_layer_surface_v1::Anchor::Left
+                | zwlr_layer_surface_v1::Anchor::Right,
+            0,
+            zwlr_layer_surface_v1::KeyboardInteractivity::Exclusive,
+            // All four anchors: 0x0 stretches to the full output.
+            (0, 0),
+        );
+        self.side.surface = Some(surface);
+        self.side.layer_surface = Some(layer_surface);
+    }
+
+    /// Paint the side panel: the desktop frame at the surface size
+    /// (the launcher window is never drawn here — the side surface
+    /// is fullscreen and topmost, so a launcher window in its frame
+    /// would hide the desktop behind a duplicate launcher).
+    fn paint_side(&mut self, qh: &QueueHandle<Self>) {
+        if !self.desk.notif_open && !self.desk.qs_open {
+            return;
+        }
+        let Some(shm) = self.shm.clone() else {
+            return;
+        };
+        let frame = dracdesk::render_desktop_sized(
+            &self.desk,
+            &self.font,
+            self.side.width as u32,
+            self.side.height as u32,
+        );
+        self.side.paint(&shm, &frame, qh);
+    }
+
+    /// Close the side panel: the state closes first, then the
+    /// surface is destroyed (same order as close_launcher).
+    fn close_side(&mut self) {
+        self.desk.notif_open = false;
+        self.desk.qs_open = false;
+        self.side.destroy();
+        println!("DESK-SIDE-CLOSED");
+        let _ = std::io::stdout().flush();
+    }
+
     /// One pressed key (xkb keycode, i.e. evdev + 8).
     fn handle_key(&mut self, key: u32, qh: &QueueHandle<Self>) {
         let Some(xkb_state) = &mut self.xkb_state else {
@@ -345,6 +414,8 @@ impl LiveState {
             xkb::keysyms::KEY_Return => Some(DeskKey::Return),
             xkb::keysyms::KEY_Escape => Some(DeskKey::Escape),
             xkb::keysyms::KEY_BackSpace => Some(DeskKey::Backspace),
+            xkb::keysyms::KEY_F2 => Some(DeskKey::Notifications),
+            xkb::keysyms::KEY_F3 => Some(DeskKey::QuickSettings),
             xkb::keysyms::KEY_1 => Some(DeskKey::Workspace(0)),
             xkb::keysyms::KEY_2 => Some(DeskKey::Workspace(1)),
             xkb::keysyms::KEY_3 => Some(DeskKey::Workspace(2)),
@@ -363,8 +434,12 @@ impl LiveState {
             return;
         };
         // Return is the only key with a side effect beyond the state
-        // machine: it launches the first filtered app, for real.
-        if desk_key == DeskKey::Return {
+        // machine: it launches the first filtered app, for real —
+        // but only when no side panel is open. With a panel open the
+        // launcher is behind it and Return is dropped (apply_key
+        // drops it too — this branch must not fire first).
+        let side_open = self.desk.notif_open || self.desk.qs_open;
+        if desk_key == DeskKey::Return && !side_open {
             if !self.desk.launcher_open {
                 return;
             }
@@ -397,11 +472,32 @@ impl LiveState {
             }
             return;
         }
-        let was_open = self.desk.launcher_open;
+        // Every other key goes through the state machine; the side
+        // surface follows the panel flags (open on a toggle-on,
+        // destroyed on a toggle-off / Escape), and the launcher
+        // surface follows launcher_open.
+        let side_before = (self.desk.notif_open, self.desk.qs_open);
+        let launcher_before = self.desk.launcher_open;
         self.desk.apply_key(desk_key);
-        if desk_key == DeskKey::Escape && was_open {
-            // Escape closes the launcher: destroy its surface, do
-            // not repaint it.
+        let side_after = (self.desk.notif_open, self.desk.qs_open);
+        if side_after != side_before {
+            if side_after == (false, false) {
+                self.close_side();
+            } else {
+                let which = if side_after.0 {
+                    "notifications"
+                } else {
+                    "quicksettings"
+                };
+                self.open_side(qh);
+                self.paint_side(qh);
+                println!("DESK-SIDE-OPEN {which}");
+                let _ = std::io::stdout().flush();
+            }
+        }
+        if launcher_before && !self.desk.launcher_open {
+            // Escape with no side panel open closes the launcher:
+            // destroy its surface, do not repaint it.
             self.close_launcher();
             return;
         }
@@ -528,7 +624,7 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for LiveState {
                 height,
             } => {
                 proxy.ack_configure(serial);
-                // Two surfaces share this dispatch: tell them apart
+                // Three surfaces share this dispatch: tell them apart
                 // by proxy identity.
                 let is_panel = state
                     .panel
@@ -537,6 +633,11 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for LiveState {
                     .is_some_and(|l| l == proxy);
                 let is_launcher = state
                     .launcher
+                    .layer_surface
+                    .as_ref()
+                    .is_some_and(|l| l == proxy);
+                let is_side = state
+                    .side
                     .layer_surface
                     .as_ref()
                     .is_some_and(|l| l == proxy);
@@ -554,6 +655,13 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for LiveState {
                     println!("DESK-CONFIGURE launcher {width}x{height}");
                     let _ = std::io::stdout().flush();
                     state.paint_launcher(qh);
+                } else if is_side {
+                    state.side.width = width as i32;
+                    state.side.height = height as i32;
+                    state.side.configured = true;
+                    println!("DESK-CONFIGURE side {width}x{height}");
+                    let _ = std::io::stdout().flush();
+                    state.paint_side(qh);
                 } else {
                     eprintln!("DESK-ERROR: configure for unknown layer surface");
                     return;
@@ -566,15 +674,26 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for LiveState {
             zwlr_layer_surface_v1::Event::Closed => {
                 // The panel closing ends the shell; the launcher
                 // closing (server-initiated) just closes the
-                // launcher — the panel stays up.
+                // launcher — the panel stays up. The side panel
+                // closing (server-initiated) just closes the panel.
                 let is_panel = state
                     .panel
+                    .layer_surface
+                    .as_ref()
+                    .is_some_and(|l| l == proxy);
+                let is_side = state
+                    .side
                     .layer_surface
                     .as_ref()
                     .is_some_and(|l| l == proxy);
                 if is_panel {
                     println!("DESK-CLOSED panel");
                     state.done = true;
+                } else if is_side {
+                    println!("DESK-CLOSED side");
+                    state.desk.notif_open = false;
+                    state.desk.qs_open = false;
+                    state.side.destroy();
                 } else {
                     println!("DESK-CLOSED launcher");
                     state.desk.launcher_open = false;
@@ -592,10 +711,24 @@ pub struct LiveArgs {
     pub apps_dir: PathBuf,
     pub font_path: PathBuf,
     pub exit_after: u64,
+    /// Seed the notification centre + quick settings from the
+    /// fixtures (the desk-test path: the real system has no
+    /// notification producer yet, so a live run would always show
+    /// the empty centre).
+    pub fixture: bool,
 }
 
 pub fn run_live(args: LiveArgs) -> Result<(), String> {
     let mut desk = DeskState::gather(&args.apps_dir);
+    if args.fixture {
+        desk.seed_fixtures();
+        println!(
+            "DESK-FIXTURE notifications={} wifi={} brightness={:?}",
+            desk.notifications.count(),
+            desk.qs.wifi_label(),
+            desk.qs.brightness,
+        );
+    }
     // The live shell starts with the launcher open (there is no
     // compositor keybinding to open it yet — debt, see the module
     // docs): the first thing a session shows is the panel plus the
@@ -623,6 +756,7 @@ pub fn run_live(args: LiveArgs) -> Result<(), String> {
         keyboard: None,
         panel: LayerClient::new("dracdesk-panel"),
         launcher: LayerClient::new("dracdesk-launcher"),
+        side: LayerClient::new("dracdesk-side"),
         desk,
         font,
         xkb_context: xkb::Context::new(xkb::CONTEXT_NO_FLAGS),

@@ -213,3 +213,62 @@ live client does not open these panels yet (debt).
    render path (`render_desktop_sized`) is touched by the panel
    hook, so the M1 frames are re-validated by the same selftest
    run.
+
+## 3d. M2 step 2 recipe — live layer-shell side panels (this run)
+
+Step 1 proved the panels offscreen. Step 2 makes them real
+layer-shell surfaces under dracwm and proves both panels end to
+end, following the M1 step-2 pattern — plus one compositor
+change the greeter never needed: **keyboard focus must return
+to the launcher when a side panel closes**.
+
+1. **dracdesk lib additions** (unit-testable, no Wayland):
+   `DeskKey::Notifications` / `DeskKey::QuickSettings` (F2/F3 in
+   the live client) + `apply_key` rules: F2 toggles the
+   notification centre, F3 toggles quick settings, opening one
+   closes the other; while a side panel is open only Escape /
+   F2 / F3 act — typing and Return are dropped, never queued
+   (the launcher is behind the panel); Escape closes the side
+   panel first, the launcher second. `DeskState::seed_fixtures`
+   fills the centre + QS from the fixtures (the `--live
+   --fixture` test path — the real system has no notification
+   producer yet). `render_launcher_sized` suppresses side
+   panels: the launcher surface never paints a partial panel
+   under its window (the panel owns its own surface).
+2. **`dracdesk --live`** (`crates/dracdesk/src/live.rs`): a third
+   `LayerClient`, the side surface (`dracdesk-side`, Top layer,
+   all four anchors, exclusive zone 0, Exclusive keyboard —
+   created on demand when a panel opens, destroyed when it
+   closes). It renders `render_desktop_sized` at its Configure
+   size (desktop + whichever panel is open; the launcher window
+   is never drawn there). F2/F3/Escape drive it through
+   `apply_key`; `DESK-SIDE-OPEN notifications|quicksettings` /
+   `DESK-SIDE-CLOSED` mark the transitions for the test.
+   `--fixture` seeds the fixtures so the test's panels show
+   real rows, not the empty state.
+3. **dracwm focus restoration** (`crates/dracwm/src/session.rs`,
+   `layer_destroyed`): when a destroyed surface held keyboard
+   focus, the compositor refocuses the newest remaining mapped
+   Exclusive layer surface (the launcher when a side panel
+   closes) instead of leaving the seat focusless. The lock path
+   is untouched (its destroy still refocuses a session window).
+4. **`dracwm --desk-test`** (extended): after the launcher frame
+   validates, F2 opens notifications (3 mapped surfaces), the
+   composited frame is validated (ember bar, panel, side-panel
+   surface, header text, first notification title) and saved
+   as `frame-m2-side-notif.png`; Escape closes it (2 mapped);
+   F3 opens quick settings, validated (header, Wi-Fi On pill
+   accent, Bluetooth Unavailable pill field, brightness fill +
+   track) as `frame-m2-side-qs.png`; Escape closes it; the
+   launcher frame is validated again (the focus restoration
+   proof — Enter must reach the launcher) and saved as
+   `frame-m2-side-after.png`; Enter launches Marker, proven by
+   the marker file. Timeouts bumped (client 120 s, deadline
+   150 s) for the two extra round trips.
+5. **Gate evidence for this step:** `cargo build` + `cargo test
+   -p dracdesk -p dracwm` + `cargo fmt --check` green on the
+   VPS, `dracwm --desk-test` `SESSION-TEST-OK`, the two side
+   frames + the after frame pixel-verified + visually
+   inspected, regression (session/greeter/lock tests +
+   settings-gui + dractheme) green — the refactored focus
+   path is shared with the lock test.
