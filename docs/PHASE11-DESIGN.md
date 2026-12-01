@@ -323,6 +323,48 @@ keeps only pure-base64 lines.
 | Real hardware (owner) | libseat via dracinit session | Pixman; GLES if EGL works | not testable here |
 | No DRM device at all | — | headless CPU render (M1/M2 path) | always available |
 
+## 3.4. M4 recipe (dracgreeter, three steps)
+
+**Step 1 — crate + offscreen login-screen render + dracpam auth (this
+run):** `crates/dracgreeter` (lib + `dracgreeter --selftest` bin). No
+Wayland code yet: the login screen is rendered offscreen into an owned
+CPU buffer exactly like M1's selftest, so the layout, text and auth can
+be proven before any compositor work. `GreeterState` (user list,
+selected user, password buffer, error state) + `render()` (dark
+`#1a1a1a` background, 8 px ember bar, centred "dracOS" title, user
+list, password field with `*` mask, ember "Login incorrect" error
+line) + `GreeterAuth` over dracpam (`authenticate("dracgreeter", …)` +
+`acct_mgmt`; any failure surfaces only the generic "Login incorrect",
+never the dracpam detail; the password buffer is cleared on every
+attempt). Text via **fontdue 0.9** + DejaVu Sans (VPS:
+`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`; sysroot packaging
+is step 3 debt — the greeter must load the font from a path, never
+embed a copy). Auth needs a **`dracgreeter` service in
+`dracpam.conf`** (mirrors `login` exactly, incl. optional
+`pam_drackey` vault unlock) — dracpam fails closed on an unknown
+service, so without it every greeter login is denied. Gate evidence:
+`--selftest` renders idle + error PNGs (1280x720, pixel-validated:
+ember bar, title text present, error line ember and present only in
+the error frame) + lib unit tests incl. auth against a fixture root
+(correct / wrong / locked / unknown user).
+**Step 2 — layer-shell client + compositor support:** greeter binds
+`zwlr_layer_shell_v1` via the **`wayland-protocols-wlr` 0.3.12**
+crate (already in Cargo.lock as a smithay dep; the plain
+`wayland-protocols` 0.32 crate ships NO wlr protocols — verified
+2026-12-01, its `protocols/` tree has only stable/staging/unstable),
+layer `Background`, exclusive zone 0, keyboard interactivity
+`Exclusive`; dracwm gains `WlrLayerShellState` so the greeter can
+bind it; live test = greeter maps fullscreen under `--session-test`
+and receives keyboard focus.
+**Step 3 — session handoff + QEMU guest:** after auth, the greeter
+signals dracinit (service control, D6 — the greeter never execs a
+session itself, never runs as root); package dracgreeter + DejaVu
+into the guest rootfs (from-source GUI-lib sysroot build is M7
+debt) and run the greeter in the QEMU virtio-gpu guest.
+**Open wart (step 1):** the password `String` is cleared with
+`clear()` on attempt — best-effort only, the bytes may linger in
+freed heap (no `zeroize` dep yet); recorded, not hidden.
+
 ## 4. Risks & known unknowns
 
 - **Smithay 0.7 API churn:** the headless-backend API moved between 0.5 and

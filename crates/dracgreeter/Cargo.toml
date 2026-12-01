@@ -1,0 +1,24 @@
+[package]
+name = "dracgreeter"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "dracOS Wayland greeter (dracgreeter) — layer-shell login screen, dracpam auth"
+
+[[bin]]
+name = "dracgreeter"
+path = "src/main.rs"
+
+[lib]
+name = "dracgreeter"
+path = "src/lib.rs"
+
+[dependencies]
+dracpam = { path = "../dracpam" }
+dracaccount = { path = "../dracaccount" }
+# Text rendering (design D8): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
