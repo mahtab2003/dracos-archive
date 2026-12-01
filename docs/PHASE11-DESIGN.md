@@ -25,7 +25,7 @@ Phase 10 DONE (gate 12/12, commit 4920409). All build/test on the VPN VPS
 | # | Decision | Why |
 |---|----------|-----|
 | D1 | Compositor library: **Smithay 0.7.0, pinned `=0.7.0` from crates.io** — NOT a git dependency | Smithay itself recommends git + frequent updates; our reproducible-build gate (§5B/S) needs a pinned release. Pin exact; revisit the pin deliberately, never silently. |
-| D2 | Renderer first: **PixmanRenderer (software) rendering into an owned CPU buffer** — no backend module | Smithay 0.7.0 **removed the `backend::headless` module** (verified in the vendored 0.7.0 source: no `backend::headless`, no "headless" in src/). The M1 path is `PixmanRenderer` + `Offscreen`/`Bind` over a `pixman::Image` wrapping our own `Vec<u32>` (leaked to satisfy `Image<'static,'static>`), with the frame read back from that buffer. No GPU on the VPS, no GPU in QEMU by default. GLES/DRM is M3, not M1. |
+| D2 | Renderer first: **PixmanRenderer (software) rendering into an owned CPU buffer** — no backend module | Smithay 0.7.0 **removed the `backend::headless` module** (verified in the vendored 0.7.0 source: no `backend::headless`, no "headless" in src/). The M1 path is `PixmanRenderer` + `Offscreen`/`Bind` over a `pixman::Image` wrapping our own `Vec<u32>` (leaked to satisfy `Image<'static,'static>`), with the frame read back through `Image::data()` — the `'static` borrow means the buffer binding itself can never be re-used. No GPU on the VPS, no GPU in QEMU by default. GLES/DRM is M3, not M1. |
 | D3 | Backends: **no-backend CPU render (CI/QEMU/test) + DRM/KMS via libseat (real hardware)**; winit backend for dev-nesting only, never shipped | Matches the niri/selkies shape: one compositor, two output paths. The CPU-render path is what the gate runs; DRM must not become the only path. |
 | D4 | Feature set (M1): `wayland_frontend`, `desktop`, `renderer_pixman`, minimal — `default-features = false` | Default features pull DRM/GBM/libinput/libseat/winit/X11/XWayland + EGL. Those arrive with the milestones that need them (M3 pulls DRM/GBM/libseat; XWayland is Phase 15, NOT this phase). |
 | D5 | Greeter/lock are **Wayland clients** (layer-shell), not compositor plugins | They can be tested, screenshotted and replaced without touching dracwm. The compositor only owns session switching + input grab. |
@@ -68,6 +68,12 @@ Phase 10 DONE (gate 12/12, commit 4920409). All build/test on the VPN VPS
    ember bar) → `Frame::finish`; `Display::<()>::new()` +
    `ListeningSocket::bind("dracwm-0")` for the socket. `Frame::finish`
    returns a `SyncPoint`; Pixman rendering is synchronous CPU work.
+   **Readback caveat (found 2026-12-01, two failed builds):** `Bind` is
+   implemented only for `Image<'static, 'static>`, so the borrow of the
+   leaked buffer is `'static` and the `pixels` binding can never be used
+   again — not even after the Image/target/frame are dropped. Read the
+   pixels back through `Image::data()` (valid for the image's lifetime)
+   after `finish()` + `drop(target)`.
 4. **Build:** `cargo build -p dracwm` on the VPS in a named screen session
    (`dracos-p11m1-build`); smithay's dep tree is large — expect 20–40 min
    on 2 vCPU / 956 MB RAM, `-j2`, swap present. Do not block a watchdog run

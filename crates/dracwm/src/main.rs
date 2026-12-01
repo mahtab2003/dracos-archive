@@ -13,8 +13,7 @@
 use std::process::ExitCode;
 
 use dracwm::{
-    ACCENT_BAR_HEIGHT, COLOR_BACKGROUND, COLOR_EMBER, DEFAULT_HEIGHT, DEFAULT_WIDTH,
-    frame_is_valid,
+    frame_is_valid, ACCENT_BAR_HEIGHT, COLOR_BACKGROUND, COLOR_EMBER, DEFAULT_HEIGHT, DEFAULT_WIDTH,
 };
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::{Bind, Color32F, Frame, Renderer};
@@ -54,8 +53,13 @@ fn render_frame() -> Result<Vec<u8>, String> {
     // purpose: pixman::Image::from_slice_mut borrows it, and Bind requires
     // Image<'static, 'static>. The selftest is short-lived; the buffer is
     // 1280*720*4 = 3.7 MB and is freed with the process.
+    // NOTE: once the Image exists, the `pixels` binding can never be used
+    // again — Bind's Image<'static, 'static> makes the borrow of the buffer
+    // 'static, so no scoped drop releases it. Readback therefore goes
+    // through Image::data() (valid for the image's lifetime) instead.
     let pixels: &'static mut [u32] =
         Box::leak(vec![0u32; (width as usize) * (height as usize)].into_boxed_slice());
+    let count = pixels.len();
     let mut image = pixman::Image::from_slice_mut(
         pixman::FormatCode::A8R8G8B8,
         width as usize,
@@ -67,15 +71,6 @@ fn render_frame() -> Result<Vec<u8>, String> {
     .map_err(|_| "pixman Image::from_slice_mut failed".to_string())?;
 
     let mut renderer = PixmanRenderer::new().map_err(|e| format!("PixmanRenderer::new: {e:?}"))?;
-    let mut target = renderer
-        .bind(&mut image)
-        .map_err(|e| format!("PixmanRenderer::bind: {e:?}"))?;
-
-    let size = Size::<i32, Physical>::from((width as i32, height as i32));
-    let mut frame = renderer
-        .render(&mut target, size, Transform::Normal)
-        .map_err(|e| format!("PixmanRenderer::render: {e:?}"))?;
-
     let bg = Color32F::new(
         f32_from_u8(COLOR_BACKGROUND[0]),
         f32_from_u8(COLOR_BACKGROUND[1]),
@@ -88,27 +83,41 @@ fn render_frame() -> Result<Vec<u8>, String> {
         f32_from_u8(COLOR_EMBER[2]),
         f32_from_u8(COLOR_EMBER[3]),
     );
+    let mut target = renderer
+        .bind(&mut image)
+        .map_err(|e| format!("PixmanRenderer::bind: {e:?}"))?;
+
+    let size = Size::<i32, Physical>::from((width as i32, height as i32));
+    let mut frame = renderer
+        .render(&mut target, size, Transform::Normal)
+        .map_err(|e| format!("PixmanRenderer::render: {e:?}"))?;
+
     frame
-        .clear(bg, &[Rectangle::from_loc_and_size((0, 0), size)])
+        .clear(bg, &[Rectangle::from_size(size)])
         .map_err(|e| format!("frame.clear background: {e:?}"))?;
     frame
         .clear(
             ember,
-            &[Rectangle::from_loc_and_size(
-                (0, 0),
-                (width as i32, ACCENT_BAR_HEIGHT as i32),
+            &[Rectangle::new(
+                (0, 0).into(),
+                (width as i32, ACCENT_BAR_HEIGHT as i32).into(),
             )],
         )
         .map_err(|e| format!("frame.clear accent bar: {e:?}"))?;
     // Pixman rendering is synchronous CPU work; finish() completes the frame.
-    let _sync = frame
-        .finish()
-        .map_err(|e| format!("frame.finish: {e:?}"))?;
+    let sync = frame.finish().map_err(|e| format!("frame.finish: {e:?}"))?;
+    // frame is consumed by finish(); release the sync point and the bind
+    // target so the image can be borrowed for readback.
+    drop(sync);
+    drop(target);
 
     // A8R8G8B8 u32s are 0xAARRGGBB; in little-endian memory the bytes are
-    // B, G, R, A. Convert to RGBA8 for the PNG.
-    let mut rgba = Vec::with_capacity(pixels.len() * 4);
-    for p in pixels.iter() {
+    // B, G, R, A. Convert to RGBA8 for the PNG. The pointer comes from the
+    // image itself (see NOTE above); pixman wrote into it synchronously, so
+    // the pixels are final by the time finish() returned.
+    let data = unsafe { std::slice::from_raw_parts(image.data(), count) };
+    let mut rgba = Vec::with_capacity(count * 4);
+    for p in data {
         rgba.push(((p >> 16) & 0xff) as u8); // R
         rgba.push(((p >> 8) & 0xff) as u8); // G
         rgba.push((p & 0xff) as u8); // B
