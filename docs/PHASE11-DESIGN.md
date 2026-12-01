@@ -246,6 +246,31 @@ M2 session's tiled windows through it, `queue_frame` /
 attempted only if EGL works on the target — bochs-drm has no GPU, so
 Pixman is the proven path and GLES stays a documented fallback.
 Gate evidence: composited DRM frame PNG + flip event log.
+**Proven 2026-12-01 (step 2 DONE, test run 4):** GBM was tried first
+and failed twice on bochs-drm — `DrmCompositor::new` failed with
+`AsDmabufError(InvalidFD)` (kmsro has no bochs-drm DRI driver,
+`MESA-LOADER: failed to open bochs-drm`), then the GBM swapchain
+buffer carried modifier `Invalid` and Pixman refused it
+(`render_frame: UnsupportedModifier(Invalid)`). The shipped path is
+the **dumb-buffer swapchain** (`DumbAllocator`, device fd as the
+framebuffer exporter): compositor format AR24 Linear, `FrameFlags::
+empty()` to force the composited path (no direct scanout of a client
+buffer). **The ember bar needed its own step:** test run 3 reached
+scanout but frame-1 validation failed — rows 0–7 were background, not
+ember — because `DrmCompositor::render_frame` takes a single clear
+colour plus one homogeneous element list, and the headless path's
+`frame.clear(ember, bar_rect)` has no DRM equivalent. Fix:
+`paint_bar_dmabuf` mmaps the swapchain dmabuf read+write via its
+PRIME fd and fills the top 8 rows with ember A8R8G8B8 before the
+readback and `queue_frame` (same CPU-into-scanout technique as step
+1; a `SolidColorRenderElement` mix would need a custom heterogeneous
+element enum — recorded as the future cleanup, not done here). Test
+run 4: **DRM-SESSION-TEST-OK, exit 0** — 3 windows mapped, layout
+matches, input echo, frame 1 validated, page flip 1 confirmed
+(`DRM-VBLANK` + `DRM-FLIP-OK flips=1`), float closed + unmapped,
+frame 2 validated, flip 2 confirmed (`flips=2`). Both frames
+1280x800, pixel-verified + visually inspected (frame 1 exactly 3
+colours, frame 2 exactly 2).
 
 **Step 3 — QEMU virtio-gpu guest path:** guest kernel needs
 `CONFIG_DRM_VIRTIO_GPU` (check the x86_64 guest config before

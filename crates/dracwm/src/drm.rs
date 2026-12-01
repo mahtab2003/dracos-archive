@@ -15,7 +15,9 @@
 //! (`DrmBackend` + `run_drm_session_test` below); it builds on the
 //! device/session code proven here. (Step 2 uses the dumb-buffer
 //! swapchain on the bochs target; the GBM findings are in the
-//! `DrmSessionCompositor` docs and design doc §3.3.)
+//! `DrmSessionCompositor` docs and design doc §3.3. The ember accent
+//! bar is painted into the swapchain dmabuf by `paint_bar_dmabuf` — the
+//! element list cannot carry it without a heterogeneous element enum.)
 //!
 //! API evidence (vendored Smithay 0.7.0 source + drm 0.14, read on the
 //! VPS 2026-12-01, not memory):
@@ -418,6 +420,62 @@ fn color32f(c: [u8; 4]) -> Color32F {
     )
 }
 
+/// Paint the compositor's ember accent bar (top `ACCENT_BAR_HEIGHT`
+/// rows) into a swapchain dmabuf: mmap the PRIME fd read+write and fill
+/// the rows with the ember A8R8G8B8 word. `DrmCompositor::render_frame`
+/// takes a single clear colour plus one homogeneous element list, so the
+/// bar — compositor chrome, not a client surface — cannot ride along as
+/// a render element without a custom heterogeneous element enum (a
+/// `SolidColorRenderElement` + `WaylandSurfaceRenderElement` mix); the
+/// bar is therefore painted into the scanout buffer with the same CPU
+/// technique step 1 proved for the whole frame. The swapchain buffer is
+/// dumb-backed and linear, so the PRIME fd is mappable; Pixman rendering
+/// is synchronous, so painting after `render_frame` and before
+/// `queue_frame` cannot race the scanout. Works for both Argb8888 and
+/// Xrgb8888 swapchains: the high byte is opaque alpha in the former and
+/// ignored padding in the latter, and the readback forces alpha to 0xff
+/// either way.
+fn paint_bar_dmabuf(dmabuf: &Dmabuf, width: u32, height: u32) -> Result<(), String> {
+    let stride = dmabuf
+        .strides()
+        .next()
+        .ok_or("dmabuf has no planes/strides")? as usize;
+    let fd = dmabuf.handles().next().ok_or("dmabuf has no handles")?;
+    let len = stride * (height as usize);
+    let ptr = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            len,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_SHARED,
+            fd.as_raw_fd(),
+            0,
+        )
+    };
+    if ptr == libc::MAP_FAILED {
+        return Err(format!(
+            "mmap dmabuf fd for bar paint failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    // A8R8G8B8 u32, little-endian memory order B,G,R,A.
+    let ember: u32 = ((COLOR_EMBER[3] as u32) << 24)
+        | ((COLOR_EMBER[0] as u32) << 16)
+        | ((COLOR_EMBER[1] as u32) << 8)
+        | (COLOR_EMBER[2] as u32);
+    let pixels = unsafe { std::slice::from_raw_parts_mut(ptr as *mut u32, len / 4) };
+    let stride_u32 = stride / 4;
+    for y in 0..(ACCENT_BAR_HEIGHT as usize).min(height as usize) {
+        for x in 0..width as usize {
+            pixels[y * stride_u32 + x] = ember;
+        }
+    }
+    unsafe {
+        libc::munmap(ptr, len);
+    }
+    Ok(())
+}
+
 /// Read the composited pixels back out of a dmabuf: export the swapchain
 /// buffer, mmap its PRIME fd (a dumb-backed dma-buf, so the fd is
 /// mappable — the same mapping PixmanRenderer uses to render into it),
@@ -561,7 +619,9 @@ fn build_drm_backend() -> Result<(DrmBackend, DrmDeviceNotifier, Output, u32, u3
 
 impl DrmBackend {
     /// Render one composited frame through the DrmCompositor (the M2
-    /// session's tiled windows, collected from the session state), read the
+    /// session's tiled windows, collected from the session state), paint
+    /// the ember accent bar into the swapchain buffer (compositor chrome
+    /// the element list cannot carry — see `paint_bar_dmabuf`), read the
     /// composited swapchain buffer back into RGBA8, queue the frame for
     /// scanout, and write the PNG. The page-flip event that proves the
     /// frame reached the display arrives asynchronously and is handled by
@@ -584,14 +644,16 @@ impl DrmBackend {
                 FrameFlags::empty(),
             )
             .map_err(|e| format!("DrmCompositor::render_frame: {e:?}"))?;
-        // True screenshot: read the composited swapchain buffer back
-        // through its dmabuf export before it is queued.
+        // True screenshot: paint the accent bar into the scanout buffer,
+        // then read the composited swapchain buffer back through its
+        // dmabuf export before it is queued.
         let rgba = match &result.primary_element {
             PrimaryPlaneElement::Swapchain(elem) => {
                 let buffer = elem.buffer();
                 let dmabuf = buffer
                     .export()
                     .map_err(|e| format!("dmabuf export of swapchain buffer: {e:?}"))?;
+                paint_bar_dmabuf(&dmabuf, self.width, self.height)?;
                 readback_dmabuf(&dmabuf, self.width, self.height)?
             }
             PrimaryPlaneElement::Element(_) => {
