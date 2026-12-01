@@ -299,6 +299,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "draclock"
+version = "0.1.0"
+dependencies = [
+ "dracaccount",
+ "dracpam",
+ "fontdue",
+ "image",
+]
+
+[[package]]
 name = "draclog"
 version = "0.1.0"
 dependencies = [

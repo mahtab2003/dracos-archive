@@ -1,0 +1,25 @@
+[package]
+name = "draclock"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "dracOS lock screen (draclock) — layer-shell lock, dracpam unlock"
+
+[[bin]]
+name = "draclock"
+path = "src/main.rs"
+
+[lib]
+name = "draclock"
+path = "src/lib.rs"
+
+[dependencies]
+dracpam = { path = "../dracpam" }
+# The selftest bin builds its fixture root the same way the lib tests
+# do (hash_password / today_days); the lib itself needs it only in
+# tests, but the bin needs it at runtime.
+dracaccount = { path = "../dracaccount" }
+# Text rendering (design D8): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }

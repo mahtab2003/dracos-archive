@@ -440,6 +440,61 @@ slower — adopting KVM there is a follow-up, not a re-run).
 `clear()` on attempt — best-effort only, the bytes may linger in
 freed heap (no `zeroize` dep yet); recorded, not hidden.
 
+## 3.5. M5 recipe (draclock, three steps)
+
+**Step 1 — crate + offscreen lock-screen render + dracpam auth (this
+run):** `crates/draclock` (lib + `draclock --selftest` bin). No
+Wayland code yet: the lock screen is rendered offscreen into an owned
+CPU buffer exactly like M4 step 1, so layout, text, auth and the
+lock-state machine are proven before any compositor work.
+`LockState` (locked user, password buffer, error state, failed-attempt
+counter + cooldown lockout, `LockReason`: Manual / Idle(minutes) /
+Suspend) + `render()` (dark `#1a1a1a` background, 8 px ember bar,
+centred "Locked" title, locked-user display name, lock-reason line,
+password field with `*` mask, ember "Unlock failed" error line,
+failed-attempt count, hint) + `LockAuth` over dracpam
+(`authenticate("draclock", …)` + `acct_mgmt`; any failure surfaces
+only the generic "Unlock failed", never the dracpam detail; the
+password buffer is cleared on every attempt). The ONLY transition to
+`unlocked` is a successful `attempt_auth` — there is no public
+`unlock()` and no keystroke path around auth; the tests prove that by
+exercising every public mutator. Auth needs a **`draclock` service in
+`dracpam.conf`** (auth + account stacks mirroring `dracgreeter`,
+including `pam_nologin`; NO session stack — unlocking returns to the
+session that is already open, it does not open a new one; no
+`pam_drackey` session-open either, the vault was unlocked at login).
+Text via **fontdue 0.9** + DejaVu Sans loaded from a path at runtime
+(never embedded). Gate evidence: `--selftest` renders locked + error
+PNGs (1280x720, pixel-validated: ember bar, "Locked" title present,
+error line ember and present only in the error frame, mask dots grow
+with input) + lib unit tests incl. auth against a fixture root
+(correct / wrong / locked / unknown user), cooldown lockout after 5
+consecutive failures, and the no-bypass property.
+**Step 2 — layer-shell client + compositor grab:** draclock binds
+`zwlr_layer_shell_v1` (wayland-protocols-wlr 0.3.12, same as the
+greeter), layer `Overlay`, exclusive zone 0, keyboard interactivity
+`Exclusive`; dracwm gains a grab mode: while the lock layer is mapped
+the seat's keyboard AND pointer focus are pinned to it (no other
+surface receives input, no other surface can be raised above it —
+the lock layer is always topmost), and the compositor refuses to
+unmap it except via the lock client's own exit after a successful
+unlock. Live test = lock maps over a running `--session-test`
+session, synthetic input to other windows is dropped, correct
+password → `LOCK-UNLOCK-OK` + layer unmaps + session windows receive
+input again. **Step 3 — dracinit wiring + QEMU guest:** dracinit gains
+a `lock` trigger (idle timer + suspend signal → start
+`draclock.service` for the session user; the greeter's one-shot
+limitation from M4 step 3 is M5 territory — after logout the greeter
+re-spawns, after lock the session resumes). Guest proof:
+`dracwm --lock-test-drm` in the QEMU virtio-gpu guest (same state
+machine as the headless lock test, through the DrmCompositor).
+**Step-1 debt (recorded, not hidden):** the real input grab is
+compositor work (step 2) — step 1 proves the state machine only;
+password `clear()` only, no zeroize (same as the greeter); no
+idle-timer or suspend wiring yet (step 3); the lock screen is
+single-user by design (it locks a running session, it never lists
+users — that is the greeter's job).
+
 ## 4. Risks & known unknowns
 
 - **Smithay 0.7 API churn:** the headless-backend API moved between 0.5 and
