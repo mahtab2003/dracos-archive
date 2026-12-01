@@ -113,7 +113,114 @@ commit 2eb590d). All build/test on the VPN VPS 129.151.46.67 only.
     commit hash); local commit, no remote, no push. Sync the tree
     to the VPS at the end of the run's work.
 
-## 4. Debt carried into Phase 13
+## 4. M2 recipe (this run — step 1, skeletons)
+
+Everyday apps I: Calculator + Text Editor GUI. Offscreen render
+first (D1); the live xdg-shell clients are M2 step 2, not this
+run. Ubuntu counterparts (D8): Calculator ↔ GNOME Calculator,
+Text Editor ↔ GNOME Text Editor (gedit lineage). Deliberate
+omissions recorded now: basic mode only — no scientific functions,
+no history, no unit conversion (Calculator); single file, no tabs,
+no syntax highlighting, no find UI yet (the `dracedit` find model
+exists; the UI is later work) (Editor).
+
+### M2a. `draccalc-gui`
+
+1. **Crate:** `crates/draccalc-gui`, workspace member; deps
+   `dractheme`, `fontdue`, `image` only (the engine is pure std).
+2. **Engine (pure, unit-testable, no render):** `pub fn eval(expr:
+   &str) -> Result<f64, CalcError>` — recursive descent:
+   expr := term (('+'|'-') term)*, term := factor
+   (('*'|'/'|'%') factor)*, factor := ('-'|'+') factor |
+   primary ('^' factor)?, primary := number | '(' expr ')'.
+   `CalcError`: Empty, UnexpectedChar(char), UnexpectedEnd,
+   MismatchedParens, DivisionByZero, NotFinite. Numbers are
+   decimal f64; `%` is remainder; `^` is power, right-associative.
+   `pub fn format_result(v: f64) -> String` — up to 10 decimals,
+   trailing zeros trimmed, integers shown without a point.
+3. **State:** `CalcState { expr: String, result: Option<String>,
+   error: Option<String>, just_evaluated: bool }` + `CalcKey`
+   (Digit(char), Dot, Op(char), LParen, RParen, Equals, Clear,
+   ClearEntry, Backspace, Negate). Typing a digit/dot after `=`
+   starts a fresh expression; typing an operator continues from
+   the result. `=` on an empty or error expression is a no-op
+   with a status message, never a panic. Division by zero is an
+   honest `Error: division by zero` line, never a crash.
+4. **Click model:** 4×5 button grid `[C ( ) /] [7 8 9 *] [4 5 6 -]
+   [1 2 3 +] [0 . % =]`; `pub fn button_at(x: u32, y: u32) ->
+   Option<CalcKey>` hit-tests the grid geometry (the live client
+   maps pointer clicks through it; the geometry is unit-tested
+   here). `=` is the accent-filled button; operators are
+   field-colour with accent text.
+5. **Render:** ember bar, "Calculator" title, display field
+   (expression, right-aligned, truncated from the start), result
+   line, error line when set, button grid, footer with the key
+   hints. Frame 1280×720.
+6. **Tests (lib ≥ 14):** eval of each operator, precedence,
+   parentheses, unary minus, power associativity, division by
+   zero, empty, mismatched parens, bad char, result formatting
+   (1/3, 2.0, 0.1+0.2); state machine (digit-after-=, operator
+   continues, Clear/ClearEntry/Backspace/Negate, error clears on
+   next digit); `button_at` maps every grid cell + outside →
+   None; frame pixels (bar, display text, `=` button accent).
+7. **Selftest (`--selftest`):** three frames — `2+3*4` (= 14),
+   `(10-4)/3` (= 2), `1/0` (error line) — PNGs + pixel
+   validation, `CALC-SELFTEST-OK`.
+
+### M2b. `dracedit-gui`
+
+1. **Crate:** `crates/dracedit-gui`, workspace member; deps
+   `dractheme`, `dracedit`, `fontdue`, `image`.
+2. **State:** `EditorGui { editor: dracedit::Editor, status:
+   String, load_error: Option<String> }` — the buffer IS the
+   `dracedit` model (D5): atomic save, changed-on-disk refusal,
+   read-only banner, binary refusal at open (a binary file
+   yields `load_error`, never a rendered buffer). `pub fn
+   open(path) -> EditorGui`; `pub fn save(&mut self) ->
+   Result<(), String>` mapping the model's io errors to
+   human lines ("saved", "save refused: file changed on disk",
+   "save refused: read-only"). `EditKey`: Char(char),
+   Backspace, Delete, Left, Right, Up, Down, Home, End,
+   PageUp, PageDown, Enter, Save, Undo. `apply_key` drives the
+   model (`ensure_visible` with the frame's visible-line count
+   after every move); the cursor is never left outside the
+   buffer. A status message records the last action
+   (saved/refused/undo).
+3. **Render:** ember bar, "Text Editor" title, path line
+   (truncated from the start) + `●` dirty marker + `READ-ONLY`
+   banner when `editor.read_only`, up to 22 text lines at 20 px
+   (line numbers in the gutter, muted), cursor as an accent
+   block on the cursor cell, status line, fixed footer with key
+   hints (`Ctrl+S save · Ctrl+Z undo · Esc close`). Frame
+   1280×720. Long lines truncate at the frame edge (no
+   horizontal scroll in step 1 — recorded as debt).
+4. **Tests (lib ≥ 12):** open a text file (content + cursor at
+   0,0), open a missing file (empty buffer, path kept), open a
+   binary file (load_error set), type + save round-trips through
+   the real file (atomic: mode preserved), save refuses after
+   an external edit (changed-on-disk), save refuses a read-only
+   file, undo restores, cursor clamp at buffer ends, page keys
+   move `top`, frame pixels (bar, title, text line, cursor
+   block, read-only banner).
+5. **Selftest (`--selftest`, `--file PATH`):** fixture file
+   (3 lines + a long line); frames — initial, after typing +
+   cursor move, read-only file (banner) — PNGs + pixel
+   validation, `EDIT-SELFTEST-OK`.
+6. **Regression:** the two new crates only; `dracdesk` /
+   `dracwm` untouched, so no live regression is owed this run.
+   Full workspace suite re-runs at the M7 gate.
+
+NEW debt (M2 step 1): the `dracedit` conflict check compares
+mtimes, and this filesystem's mtime granularity is ~1 ms
+(probed on the VPS: two writes 1,000,014 ns apart) — an
+external edit landing in the same tick as the open/save is
+not detected and a save would silently overwrite it. A
+content-hash check would close the window; later work. The
+GUI test sleeps 10 ms before the external rewrite (the
+`dracedit` lib's own pattern) so the refusal is exercised
+deterministically.
+
+## 5. Debt carried into Phase 13
 
 - glibc 2.44 has 5 CVEs (upgrade to 2.45 is maintenance debt);
   zstd CVE-2026-124851 (upgrade to 1.6.0 is top maintenance item).

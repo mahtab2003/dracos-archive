@@ -220,6 +220,15 @@ name = "dracbuild"
 version = "0.1.0"
 
 [[package]]
+name = "draccalc-gui"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "fontdue",
+ "image",
+]
+
+[[package]]
 name = "dracdesk"
 version = "0.1.0"
 dependencies = [
@@ -262,6 +271,16 @@ name = "dracedit"
 version = "0.1.0"
 dependencies = [
  "dractui",
+]
+
+[[package]]
+name = "dracedit-gui"
+version = "0.1.0"
+dependencies = [
+ "dracedit",
+ "dractheme",
+ "fontdue",
+ "image",
 ]
 
 [[package]]

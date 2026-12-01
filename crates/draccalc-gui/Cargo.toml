@@ -1,0 +1,26 @@
+[package]
+name = "draccalc-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical calculator (draccalc-gui) — real arithmetic engine, keyboard + click model, offscreen render first; no scientific mode yet (Phase 13 M2 step 1)"
+
+[[bin]]
+name = "draccalc-gui"
+path = "src/main.rs"
+
+[lib]
+name = "draccalc_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Live xdg-shell client (M2 step 2) will add wayland-client +
+# wayland-protocols + xkbcommon + libc here, as the Phase 12 apps did.
+
+[dev-dependencies]

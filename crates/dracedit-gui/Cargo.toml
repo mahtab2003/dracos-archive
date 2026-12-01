@@ -1,0 +1,27 @@
+[package]
+name = "dracedit-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical text editor (dracedit-gui) — real dracedit buffer (atomic save, conflict refusal, read-only banner), offscreen render first; single file, no tabs or syntax highlighting yet (Phase 13 M2 step 1)"
+
+[[bin]]
+name = "dracedit-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracedit_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+dracedit = { path = "../dracedit" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Live xdg-shell client (M2 step 2) will add wayland-client +
+# wayland-protocols + xkbcommon + libc here, as the Phase 12 apps did.
+
+[dev-dependencies]
