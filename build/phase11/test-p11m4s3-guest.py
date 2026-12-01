@@ -91,7 +91,14 @@ class Guest:
         if os.path.exists(SOCK):
             os.unlink(SOCK)
         cmd = [
-            QEMU, "-m", "512",
+            # KVM is REQUIRED, not an optimisation: without it QEMU
+            # falls back to TCG and the guest CPU runs ~10-20x slower
+            # than the host — the greeter's CPU-bound startup (2x
+            # password hash + font parse) and first render then exceed
+            # the 20 s layer-map timeout (guest runs 1-2 + probe 4,
+            # 2026-12-01). -enable-kvm fails loudly when /dev/kvm is
+            # unavailable instead of silently emulating.
+            QEMU, "-enable-kvm", "-cpu", "host", "-m", "512",
             "-kernel", KERNEL,
             "-initrd", self.initrd,
             "-append", "console=ttyS0 panic=-1",

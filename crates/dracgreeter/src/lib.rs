@@ -559,6 +559,35 @@ mod tests {
         );
     }
 
+    /// Regression (Phase 11 M4 step 3): `render_sized` must complete
+    /// at the DRM guest size 1024x768 — the QEMU virtio-gpu guest run
+    /// hung in paint() at that size (greeter state R, burning CPU, no
+    /// shm file created, 20 s layer-map timeout). A hang here fails
+    /// this test by timeout instead of silently wedging the guest.
+    #[test]
+    fn render_sized_completes_at_guest_sizes() {
+        let font = test_font();
+        let st = GreeterState::new(vec![
+            User {
+                name: "alice".into(),
+                display: "Alice Liddell".into(),
+            },
+            User {
+                name: "locked".into(),
+                display: "Locked".into(),
+            },
+        ]);
+        for (w, h) in [(1024, 768), (1280, 720), (800, 600)] {
+            let f = render_sized(&st, &font, w, h);
+            assert_eq!((f.width, f.height), (w, h));
+            assert_eq!(f.pixel(w / 2, 4), EMBER, "{w}x{h}: ember bar missing");
+            assert!(
+                f.count_in(CARD, w / 2 - 200, 140, w / 2 + 200, 540) > 0,
+                "{w}x{h}: card missing"
+            );
+        }
+    }
+
     #[test]
     fn render_bar_and_background() {
         let font = test_font();

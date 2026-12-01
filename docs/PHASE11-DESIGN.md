@@ -383,7 +383,42 @@ Host proof: the greeter test gains a handoff check (auth →
 `GREETER-HANDOFF` → session request verified: magic, user=alice,
 mode 0600). Guest proof: `dracwm --greeter-test-drm` in the QEMU
 virtio-gpu guest (same state machine as the headless greeter test,
-through the DrmCompositor). **Not yet proven:** the full
+through the DrmCompositor). **DONE 2026-12-01 (guest run 3, 21/21,
+`DRM-GREETER-TEST-OK`):** host greeter test `SESSION-TEST-OK` with
+handoff verified; lib tests dracinit 49/49 + dracgreeter 10/10 +
+dracwm 12/12, fmt 0; M2 session + selftest regression green; guest
+frame `frame-m4-greeter-drm.png` md5 `4610984b…` (1024x768, 213
+colours, ember 8,352 px = bar 8,192 + tick 160) pixel-verified +
+visually inspected (title, Alice selected, 28 `*` dots, hint line);
+host DRM run also green (`DRM-GREETER-TEST-OK` at 1280x800, page
+flip confirmed, frame md5 `3a860031…`). **Two real bugs found and
+fixed on the way to green:** (1) the guest image shipped NO
+`/usr/share/X11/xkb`, so libxkbcommon could not compile the
+default keymap and dracwm segfaulted inside libxkbcommon at seat
+keyboard creation — the packager now copies the 4.1M xkb database
+into the guest (host xkb-data 2.33; from-source xkb-data is M7
+debt, like the `.so` closures); the xkbtest probe proved the fix
+(ctx/keymap/state all non-null, `XKB-GUEST-OK`). (2) The guest
+drivers ran QEMU WITHOUT `-enable-kvm`, so the guest ran under
+TCG at ~10-20x slowdown: the greeter's CPU-bound startup (2x
+password hash + font parse) and first render then exceeded the
+20 s layer-map timeout — guest runs 1-2 failed with the greeter
+alive in state R but never painting (probe 4 caught it mid-startup,
+no shm file created), while `render_sized` at 1024x768 completes
+in 2.5 s on the host (new regression test
+`render_sized_completes_at_guest_sizes`). All three Phase 11
+guest drivers now pass `-enable-kvm -cpu host` (`/dev/kvm`
+exists, ubuntu is in the `kvm` group; the flag fails loudly when
+KVM is unavailable instead of silently emulating). **Probe
+artifacts, not product bugs:** a backgrounded dracwm never spawns
+a connecting greeter (probe v1: `ListeningSocketSource:
+RuntimeDirNotSet` — the probe had skipped the driver's
+`XDG_RUNTIME_DIR=/tmp` export; probe v2 then showed the greeter
+never connecting in background mode at all — the foreground run
+is the supported path, same as the driver); the package script's
+plain `rm -rf` could not clear root-owned staging (now `sudo -n
+rm -rf`, which also removes the stray `rootfs-p11m4s3/x86_64`
+the failed re-run had created). **Not yet proven:** the full
 dracinit-driven login in the guest (dracinit starts the greeter
 service, the user types the password on a real keyboard, the
 session starts) — that needs a libinput keyboard backend in dracwm
@@ -395,7 +430,12 @@ everything up to the keyboard.
 `dracsession` execs `~/.dracsession` with no session-command
 allowlist (a later phase defines the desktop session properly);
 the greeter is one-shot per boot (no re-spawn after logout — M5
-lock-screen territory).
+lock-screen territory). **NEW debt (this step):** smithay /
+xkbcommon segfault instead of erroring when the xkb database is
+absent — dracOS must always ship `/usr/share/X11/xkb` (a base
+system file, not a test-only package); the Phase 2–10 QEMU guest
+drivers still run without KVM (their gates passed under TCG, only
+slower — adopting KVM there is a follow-up, not a re-run).
 **Open wart (step 1):** the password `String` is cleared with
 `clear()` on attempt — best-effort only, the bytes may linger in
 freed heap (no `zeroize` dep yet); recorded, not hidden.

@@ -15,6 +15,11 @@
 #   /usr/bin/dracgreeter   — stripped layer-shell login screen
 #   /usr/bin/dracsession   — session setup (runtime dir + session exec)
 #   /usr/share/fonts/.../DejaVuSans.ttf — the greeter's font (path-loaded)
+#   /usr/share/X11/xkb — xkb keymap database (M4 step 3 fix: without it
+#     libxkbcommon cannot compile the default keymap and dracwm
+#     segfaults inside libxkbcommon when the seat keyboard is created;
+#     4.1M, Ubuntu xkb-data 2.33 — from-source xkb-data is M7 debt,
+#     like the GUI .so closures above)
 #   /etc/dracpam.conf      — current repo config (carries the
 #                            `dracgreeter` service; the p8 copy predates it)
 #   /etc/dracinit/services/graphical-session.service + dracgreeter.service
@@ -46,14 +51,18 @@ for b in target/debug/dracinit target/debug/dracwm target/debug/dracgreeter targ
 done
 [ -f crates/dracpam/dracpam.conf ] || { echo "FAIL: crates/dracpam/dracpam.conf missing"; exit 1; }
 [ -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ] || { echo "FAIL: DejaVuSans.ttf missing on host"; exit 1; }
+[ -d /usr/share/X11/xkb ] || { echo "FAIL: /usr/share/X11/xkb missing on host"; exit 1; }
 for u in etc/dracinit/services/graphical-session.service etc/dracinit/services/dracgreeter.service; do
   [ -f "$u" ] || { echo "FAIL: $u missing"; exit 1; }
 done
 which cpio gzip readelf strip sudo >/dev/null 2>&1 || { echo "FAIL: cpio/gzip/readelf/strip/sudo missing"; exit 1; }
 sudo -n true 2>/dev/null || { echo "FAIL: passwordless sudo unavailable"; exit 1; }
 
-# 1. Copy the base staging (sudo: staging holds root-owned dirs).
-rm -rf "$STAGE"
+# 1. Copy the base staging (sudo: staging holds root-owned dirs, so a
+#    plain rm cannot clear a previous staging — the 08:30 re-run failed
+#    exactly here, then cp -a copied the base INTO the stale staging
+#    as rootfs-p11m4s3/x86_64).
+sudo -n rm -rf "$STAGE" || { echo "FAIL: cannot clear staging $STAGE"; exit 1; }
 sudo -n cp -a "$SRC" "$STAGE" || { echo "FAIL: cp -a staging"; exit 1; }
 echo "staging copied: $(du -sh "$STAGE" | cut -f1)"
 
@@ -136,6 +145,18 @@ if [ -f build/phase11/xkbtest ]; then
 else
   echo "diagnostic xkbtest absent (skipped)"
 fi
+
+# 7c. xkb keymap database (M4 step 3 fix): libxkbcommon compiles the
+# default keymap from /usr/share/X11/xkb (rules + symbols + types +
+# compat + keycodes + geometry). The guest has none, so dracwm's seat
+# keyboard creation segfaulted inside libxkbcommon (guest run 1:
+# "xkbcommon: ERROR: failed to add default include path" then
+# segfault at 0 in libxkbcommon.so.0). A real dracOS install ships
+# this database as part of the base system; the host copy is Ubuntu
+# xkb-data 2.33 — a from-source xkb-data build is Phase 11 M7 debt.
+sudo -n mkdir -p "$STAGE/usr/share/X11"
+sudo -n cp -a /usr/share/X11/xkb "$STAGE/usr/share/X11/xkb"
+echo "xkb data packaged: $(du -sh "$STAGE/usr/share/X11/xkb" | cut -f1)"
 
 # 8. Repack (same sudo cpio pattern as build-rootfs-p8.sh).
 ( sudo -n sh -c "cd \"$STAGE\" && find . -print0 | cpio --null -o --format=newc" 2>"$LOG.cpio" | gzip -9 > "$OUT" )
