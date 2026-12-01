@@ -366,6 +366,13 @@ pub fn run_drm_test() -> Result<(), String> {
 pub const DRM_SESSION_FRAME1: &str = "frame-m3-drm-session.png";
 pub const DRM_SESSION_FRAME2: &str = "frame-m3-drm-session-after-unmap.png";
 
+/// PNG evidence files for the DRM greeter test (M4 step 3): the
+/// composited greeter frame (frame 1). Frame 2 is never rendered in
+/// Greeter mode — the test ends after auth + handoff, it has no
+/// after-unmap phase — but the config still names it.
+pub const DRM_GREETER_FRAME1: &str = "frame-m4-greeter-drm.png";
+pub const DRM_GREETER_FRAME2: &str = "frame-m4-greeter-drm-after.png";
+
 /// The concrete DrmCompositor type for the dumb-buffer backend:
 /// `DumbAllocator` swapchain, `DrmDeviceFd` as the framebuffer exporter
 /// (smithay implements `ExportFramebuffer<DumbBuffer>` for the device fd
@@ -725,7 +732,41 @@ pub fn run_drm_session_test() -> Result<(), String> {
         client_exit_after: 110,
         drm: Some((backend, notifier)),
         mode: TestMode::Session,
+        handoff_dir: None,
     })?;
     println!("DRM-SESSION-TEST-OK");
+    Ok(())
+}
+
+/// Run the M4 step-3 greeter test through the DRM backend (QEMU
+/// virtio-gpu guest path): the same greeter state machine as the
+/// headless `--greeter-test` — layer-shell map, synthetic password,
+/// composited frame validation, Enter, GREETER-AUTH-OK, session
+/// request verification — rendered through the DrmCompositor onto the
+/// real KMS output, with a page flip proving the greeter frame
+/// reached scanout. The handoff directory is the same deterministic
+/// scratch dir as the headless run, so the guest driver can read the
+/// request file after the run. Returns Ok on
+/// `DRM-GREETER-TEST-OK`.
+pub fn run_greeter_test_drm() -> Result<(), String> {
+    let (backend, notifier, output, width, height) = build_drm_backend()?;
+    println!("DRM-GREETER-START {width}x{height}");
+    let handoff_dir = std::env::temp_dir().join("dracgreeter-handoff");
+    let _ = std::fs::remove_dir_all(&handoff_dir);
+    std::fs::create_dir_all(&handoff_dir)
+        .map_err(|e| format!("cannot create handoff dir {}: {e}", handoff_dir.display()))?;
+    println!("GREETER-HANDOFF-DIR={}", handoff_dir.display());
+    run_session(SessionConfig {
+        width,
+        height,
+        output,
+        frame1_png: DRM_GREETER_FRAME1,
+        frame2_png: DRM_GREETER_FRAME2,
+        client_exit_after: 110,
+        drm: Some((backend, notifier)),
+        mode: TestMode::Greeter,
+        handoff_dir: Some(handoff_dir),
+    })?;
+    println!("DRM-GREETER-TEST-OK");
     Ok(())
 }

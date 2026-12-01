@@ -119,6 +119,7 @@ extern "C" {
     fn waitpid(pid: pid_t, status: *mut c_int, options: c_int) -> pid_t;
     fn setsid() -> pid_t;
     fn getpid() -> pid_t;
+    fn geteuid() -> uid_t;
     fn kill(pid: pid_t, sig: c_int) -> c_int;
     fn signal(signum: c_int, handler: usize) -> usize;
     fn sync();
@@ -142,6 +143,7 @@ extern "C" {
     fn tcgetattr(fd: c_int, termios: *mut Termios) -> c_int;
     fn tcsetattr(fd: c_int, action: c_int, termios: *const Termios) -> c_int;
     fn chroot(path: *const c_char) -> c_int;
+    fn chown(path: *const c_char, owner: uid_t, group: gid_t) -> c_int;
     fn mknod(path: *const c_char, mode: mode_t, dev: dev_t) -> c_int;
     fn sethostname(name: *const c_char, len: usize) -> c_int;
 }
@@ -355,6 +357,11 @@ pub fn do_getpid() -> pid_t {
     unsafe { getpid() }
 }
 
+/// The effective uid of this process.
+pub fn do_geteuid() -> uid_t {
+    unsafe { geteuid() }
+}
+
 pub fn do_kill(pid: pid_t, sig: c_int) -> io::Result<()> {
     let r = unsafe { kill(pid, sig) };
     if r == 0 {
@@ -440,6 +447,21 @@ pub fn do_setuid(uid: uid_t) -> io::Result<()> {
 
 pub fn do_setgid(gid: gid_t) -> io::Result<()> {
     let r = unsafe { setgid(gid) };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(last_error())
+    }
+}
+
+/// `chown(path, owner, group)` — change a path's owner and group.
+/// Used by the session handoff (Phase 11 M4 step 3) for the handoff
+/// directory and the per-user runtime directory.
+pub fn do_chown(path: &str, owner: uid_t, group: gid_t) -> io::Result<()> {
+    use std::ffi::CString;
+    let p = CString::new(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in chown path"))?;
+    let r = unsafe { chown(p.as_ptr(), owner, group) };
     if r == 0 {
         Ok(())
     } else {

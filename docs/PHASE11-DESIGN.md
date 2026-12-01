@@ -356,11 +356,46 @@ layer `Background`, exclusive zone 0, keyboard interactivity
 `Exclusive`; dracwm gains `WlrLayerShellState` so the greeter can
 bind it; live test = greeter maps fullscreen under `--session-test`
 and receives keyboard focus. **DONE 2026-12-01 (greeter test6, EXIT=0):** layer `Background`, namespace `dracgreeter`, mapped 1280x720, keyboard focus → layer, 28 keys echoed (test passphrase "correct horse battery staple"), 29 layer commits, frame 1 validated, Enter → `GREETER-AUTH-OK user=alice`; regression green (M2 session test `SESSION-TEST-OK`, selftest `SELFTEST-OK`); live frame `build/phase11/frame-m4-greeter-live.png` md5 872178ce….
-**Step 3 — session handoff + QEMU guest:** after auth, the greeter
-signals dracinit (service control, D6 — the greeter never execs a
-session itself, never runs as root); package dracgreeter + DejaVu
-into the guest rootfs (from-source GUI-lib sysroot build is M7
-debt) and run the greeter in the QEMU virtio-gpu guest.
+**Step 3 — session handoff + QEMU guest (in progress, this run):**
+the handoff is a request file, not the root-only control socket
+(the greeter cannot speak it — see
+`crates/dracinit/src/session.rs` for the protocol + security model):
+`dracos-session-request 1` + `user=` + `pid=` + `time=`, written
+atomically by the greeter at mode 0600 into `/run/dracgreeter`
+(dracinit creates the dir at boot, owned by the greeter's uid, mode
+0700 — the greeter cannot create dirs under `/run` itself), and
+read + validated + consumed by dracinit only when the greeter
+service stops running (Running → Done transition watched in the
+supervision loop, so an exit inside a `stop_service` call is still
+seen; a missing file means "no login", not an error). The reader
+refuses symlinks, wrong owner (must be the greeter's uid), wrong
+mode, stale/future timestamps (> 300 s), and non-loginable users
+(uid < 1000, nologin/false shell, unknown). On success dracinit
+starts `graphical-session.service` with `ExecStart` rewritten in
+memory to `/usr/bin/dracsession <user>` (the shipped unit's
+placeholder has no user and fails by design); `dracsession` creates
+`/run/user/<uid>` (0700) and execs `~/.dracsession` as the user when
+present, else exits 0 (`SESSION-SETUP-OK`). The supervisor table
+now holds ALL loaded service units, not just the boot closure
+(only closure units start at boot — the old
+`control_dispatch` limitation is fixed, not worked around).
+Host proof: the greeter test gains a handoff check (auth →
+`GREETER-HANDOFF` → session request verified: magic, user=alice,
+mode 0600). Guest proof: `dracwm --greeter-test-drm` in the QEMU
+virtio-gpu guest (same state machine as the headless greeter test,
+through the DrmCompositor). **Not yet proven:** the full
+dracinit-driven login in the guest (dracinit starts the greeter
+service, the user types the password on a real keyboard, the
+session starts) — that needs a libinput keyboard backend in dracwm
+(no input backend exists yet; all input so far is synthetic) and
+dracwm's persistent `--session` mode (no run-forever mode exists
+yet) plus the `dracwm.service` unit; the guest run proves
+everything up to the keyboard.
+**Step-3 debt:** greeter full-frame repaint per keystroke (carried);
+`dracsession` execs `~/.dracsession` with no session-command
+allowlist (a later phase defines the desktop session properly);
+the greeter is one-shot per boot (no re-spawn after logout — M5
+lock-screen territory).
 **Open wart (step 1):** the password `String` is cleared with
 `clear()` on attempt — best-effort only, the bytes may linger in
 freed heap (no `zeroize` dep yet); recorded, not hidden.

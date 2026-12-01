@@ -30,15 +30,17 @@ fn fail(msg: &str) -> ExitCode {
 }
 
 /// `dracgreeter --live [--root PATH] [--font PATH] [--fixture]
-/// [--exit-after SECS]`: the layer-shell client (live.rs). `--fixture`
-/// builds the lib-test fixture root (alice / "correct horse battery
-/// staple") so the compositor test can type a known-good password.
+/// [--handoff-dir PATH] [--exit-after SECS]`: the layer-shell client
+/// (live.rs). `--fixture` builds the lib-test fixture root (alice /
+/// "correct horse battery staple") so the compositor test can type a
+/// known-good password.
 fn run_live_mode(args: std::vec::IntoIter<String>) -> ExitCode {
     let mut live_args = live::LiveArgs {
         root: PathBuf::from("/"),
         font_path: default_font_path(),
         fixture: false,
         exit_after: 75,
+        handoff_dir: PathBuf::from(dracinit::session::HANDOFF_DIR),
     };
     let mut args = args;
     while let Some(a) = args.next() {
@@ -47,11 +49,14 @@ fn run_live_mode(args: std::vec::IntoIter<String>) -> ExitCode {
             "--root" => live_args.root = PathBuf::from(args.next().unwrap_or_default()),
             "--font" => live_args.font_path = PathBuf::from(args.next().unwrap_or_default()),
             "--fixture" => live_args.fixture = true,
+            "--handoff-dir" => {
+                live_args.handoff_dir = PathBuf::from(args.next().unwrap_or_default())
+            }
             "--exit-after" => {
                 live_args.exit_after = args.next().unwrap_or_default().parse().unwrap_or(75);
             }
             "--help" | "-h" => {
-                println!("usage: dracgreeter --live [--root PATH] [--font PATH] [--fixture] [--exit-after SECS]");
+                println!("usage: dracgreeter --live [--root PATH] [--font PATH] [--fixture] [--handoff-dir PATH] [--exit-after SECS]");
                 return ExitCode::SUCCESS;
             }
             other => return fail(&format!("unknown argument {other}")),

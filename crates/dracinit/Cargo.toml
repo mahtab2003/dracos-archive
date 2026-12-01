@@ -15,6 +15,10 @@ name = "dracinit"
 path = "src/bin/dracinit.rs"
 
 [[bin]]
+name = "dracsession"
+path = "src/bin/dracsession.rs"
+
+[[bin]]
 name = "dracgetty"
 path = "src/bin/dracgetty.rs"
 

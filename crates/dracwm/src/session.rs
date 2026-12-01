@@ -192,6 +192,9 @@ enum TestPhase {
     SendEnter,
     /// Greeter mode only: wait for GREETER-AUTH-OK.
     WaitAuth,
+    /// Greeter mode only (M4 step 3): wait for the session-request
+    /// file the greeter writes on auth, then verify it.
+    WaitHandoff,
     Done,
 }
 
@@ -212,6 +215,9 @@ struct TestState {
     /// Greeter mode: evdev keycodes left to type, one per tick.
     greeter_keys: Vec<u32>,
     greeter_key_index: usize,
+    /// Greeter mode (M4 step 3): the handoff directory the greeter
+    /// writes its session request into; verified in WaitHandoff.
+    handoff_dir: Option<std::path::PathBuf>,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -1175,9 +1181,11 @@ impl DracWm {
                     .any(|l| l.contains("GREETER-AUTH-OK"))
                 {
                     println!("SESSION-TEST: greeter authenticated");
-                    self.test.phase = TestPhase::Done;
-                    self.test.outcome = Some(TestOutcome::Ok);
-                    self.test.done = true;
+                    // Step 3: the greeter writes the session request
+                    // before it exits — verify the file, not just the
+                    // auth line.
+                    self.test.phase = TestPhase::WaitHandoff;
+                    self.test.phase_started = Instant::now();
                 } else if self
                     .test
                     .client_lines
@@ -1185,8 +1193,63 @@ impl DracWm {
                     .any(|l| l.contains("GREETER-AUTH-FAIL"))
                 {
                     self.fail("greeter reported auth failure".to_string());
+                } else if self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("GREETER-HANDOFF-FAIL"))
+                {
+                    self.fail("greeter could not write the session request".to_string());
                 } else if self.phase_timeout(10) {
                     self.fail("timeout waiting for greeter auth result".to_string());
+                }
+            }
+            TestPhase::WaitHandoff => {
+                let Some(dir) = self.test.handoff_dir.clone() else {
+                    self.fail("greeter test has no handoff directory configured".to_string());
+                    return;
+                };
+                let path = dir.join("session-request");
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => {
+                        // The request is the wire format dracinit's
+                        // reader validates (magic + user + pid + time);
+                        // the full validation (owner, mode, freshness,
+                        // loginable user) is covered by dracinit's
+                        // session unit tests — here the compositor
+                        // proves the greeter wrote a well-formed
+                        // request for the authenticated user.
+                        let mut lines = text.lines();
+                        let magic_ok = lines.next() == Some("dracos-session-request 1");
+                        let user_ok = text.lines().any(|l| l == "user=alice");
+                        let mode_ok = std::fs::metadata(&path)
+                            .map(|m| {
+                                use std::os::unix::fs::PermissionsExt;
+                                m.permissions().mode() & 0o777 == 0o600
+                            })
+                            .unwrap_or(false);
+                        if magic_ok && user_ok && mode_ok {
+                            println!(
+                                "SESSION-TEST: session request verified ({})",
+                                path.display()
+                            );
+                            self.test.phase = TestPhase::Done;
+                            self.test.outcome = Some(TestOutcome::Ok);
+                            self.test.done = true;
+                        } else {
+                            self.fail(format!(
+                                "session request malformed (magic={magic_ok} user={user_ok} mode0600={mode_ok}): {text:?}"
+                            ));
+                        }
+                    }
+                    Err(_) => {
+                        if self.phase_timeout(10) {
+                            self.fail(format!(
+                                "timeout waiting for session request at {}",
+                                path.display()
+                            ));
+                        }
+                    }
                 }
             }
             TestPhase::Done => {}
@@ -1228,6 +1291,9 @@ pub struct SessionConfig {
     pub drm: Option<(DrmBackend, DrmDeviceNotifier)>,
     /// Which client the test drives (xdg test client or greeter).
     pub mode: TestMode,
+    /// Greeter mode (M4 step 3): the handoff directory passed to the
+    /// greeter child and verified after auth; `None` for Session mode.
+    pub handoff_dir: Option<std::path::PathBuf>,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -1308,6 +1374,7 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Greeter => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
+            handoff_dir: config.handoff_dir.clone(),
             started: Instant::now(),
             phase_started: Instant::now(),
             client_lines: Vec::new(),
@@ -1372,7 +1439,20 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
     // cannot race the bind. Session mode spawns the xdg test client;
     // greeter mode spawns `dracgreeter --live --fixture` (same target
     // dir as this binary; both crates are built by the test command).
+    // Greeter mode also passes `--handoff-dir`: the greeter writes its
+    // session request there on auth (M4 step 3), and the test verifies
+    // it after GREETER-AUTH-OK.
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    let mut greeter_args = vec![
+        "--live".to_string(),
+        "--fixture".to_string(),
+        "--exit-after".to_string(),
+        config.client_exit_after.to_string(),
+    ];
+    if let Some(dir) = &config.handoff_dir {
+        greeter_args.push("--handoff-dir".to_string());
+        greeter_args.push(dir.to_string_lossy().into_owned());
+    }
     let (client_exe, client_args): (std::path::PathBuf, Vec<String>) = match config.mode {
         TestMode::Session => (
             exe.with_file_name("dracwm-test-client"),
@@ -1387,15 +1467,7 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 config.client_exit_after.to_string(),
             ],
         ),
-        TestMode::Greeter => (
-            exe.with_file_name("dracgreeter"),
-            vec![
-                "--live".to_string(),
-                "--fixture".to_string(),
-                "--exit-after".to_string(),
-                config.client_exit_after.to_string(),
-            ],
-        ),
+        TestMode::Greeter => (exe.with_file_name("dracgreeter"), greeter_args),
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
@@ -1480,6 +1552,7 @@ pub fn run_session_test() -> Result<(), String> {
         client_exit_after: 75,
         drm: None,
         mode: TestMode::Session,
+        handoff_dir: None,
     })
 }
 
@@ -1487,9 +1560,19 @@ pub fn run_session_test() -> Result<(), String> {
 /// --fixture` as a layer-shell client — the greeter maps fullscreen,
 /// receives keyboard focus, the compositor types the fixture password,
 /// the composited greeter frame is validated, Enter is sent, and the
-/// greeter must report GREETER-AUTH-OK. Returns Ok on
+/// greeter must report GREETER-AUTH-OK. Step 3 adds the handoff
+/// check: the greeter writes its session request into a scratch
+/// directory, and the test verifies the file (magic, user=alice,
+/// mode 0600) before declaring success. Returns Ok on
 /// `SESSION-TEST-OK`.
 pub fn run_greeter_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name) so the guest
+    // driver can find the request file too; cleaned before each run.
+    let handoff_dir = std::env::temp_dir().join("dracgreeter-handoff");
+    let _ = std::fs::remove_dir_all(&handoff_dir);
+    std::fs::create_dir_all(&handoff_dir)
+        .map_err(|e| format!("cannot create handoff dir {}: {e}", handoff_dir.display()))?;
+    println!("GREETER-HANDOFF-DIR={}", handoff_dir.display());
     let output = Output::new(
         "dracwm-0".to_string(),
         PhysicalProperties {
@@ -1514,5 +1597,6 @@ pub fn run_greeter_test() -> Result<(), String> {
         client_exit_after: 75,
         drm: None,
         mode: TestMode::Greeter,
+        handoff_dir: Some(handoff_dir),
     })
 }

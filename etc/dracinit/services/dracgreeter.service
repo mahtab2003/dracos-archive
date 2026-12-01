@@ -1,0 +1,22 @@
+[Unit]
+Description=dracOS Wayland login screen (dracgreeter)
+After=dracdev.service
+Wants=
+
+[Service]
+Type=simple
+# The greeter never runs as root (design D6): dracinit starts it as
+# the `drac` user. It needs the compositor's socket: WAYLAND_DISPLAY
+# names it, XDG_RUNTIME_DIR is where dracwm binds it (the
+# compositor's runtime dir; see dracwm.service when its persistent
+# mode lands — until then the greeter is started by the test
+# harness, not by this unit).
+User=drac
+Environment=WAYLAND_DISPLAY=dracwm-0
+Environment=XDG_RUNTIME_DIR=/run
+ExecStart=/usr/bin/dracgreeter --live --root / --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+Restart=no
+StandardOutput=journal
+
+[Install]
+WantedBy=

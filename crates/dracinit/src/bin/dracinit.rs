@@ -892,11 +892,102 @@ fn control_stop(services: &mut [RunningService], idx: usize, log: &Logger) -> co
     control::Reply::ok("stopped".to_string())
 }
 
+/// The greeter service whose exit signals a login (Phase 11 M4).
+pub const GREETER_SERVICE: &str = "dracgreeter.service";
+/// The session service started after a greeter handoff.
+pub const SESSION_SERVICE: &str = "graphical-session.service";
+
+/// Handle a clean greeter exit (Phase 11 M4 step 3): read, validate
+/// and consume the session request the greeter wrote, then start the
+/// graphical session for the authenticated user. The session unit's
+/// `ExecStart` is set in memory for this start only (`dracsession
+/// <user>`); the unit file ships a placeholder that fails without a
+/// user, so the service can never start a session for nobody.
+/// Failures are logged and no session starts — fail closed.
+fn handle_greeter_handoff(
+    services: &mut [RunningService],
+    accounts: &Accounts,
+    log: &Logger,
+    greeter_user: Option<&str>,
+) {
+    let Some(user) = greeter_user else {
+        log.error(
+            "dracinit",
+            "greeter handoff: dracgreeter.service has no User= — cannot verify the request owner",
+        );
+        return;
+    };
+    // No request file: the greeter exited without a login (an
+    // operator stop, a crash, or a timeout) — nothing to do, and
+    // not an error.
+    let request =
+        dracinit::session::request_path(std::path::Path::new(dracinit::session::HANDOFF_DIR));
+    if !request.exists() {
+        log.debug(
+            "dracinit",
+            "greeter exited with no session request — no session started",
+        );
+        return;
+    }
+    let user = match dracinit::session::read_session_request(
+        std::path::Path::new(dracinit::session::HANDOFF_DIR),
+        std::path::Path::new("/"),
+        user,
+    ) {
+        Ok(u) => u,
+        Err(e) => {
+            log.error("dracinit", &format!("greeter handoff rejected: {e}"));
+            return;
+        }
+    };
+    log.info(
+        "dracinit",
+        &format!("greeter handoff: authenticated user '{user}'"),
+    );
+    let Some(idx) = services.iter().position(|s| s.name() == SESSION_SERVICE) else {
+        log.error(
+            "dracinit",
+            "greeter handoff: graphical-session.service is not loaded — no session started",
+        );
+        return;
+    };
+    if services[idx].state == State::Running {
+        log.warn(
+            "dracinit",
+            "greeter handoff: a graphical session is already running — ignoring",
+        );
+        return;
+    }
+    let Some(svc) = services[idx].unit.service.as_mut() else {
+        log.error(
+            "dracinit",
+            "greeter handoff: graphical-session.service is not a service",
+        );
+        return;
+    };
+    svc.exec_start = vec!["/usr/bin/dracsession".to_string(), user.clone()];
+    services[idx].restarts.clear();
+    match start_service(&mut services[idx], accounts, log) {
+        StartResult::Started(pid) => log.info(
+            "dracinit",
+            &format!("graphical session started for '{user}' (pid {pid})"),
+        ),
+        StartResult::Finished => log.info(
+            "dracinit",
+            &format!("graphical session for '{user}' finished (exit 0)"),
+        ),
+        StartResult::Failed(e) => log.error(
+            "dracinit",
+            &format!("graphical session for '{user}' failed to start: {e}"),
+        ),
+    }
+}
+
 /// Dispatch one control request against the supervisor's service
-/// table. Only units in the boot closure are known here — a unit
-/// file that exists but is not wanted by the boot target cannot
-/// be started this way (debt: load all units into the table, not
-/// just the closure).
+/// table. Every loaded unit is known here (Phase 11 M4 step 3: the
+/// table holds all service units, not just the boot closure); only
+/// boot-closure units are started at boot, the rest wait for an
+/// explicit START or the greeter handoff.
 fn control_dispatch(
     services: &mut [RunningService],
     accounts: &Accounts,
@@ -1213,11 +1304,61 @@ fn main() -> ExitCode {
         .filter(|u| u.service.is_some())
         .map(RunningService::new)
         .collect();
-    log.info(
-        "dracinit",
-        &format!("starting {} service(s)", services.len()),
-    );
-    for rs in services.iter_mut() {
+    // Only the boot closure is started at boot; the count below is
+    // the boundary for the start loop.
+    let boot_count = services.len();
+    // Phase 11 M4 step 3: units outside the boot closure are still
+    // known to the supervisor — startable through the control
+    // channel and through the greeter handoff — but are never
+    // started at boot. (Previously only closure units were in the
+    // table at all; a unit file that existed but was not wanted by
+    // the boot target could not be started this way.)
+    for (name, unit) in units.iter() {
+        if unit.service.is_some() && !services.iter().any(|s| s.name() == name) {
+            services.push(RunningService::new(unit.clone()));
+        }
+    }
+    // Phase 11 M4 step 3: the greeter handoff directory. The greeter
+    // runs as a non-root user and cannot create a directory under
+    // `/run` itself, so dracinit creates it (owned by the greeter's
+    // uid, mode 0700) before any service starts. Absent or
+    // misconfigured greeter unit: skipped, and the handoff fails
+    // later with a clear error instead of silently.
+    if let Some(greeter) = units
+        .get(GREETER_SERVICE)
+        .and_then(|u| u.service.as_ref())
+        .and_then(|svc| svc.user.as_ref())
+    {
+        match accounts.passwd.get(greeter) {
+            Some(entry) => {
+                if let Err(e) = dracinit::session::create_handoff_dir(
+                    std::path::Path::new(dracinit::session::HANDOFF_DIR),
+                    entry.uid,
+                    entry.gid,
+                ) {
+                    log.error(
+                        "dracinit",
+                        &format!("cannot create greeter handoff directory: {e}"),
+                    );
+                } else {
+                    log.info(
+                        "dracinit",
+                        &format!(
+                            "greeter handoff directory {} ready (uid {})",
+                            dracinit::session::HANDOFF_DIR,
+                            entry.uid
+                        ),
+                    );
+                }
+            }
+            None => log.error(
+                "dracinit",
+                &format!("dracgreeter.service names unknown user '{greeter}'"),
+            ),
+        }
+    }
+    log.info("dracinit", &format!("starting {} service(s)", boot_count));
+    for rs in services.iter_mut().take(boot_count) {
         start_service(rs, &accounts, &log);
     }
 
@@ -1250,6 +1391,15 @@ fn main() -> ExitCode {
         }
     };
     // Supervision loop.
+    // Phase 11 M4 step 3: whether the greeter was running last
+    // iteration — a Running -> Done transition is the supervisor's
+    // signal that a login may have completed (the greeter writes
+    // the session request before exiting; the handler below acts
+    // only when a fresh, valid request exists, so an operator stop
+    // or a crash does nothing).
+    let mut greeter_was_running = services
+        .iter()
+        .any(|s| s.name() == GREETER_SERVICE && s.state == State::Running);
     loop {
         if SHUTDOWN_POWEROFF.load(Ordering::SeqCst) {
             log.info("dracinit", "SIGTERM received — shutting down (power off)");
@@ -1287,6 +1437,22 @@ fn main() -> ExitCode {
             }
         }
         reap(&mut services, &log);
+        // Phase 11 M4 step 3: the greeter stopped since the last
+        // iteration — check for a session handoff. This watches the
+        // service state, not reap's return, so an exit that happens
+        // inside a stop_service call is still seen.
+        let greeter_running_now = services
+            .iter()
+            .any(|s| s.name() == GREETER_SERVICE && s.state == State::Running);
+        if greeter_was_running && !greeter_running_now {
+            let greeter_user = services
+                .iter()
+                .find(|s| s.name() == GREETER_SERVICE)
+                .and_then(|s| s.unit.service.as_ref())
+                .and_then(|svc| svc.user.clone());
+            handle_greeter_handoff(&mut services, &accounts, &log, greeter_user.as_deref());
+        }
+        greeter_was_running = greeter_running_now;
         // Due restarts.
         let now = Instant::now();
         for rs in services.iter_mut() {

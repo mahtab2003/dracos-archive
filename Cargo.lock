@@ -262,6 +262,7 @@ name = "dracgreeter"
 version = "0.1.0"
 dependencies = [
  "dracaccount",
+ "dracinit",
  "dracpam",
  "fontdue",
  "image",

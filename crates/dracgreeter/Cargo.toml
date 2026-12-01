@@ -16,6 +16,9 @@ path = "src/lib.rs"
 [dependencies]
 dracpam = { path = "../dracpam" }
 dracaccount = { path = "../dracaccount" }
+# Session handoff (Phase 11 M4 step 3): after auth the greeter writes
+# the session request dracinit reads — dracinit owns the protocol.
+dracinit = { path = "../dracinit" }
 # Text rendering (design D8): fontdue + DejaVu Sans loaded from a path
 # at runtime — never embedded, never fontconfig.
 fontdue = "0.9"

@@ -1,0 +1,18 @@
+[Unit]
+Description=dracOS graphical session for one authenticated user
+After=dracgreeter.service
+Wants=
+
+[Service]
+Type=simple
+# The user is set by dracinit's greeter handoff (Phase 11 M4 step 3):
+# the supervisor rewrites ExecStart in memory to
+# `/usr/bin/dracsession <user>` before starting. The placeholder
+# below has no user on purpose — started by hand it fails with the
+# usage message instead of starting a session for nobody.
+ExecStart=/usr/bin/dracsession
+Restart=no
+StandardOutput=journal
+
+[Install]
+WantedBy=

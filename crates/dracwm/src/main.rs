@@ -58,6 +58,15 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.iter().any(|a| a == "--greeter-test-drm") {
+        return match dracwm::drm::run_greeter_test_drm() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("GREETER-TEST-DRM-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.iter().any(|a| a == "--drm-session-test") {
         return match dracwm::drm::run_drm_session_test() {
             Ok(()) => ExitCode::SUCCESS,
@@ -72,7 +81,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     eprintln!(
-        "usage: dracwm [--selftest | --session-test | --greeter-test | --drm-test | --drm-session-test | --version]"
+        "usage: dracwm [--selftest | --session-test | --greeter-test | --greeter-test-drm | --drm-test | --drm-session-test | --version]"
     );
     eprintln!("dracwm is the dracOS Wayland compositor; the session mode arrives in M2+.");
     ExitCode::FAILURE

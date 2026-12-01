@@ -6,8 +6,10 @@
 //! interactivity), renders the login screen from the lib's `render_sized`
 //! into a wl_shm buffer, and drives `GreeterState` from wl_keyboard
 //! events decoded through the xkbcommon keymap the compositor sends.
-//! On a successful auth it prints `GREETER-AUTH-OK` and exits 0 (the
-//! session handoff is step 3 — the greeter never execs a session itself).
+//! On a successful auth it writes the session request for dracinit
+//! (step 3 — the greeter never execs a session itself) and exits 0;
+//! if the request cannot be written the login is NOT claimed and the
+//! greeter exits 1 (fail closed: no session without a request).
 //!
 //! `--fixture` builds the same fixture root the lib tests use (alice /
 //! "correct horse battery staple") so the compositor's `--greeter-test`
@@ -90,6 +92,9 @@ struct LiveState {
     greeter: GreeterState,
     auth: GreeterAuth,
     font: fontdue::Font,
+    /// Where the session request is written on auth (step 3);
+    /// `/run/dracgreeter` on the live system (dracinit creates it).
+    handoff_dir: PathBuf,
     xkb_context: xkb::Context,
     xkb_state: Option<xkb::State>,
     exit_at: Option<Instant>,
@@ -237,9 +242,24 @@ impl LiveState {
                         .unwrap_or_default();
                     println!("GREETER-AUTH-OK user={user}");
                     let _ = std::io::stdout().flush();
-                    self.authed = true;
-                    self.done = true;
-                    return true;
+                    // Step 3 — session handoff: write the request for
+                    // dracinit before exiting. A failed write fails
+                    // the login outright (fail closed).
+                    match dracinit::session::write_session_request(&self.handoff_dir, &user) {
+                        Ok(path) => {
+                            println!("GREETER-HANDOFF user={user} request={}", path.display());
+                            let _ = std::io::stdout().flush();
+                            self.authed = true;
+                            self.done = true;
+                            return true;
+                        }
+                        Err(e) => {
+                            eprintln!("GREETER-HANDOFF-FAIL: {e}");
+                            self.authed = false;
+                            self.done = true;
+                            return false;
+                        }
+                    }
                 }
                 println!("GREETER-AUTH-FAIL");
                 let _ = std::io::stdout().flush();
@@ -412,6 +432,9 @@ pub struct LiveArgs {
     pub font_path: PathBuf,
     pub fixture: bool,
     pub exit_after: u64,
+    /// Handoff directory for the session request (default
+    /// `/run/dracgreeter`); the test harness passes a scratch dir.
+    pub handoff_dir: PathBuf,
 }
 
 pub fn run_live(args: LiveArgs) -> Result<(), String> {
@@ -459,6 +482,7 @@ pub fn run_live(args: LiveArgs) -> Result<(), String> {
         greeter: GreeterState::new(users),
         auth,
         font,
+        handoff_dir: args.handoff_dir,
         xkb_context: xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
         xkb_state: None,
         exit_at: Some(Instant::now() + Duration::from_secs(args.exit_after)),

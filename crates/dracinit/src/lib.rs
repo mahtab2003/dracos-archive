@@ -10,5 +10,6 @@ pub mod cmdline;
 pub mod control;
 pub mod devnodes;
 pub mod early;
+pub mod session;
 pub mod sys;
 pub mod unit;
