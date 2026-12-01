@@ -738,6 +738,8 @@ pub fn run_drm_session_test() -> Result<(), String> {
         drm: Some((backend, notifier)),
         mode: TestMode::Session,
         handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
     })?;
     println!("DRM-SESSION-TEST-OK");
     Ok(())
@@ -773,6 +775,8 @@ pub fn run_greeter_test_drm() -> Result<(), String> {
         drm: Some((backend, notifier)),
         mode: TestMode::Greeter,
         handoff_dir: Some(handoff_dir),
+        desk_apps_dir: None,
+        desk_marker: None,
     })?;
     println!("DRM-GREETER-TEST-OK");
     Ok(())
@@ -802,6 +806,8 @@ pub fn run_lock_test_drm() -> Result<(), String> {
         drm: Some((backend, notifier)),
         mode: TestMode::Lock,
         handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
     })?;
     println!("DRM-LOCK-TEST-OK");
     Ok(())

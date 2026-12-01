@@ -94,12 +94,21 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.iter().any(|a| a == "--desk-test") {
+        return match dracwm::session::run_desk_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("DESK-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.iter().any(|a| a == "--version") {
-        println!("dracwm 0.1.0 (dracOS Phase 11 M5)");
+        println!("dracwm 0.1.0 (dracOS Phase 12 M1)");
         return ExitCode::SUCCESS;
     }
     eprintln!(
-        "usage: dracwm [--selftest | --session-test | --greeter-test | --lock-test | --greeter-test-drm | --drm-test | --drm-session-test | --lock-test-drm | --version]"
+        "usage: dracwm [--selftest | --session-test | --greeter-test | --lock-test | --greeter-test-drm | --drm-test | --drm-session-test | --lock-test-drm | --desk-test | --version]"
     );
     eprintln!("dracwm is the dracOS Wayland compositor; the session mode arrives in M2+.");
     ExitCode::FAILURE

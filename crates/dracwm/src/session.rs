@@ -137,9 +137,32 @@ pub const GREETER_PASSWORD_EVDEV: &[u32] = &[
     46, 24, 19, 19, 18, 46, 20, 57, 35, 24, 19, 31, 18, 57, 48, 30, 20, 20, 18, 19, 21, 57, 31, 20,
     30, 25, 38, 18,
 ];
+/// evdev keycodes for the desk-test query "mark" (m=50 a=30 r=19
+/// k=37), typed one per tick in the desk test. The query filters the
+/// test apps dir down to the Marker app only.
+pub const DESK_QUERY_EVDEV: &[u32] = &[50, 30, 19, 37];
+/// Height of the `dracdesk-panel` layer surface in pixels (ember bar
+/// 8 + panel 40 — dracdesk's `BAR_H + PANEL_H`; the compositor cannot
+/// depend on the dracdesk crate, so the value is pinned here and the
+/// desk test's frame validation fails loudly if it drifts).
+pub const DESK_PANEL_HEIGHT: i32 = 48;
 
 fn f32_from_u8(v: u8) -> f32 {
     v as f32 / 255.0
+}
+
+/// The wlr-layer-shell layer a surface was created on, from its
+/// cached state (set by the client at `get_layer_surface` time).
+/// Unknown surfaces read as Top — the compositor only asks about
+/// surfaces it bound itself.
+fn layer_of_surface(surface: &WlSurface) -> Layer {
+    with_states(surface, |states| {
+        states
+            .cached_state
+            .get::<LayerSurfaceCachedState>()
+            .current()
+            .layer
+    })
 }
 
 fn color32f(c: [u8; 4]) -> Color32F {
@@ -188,13 +211,16 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 }
 
 /// Which client the session test drives: the M2 xdg test client
-/// (`Session`), the M4 layer-shell greeter (`Greeter`), or the M5
-/// layer-shell lock over a running session (`Lock`).
+/// (`Session`), the M4 layer-shell greeter (`Greeter`), the M5
+/// layer-shell lock over a running session (`Lock`), or the Phase 12
+/// M1 layer-shell shell (`Desk`: panel + launcher, typed query,
+/// real app launch).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
     Greeter,
     Lock,
+    Desk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -261,6 +287,18 @@ enum TestPhase {
     InputAgain,
     /// Lock mode only: wait for the session client to echo input again.
     WaitInputEchoAgain,
+    /// Desk mode only (Phase 12 M1 step 2): wait for BOTH desk layer
+    /// surfaces (panel + launcher) to map.
+    WaitDeskMap,
+    /// Desk mode only: type the query, one key per tick.
+    TypeQuery,
+    /// Desk mode only: wait for the desk client to echo every typed key.
+    WaitDeskEcho,
+    /// Desk mode only: send Enter to launch the first filtered app.
+    SendDeskEnter,
+    /// Desk mode only: wait for DESK-LAUNCH + the marker file the
+    /// launched app writes (the launch is real only when the app ran).
+    WaitDeskLaunch,
     Done,
 }
 
@@ -309,6 +347,11 @@ struct TestState {
     /// Greeter mode: evdev keycodes left to type, one per tick.
     greeter_keys: Vec<u32>,
     greeter_key_index: usize,
+    /// Desk mode: evdev keycodes of the query, one per tick.
+    desk_keys: Vec<u32>,
+    desk_key_index: usize,
+    /// Desk mode: the marker file the launched app must write.
+    desk_marker: Option<std::path::PathBuf>,
     /// Greeter mode (M4 step 3): the handoff directory the greeter
     /// writes its session request into; verified in WaitHandoff.
     handoff_dir: Option<std::path::PathBuf>,
@@ -342,10 +385,20 @@ pub struct DracWm {
     pub output_manager_state: OutputManagerState,
     seat: Seat<Self>,
     space: Space<Window>,
-    /// The greeter's layer surface, if one is bound (M4 step 2).
-    layer_surface: Option<LayerSurface>,
-    /// True once the layer surface committed a buffer (i.e. mapped).
-    layer_mapped: bool,
+    /// Every bound layer surface, in creation order (M4 step 2 had
+    /// one — the greeter; Phase 12 M1 step 2 adds the desk's two:
+    /// panel, then launcher). The single-surface slot could not hold
+    /// a shell with two surfaces; the greeter/lock paths now work
+    /// off this list plus the mapped list below.
+    layer_surfaces: Vec<LayerSurface>,
+    /// The wl_surfaces that committed a buffer (i.e. mapped), in map
+    /// order. Greeter/lock tests check non-emptiness; the desk test
+    /// needs exactly two (panel + launcher).
+    layer_mapped: Vec<WlSurface>,
+    /// The lock screen's wl_surface, when an Overlay/draclock layer
+    /// surface is bound — the grab proof sends input to this surface
+    /// specifically (it cannot pick "the" layer surface any more).
+    lock_surface: Option<WlSurface>,
     /// Layer-surface commits with a buffer, counted for the greeter
     /// test (diagnoses stale-buffer vs dispatch-lag failures).
     layer_commits: u32,
@@ -428,42 +481,70 @@ impl WlrLayerShellHandler for DracWm {
         // Recorded here so the grab + render order know which layer
         // they are dealing with; `lock_active` itself is set on map
         // (handle_layer_commit), not on bind.
-        self.layer_is_lock = layer == Layer::Overlay && namespace == "draclock";
+        let is_lock = layer == Layer::Overlay && namespace == "draclock";
+        if is_lock {
+            self.layer_is_lock = true;
+            self.lock_surface = Some(surface.wl_surface().clone());
+        }
         // A layer surface with all anchors and no requested size fills
-        // the output: suggest the full output size.
+        // the output: suggest the full output size — except the desk
+        // panel, which is a 48 px strip (bar + panel) across the top.
+        // The client renders at the size its Configure carries; the
+        // suggestion is the compositor's, by namespace, because the
+        // client sets its anchors only after this call.
+        let size = if namespace == "dracdesk-panel" {
+            Size::from((self.width as i32, DESK_PANEL_HEIGHT))
+        } else {
+            Size::from((self.width as i32, self.height as i32))
+        };
         surface.with_pending_state(|state| {
-            state.size = Some(Size::from((self.width as i32, self.height as i32)));
+            state.size = Some(size);
         });
         surface.send_configure();
-        self.layer_surface = Some(surface);
+        self.layer_surfaces.push(surface);
     }
 
     fn layer_destroyed(&mut self, surface: LayerSurface) {
-        if self
-            .layer_surface
-            .as_ref()
-            .map(|l| l.wl_surface() == surface.wl_surface())
-            .unwrap_or(false)
-        {
+        let destroyed = surface.wl_surface().clone();
+        let known = self
+            .layer_surfaces
+            .iter()
+            .any(|l| l.wl_surface() == &destroyed);
+        if !known {
+            return;
+        }
+        self.layer_surfaces.retain(|l| l.wl_surface() != &destroyed);
+        self.layer_mapped.retain(|s| s != &destroyed);
+        let was_lock = self.lock_surface.as_ref().is_some_and(|s| s == &destroyed);
+        if was_lock {
+            self.lock_surface = None;
+            self.layer_is_lock = false;
+        }
+        // A destroyed surface must not keep the keyboard focus: the
+        // launcher surface is destroyed by the desk client on Escape
+        // / launch, and its Exclusive interactivity held the focus.
+        // (The lock path below restores focus to a session window.)
+        if let Some(keyboard) = self.seat.get_keyboard() {
+            if keyboard.current_focus().as_ref() == Some(&destroyed) {
+                let serial = self.next_serial();
+                keyboard.set_focus(self, None, serial);
+                println!("SESSION-TEST: keyboard focus cleared (layer surface destroyed)");
+            }
+        }
+        if was_lock {
             // The lock layer unmaps ONLY via its own client's exit
             // (the compositor has no API to unmap a layer surface):
             // clearing the grab here is the unlock path. Focus
             // returns to the topmost session window, if one is mapped.
-            let was_lock = self.layer_is_lock;
-            self.layer_surface = None;
-            self.layer_mapped = false;
-            self.layer_is_lock = false;
-            if was_lock {
-                self.lock_active = false;
-                println!("SESSION-TEST: lock layer unmapped, grab released");
-                if let Some(window) = self.space.elements().last().cloned() {
-                    if let Some(surface) = window.wl_surface() {
-                        if let Some(keyboard) = self.seat.get_keyboard() {
-                            let serial = self.next_serial();
-                            // Window::wl_surface() returns Option<Cow<_>> (M2):
-                            // set_focus wants the owned surface.
-                            keyboard.set_focus(self, Some(surface.into_owned()), serial);
-                        }
+            self.lock_active = false;
+            println!("SESSION-TEST: lock layer unmapped, grab released");
+            if let Some(window) = self.space.elements().last().cloned() {
+                if let Some(surface) = window.wl_surface() {
+                    if let Some(keyboard) = self.seat.get_keyboard() {
+                        let serial = self.next_serial();
+                        // Window::wl_surface() returns Option<Cow<_>> (M2):
+                        // set_focus wants the owned surface.
+                        keyboard.set_focus(self, Some(surface.into_owned()), serial);
                     }
                 }
             }
@@ -597,10 +678,11 @@ impl DracWm {
     /// first greeter-test run: the greeter painted, the compositor
     /// timed out waiting for the layer surface).
     fn handle_layer_commit(&mut self, surface: &WlSurface) {
-        let Some(layer) = self.layer_surface.clone() else {
-            return;
-        };
-        if layer.wl_surface() != surface {
+        if !self
+            .layer_surfaces
+            .iter()
+            .any(|l| l.wl_surface() == surface)
+        {
             return;
         }
         let has_buffer =
@@ -615,17 +697,20 @@ impl DracWm {
         // a stale frame with fewer commits than paints proves the
         // compositor did not dispatch the client's commits in time).
         self.layer_commits += 1;
-        if self.layer_mapped {
+        if self.layer_mapped.contains(surface) {
             return;
         }
-        self.layer_mapped = true;
+        self.layer_mapped.push(surface.clone());
         if self.layer_is_lock {
             // Grab mode engages on map: from here until the lock
             // client exits, input is pinned to the lock surface.
             self.lock_active = true;
             println!("SESSION-TEST: lock layer mapped, grab active");
         } else {
-            println!("SESSION-TEST: layer surface mapped (greeter)");
+            println!(
+                "SESSION-TEST: layer surface mapped ({} mapped)",
+                self.layer_mapped.len()
+            );
         }
         let interactivity = with_states(surface, |states| {
             states
@@ -837,10 +922,9 @@ impl DracWm {
     /// the test proves — the lock client must echo the key, the session
     /// client must stay silent.
     fn send_input_to_lock(&mut self) {
-        let Some(layer) = self.layer_surface.clone() else {
+        let Some(surface) = self.lock_surface.clone() else {
             return;
         };
-        let surface = layer.wl_surface().clone();
         let centre =
             Point::<f64, Logical>::from((self.width as f64 / 2.0, self.height as f64 / 2.0));
         let time = self.test.started.elapsed().as_millis() as u32;
@@ -944,21 +1028,28 @@ impl DracWm {
     /// it is the background, drawn first, under every toplevel.
     pub fn collect_elements(&mut self) -> Vec<WaylandSurfaceRenderElement<PixmanRenderer>> {
         let mut elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = Vec::new();
-        // Grab mode (M5 step 2): the lock layer is topmost, so its
-        // elements go FIRST (draw_render_elements treats the first
-        // elements as topmost). The greeter layer stays LAST: it is
-        // the background, drawn first, under every toplevel.
-        if self.lock_active && self.layer_is_lock {
-            if let Some(layer) = self.layer_surface.clone() {
-                elements.extend(render_elements_from_surface_tree(
-                    &mut self.renderer,
-                    layer.wl_surface(),
-                    (0, 0),
-                    1.0,
-                    1.0,
-                    Kind::Unspecified,
-                ));
+        // Render order (draw_render_elements treats the FIRST elements
+        // as topmost): non-background layer surfaces newest first
+        // (the lock is Overlay, so it stays topmost over the session;
+        // the desk launcher is newer than its panel, so it draws over
+        // it — the pixels agree either way, the launcher frame already
+        // contains the panel), then session windows, then Background
+        // layer surfaces last (the greeter is the background, drawn
+        // first, under every toplevel). Only mapped surfaces (with a
+        // committed buffer) contribute elements.
+        for layer in self.layer_surfaces.iter().rev() {
+            let wl = layer.wl_surface().clone();
+            if !self.layer_mapped.contains(&wl) || layer_of_surface(&wl) == Layer::Background {
+                continue;
             }
+            elements.extend(render_elements_from_surface_tree(
+                &mut self.renderer,
+                &wl,
+                (0, 0),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            ));
         }
         for window in self.space.elements().rev() {
             let loc = self.space.element_location(window).unwrap_or((0, 0).into());
@@ -973,17 +1064,19 @@ impl DracWm {
                 ));
             }
         }
-        if self.layer_mapped && !self.lock_active {
-            if let Some(layer) = self.layer_surface.clone() {
-                elements.extend(render_elements_from_surface_tree(
-                    &mut self.renderer,
-                    layer.wl_surface(),
-                    (0, 0),
-                    1.0,
-                    1.0,
-                    Kind::Unspecified,
-                ));
+        for layer in self.layer_surfaces.iter() {
+            let wl = layer.wl_surface().clone();
+            if !self.layer_mapped.contains(&wl) || layer_of_surface(&wl) != Layer::Background {
+                continue;
             }
+            elements.extend(render_elements_from_surface_tree(
+                &mut self.renderer,
+                &wl,
+                (0, 0),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            ));
         }
         elements
     }
@@ -997,7 +1090,7 @@ impl DracWm {
         for surface in self.xdg_shell_state.toplevel_surfaces() {
             send_frames_surface_tree(surface.wl_surface(), time);
         }
-        if let Some(layer) = self.layer_surface.clone() {
+        for layer in self.layer_surfaces.clone() {
             send_frames_surface_tree(layer.wl_surface(), time);
         }
     }
@@ -1222,6 +1315,66 @@ impl DracWm {
         Ok(())
     }
 
+    /// Desk frame: ember bar, panel surface, the launcher search
+    /// field, the first (only) filtered tile, and a bare second tile
+    /// slot — the query "mark" must leave exactly the Marker app.
+    /// Geometry mirrors the dracdesk offscreen render (SEARCH_X 340,
+    /// SEARCH_Y 160, SEARCH_W 600, GRID_X 340, GRID_Y 220, GRID_DX
+    /// 140); the compositor cannot depend on the dracdesk crate, so
+    /// the numbers are pinned here and the test fails loudly if the
+    /// shell's layout drifts. Colours are the dark theme's
+    /// (surface 0xFF242424, field 0xFF101010).
+    fn validate_desk_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("ember bar pixel wrong".to_string());
+        }
+        let surface = [0x24, 0x24, 0x24, 0xff];
+        let field = [0x10, 0x10, 0x10, 0xff];
+        // Panel strip: bare surface past the clock and the pills
+        // (x=1000 sits between the clock band and the tray).
+        let panel = pixel_at(rgba, self.width, 1000, 28);
+        if panel != surface {
+            return Err(format!(
+                "desk panel pixel {panel:?} is not the surface colour"
+            ));
+        }
+        // Search field, sampled near the right end (the query text
+        // starts at the left — the M6 settings lesson).
+        let search = pixel_at(rgba, self.width, 920, 178);
+        if search != field {
+            return Err(format!(
+                "desk search field pixel {search:?} is not the field colour"
+            ));
+        }
+        // Query text is drawn in the field.
+        let mut query_px = 0usize;
+        for y in 168..188 {
+            for x in 352..440 {
+                if pixel_at(rgba, self.width, x, y) != field {
+                    query_px += 1;
+                }
+            }
+        }
+        if query_px == 0 {
+            return Err("desk query text missing from the search field".to_string());
+        }
+        // First tile (Marker) present, second tile slot bare.
+        let tile1 = pixel_at(rgba, self.width, 344, 224);
+        if tile1 != field {
+            return Err(format!(
+                "desk first tile pixel {tile1:?} is not the field colour"
+            ));
+        }
+        let tile2 = pixel_at(rgba, self.width, 484, 224);
+        if tile2 != surface {
+            return Err(format!(
+                "desk second tile slot {tile2:?} is not bare surface (filter leaked)"
+            ));
+        }
+        Ok(())
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -1332,6 +1485,7 @@ impl DracWm {
                         let valid = match self.test.mode {
                             TestMode::Session | TestMode::Lock => self.validate_frame1(&rgba),
                             TestMode::Greeter => self.validate_greeter_frame(&rgba),
+                            TestMode::Desk => self.validate_desk_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -1350,6 +1504,9 @@ impl DracWm {
                                     }
                                     TestMode::Greeter => {
                                         self.test.phase = TestPhase::SendEnter;
+                                    }
+                                    TestMode::Desk => {
+                                        self.test.phase = TestPhase::SendDeskEnter;
                                     }
                                     TestMode::Lock => {
                                         // Session proven (3 windows, input
@@ -1431,7 +1588,7 @@ impl DracWm {
                 }
             }
             TestPhase::WaitLayerMap => {
-                if self.layer_mapped {
+                if !self.layer_mapped.is_empty() {
                     println!("SESSION-TEST: greeter layer surface mapped");
                     self.test.phase = TestPhase::TypePassword;
                     self.test.phase_started = Instant::now();
@@ -1580,6 +1737,109 @@ impl DracWm {
                     }
                 }
             }
+            TestPhase::WaitDeskMap => {
+                if self.layer_mapped.len() == 2 {
+                    println!("SESSION-TEST: desk layer surfaces mapped (panel + launcher)");
+                    self.test.phase = TestPhase::TypeQuery;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for desk layer surfaces (mapped={})",
+                        self.layer_mapped.len()
+                    ));
+                }
+            }
+            TestPhase::TypeQuery => {
+                if self.test.desk_key_index < self.test.desk_keys.len() {
+                    let evdev = self.test.desk_keys[self.test.desk_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.desk_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: query typed ({} keys)",
+                        self.test.desk_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitDeskEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitDeskEcho => {
+                // Same lag rule as the greeter: the desk client
+                // repaints (full fontdue re-rasterize) per keystroke,
+                // so wait until every sent key echoed.
+                let echoed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .filter(|l| l.contains("DESK-KEY-RECEIVED"))
+                    .count();
+                if echoed >= self.test.desk_keys.len() {
+                    println!(
+                        "SESSION-TEST: desk echoed all {} keys (layer commits so far: {})",
+                        self.test.desk_keys.len(),
+                        self.layer_commits
+                    );
+                    self.test.phase = TestPhase::WaitSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for desk key echo (got {echoed}/{})",
+                        self.test.desk_keys.len()
+                    ));
+                }
+            }
+            TestPhase::SendDeskEnter => {
+                self.send_key_evdev(KEY_ENTER_EVDEV);
+                println!("SESSION-TEST: Enter sent to desk launcher");
+                self.test.phase = TestPhase::WaitDeskLaunch;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitDeskLaunch => {
+                let launched = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("DESK-LAUNCH name=Marker"));
+                if launched {
+                    // The launch line alone proves the shell chose the
+                    // app; the marker file proves the app actually
+                    // ran (fork + exec, not a printed claim).
+                    let Some(marker) = self.test.desk_marker.clone() else {
+                        self.fail("desk test has no marker file configured".to_string());
+                        return;
+                    };
+                    if marker.exists() {
+                        println!(
+                            "SESSION-TEST: desk launched Marker, marker file exists ({})",
+                            marker.display()
+                        );
+                        self.test.phase = TestPhase::Done;
+                        self.test.outcome = Some(TestOutcome::Ok);
+                        self.test.done = true;
+                    } else if self.phase_timeout(10) {
+                        self.fail(format!(
+                            "desk launched Marker but the marker file never appeared at {}",
+                            marker.display()
+                        ));
+                    }
+                } else if self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("DESK-LAUNCH-FAIL"))
+                {
+                    self.fail("desk client reported a launch failure".to_string());
+                } else if self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("DESK-NO-MATCH"))
+                {
+                    self.fail("desk client found no app for the query".to_string());
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for desk launch".to_string());
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -1588,14 +1848,15 @@ impl DracWm {
                 self.test.phase_started = Instant::now();
             }
             TestPhase::WaitLockMap => {
-                if self.layer_mapped && self.lock_active {
+                if !self.layer_mapped.is_empty() && self.lock_active {
                     println!("SESSION-TEST: lock layer mapped, grab active");
                     self.test.phase = TestPhase::CloseFloatLocked;
                     self.test.phase_started = Instant::now();
                 } else if self.phase_timeout(20) {
                     self.fail(format!(
                         "timeout waiting for lock layer (mapped={} grab={})",
-                        self.layer_mapped, self.lock_active
+                        self.layer_mapped.len(),
+                        self.lock_active
                     ));
                 }
             }
@@ -1607,7 +1868,7 @@ impl DracWm {
                     self.test.float_close_sent = true;
                     self.test.phase_started = Instant::now();
                 } else if self.space.elements().count() == TEST_WINDOW_COUNT - 1 {
-                    if !self.layer_mapped || !self.lock_active {
+                    if self.layer_mapped.is_empty() || !self.lock_active {
                         self.fail("lock layer lost while closing a session window".to_string());
                     } else {
                         println!("SESSION-TEST: float closed while locked, lock layer held");
@@ -1770,14 +2031,15 @@ impl DracWm {
                     // The unlock is real only when the layer unmaps
                     // AND the grab releases — both happen on the lock
                     // client's exit, not on the auth line alone.
-                    if !self.layer_mapped && !self.lock_active {
+                    if self.layer_mapped.is_empty() && !self.lock_active {
                         println!("SESSION-TEST: lock unlocked, layer unmapped, grab released");
                         self.test.phase = TestPhase::InputAgain;
                         self.test.phase_started = Instant::now();
                     } else if self.phase_timeout(10) {
                         self.fail(format!(
                             "lock unlocked but layer did not unmap (mapped={} grab={})",
-                            self.layer_mapped, self.lock_active
+                            self.layer_mapped.len(),
+                            self.lock_active
                         ));
                     }
                 } else if self
@@ -1863,6 +2125,12 @@ pub struct SessionConfig {
     /// Greeter mode (M4 step 3): the handoff directory passed to the
     /// greeter child and verified after auth; `None` for Session mode.
     pub handoff_dir: Option<std::path::PathBuf>,
+    /// Desk mode (Phase 12 M1 step 2): the applications directory
+    /// passed to the `dracdesk --live` child; `None` elsewhere.
+    pub desk_apps_dir: Option<std::path::PathBuf>,
+    /// Desk mode: the marker file the launched app must write;
+    /// `None` elsewhere.
+    pub desk_marker: Option<std::path::PathBuf>,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -1920,8 +2188,9 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
         output_manager_state,
         seat,
         space,
-        layer_surface: None,
-        layer_mapped: false,
+        layer_surfaces: Vec::new(),
+        layer_mapped: Vec::new(),
+        lock_surface: None,
         layer_commits: 0,
         layer_is_lock: false,
         lock_active: false,
@@ -1936,16 +2205,23 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             phase: match config.mode {
                 TestMode::Session | TestMode::Lock => TestPhase::WaitMap,
                 TestMode::Greeter => TestPhase::WaitLayerMap,
+                TestMode::Desk => TestPhase::WaitDeskMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
             frame2_png: config.frame2_png,
             lock_frame_png: config.lock_frame_png,
             greeter_keys: match config.mode {
-                TestMode::Session => Vec::new(),
+                TestMode::Session | TestMode::Desk => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
+            desk_keys: match config.mode {
+                TestMode::Desk => DESK_QUERY_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            desk_key_index: 0,
+            desk_marker: config.desk_marker.clone(),
             handoff_dir: config.handoff_dir.clone(),
             lock_spawn_requested: false,
             lock_client_spawned: false,
@@ -2023,6 +2299,8 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
     // cannot race the bind. Session mode spawns the xdg test client;
     // greeter mode spawns `dracgreeter --live --fixture` (same target
     // dir as this binary; both crates are built by the test command).
+    // Desk mode spawns `dracdesk --live --apps-dir <dir>` (the dir
+    // holds the test's .desktop files, one of them a marker app).
     // Lock mode spawns the xdg test client first and `draclock --live
     // --fixture` mid-run (SpawnLock phase); the greeter test's
     // handoff-dir comment below applies to greeter mode only.
@@ -2055,6 +2333,22 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             ],
         ),
         TestMode::Greeter => (exe.with_file_name("dracgreeter"), greeter_args),
+        TestMode::Desk => {
+            let apps_dir = config
+                .desk_apps_dir
+                .clone()
+                .ok_or("desk test has no apps directory configured")?;
+            (
+                exe.with_file_name("dracdesk"),
+                vec![
+                    "--live".to_string(),
+                    "--apps-dir".to_string(),
+                    apps_dir.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
@@ -2193,6 +2487,8 @@ pub fn run_session_test() -> Result<(), String> {
         drm: None,
         mode: TestMode::Session,
         handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
     })
 }
 
@@ -2240,6 +2536,8 @@ pub fn run_greeter_test() -> Result<(), String> {
         drm: None,
         mode: TestMode::Greeter,
         handoff_dir: Some(handoff_dir),
+        desk_apps_dir: None,
+        desk_marker: None,
     })
 }
 
@@ -2280,6 +2578,77 @@ pub fn run_lock_test() -> Result<(), String> {
         drm: None,
         mode: TestMode::Lock,
         handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+    })
+}
+
+/// Run the Phase 12 M1 step-2 desk test: compositor + `dracdesk
+/// --live` as a two-surface layer-shell client — the panel (48 px
+/// strip) and the launcher (fullscreen) map, the compositor types
+/// the query "mark", the composited frame is validated (panel +
+/// filtered launcher: only the Marker tile), Enter is sent, and the
+/// launch is proven by the marker file the launched app writes — not
+/// by the shell's word alone. Returns Ok on `SESSION-TEST-OK`.
+pub fn run_desk_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Two apps: Marker (whose Exec writes the marker file)
+    // and Settings (which the query must filter OUT — if the filter
+    // leaks, Enter launches the wrong app and no marker appears).
+    let desk_dir = std::env::temp_dir().join("dracdesk-desk-test");
+    let _ = std::fs::remove_dir_all(&desk_dir);
+    let apps_dir = desk_dir.join("applications");
+    std::fs::create_dir_all(&apps_dir)
+        .map_err(|e| format!("cannot create apps dir {}: {e}", apps_dir.display()))?;
+    let marker = desk_dir.join("marker-ran");
+    let script = desk_dir.join("marker.sh");
+    std::fs::write(&script, format!("#!/bin/sh\ntouch {}\n", marker.display()))
+        .map_err(|e| format!("cannot write marker script: {e}"))?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("cannot chmod marker script: {e}"))?;
+    }
+    std::fs::write(
+        apps_dir.join("marker.desktop"),
+        format!("[Desktop Entry]\nName=Marker\nExec={}\n", script.display()),
+    )
+    .map_err(|e| format!("cannot write marker.desktop: {e}"))?;
+    std::fs::write(
+        apps_dir.join("settings.desktop"),
+        "[Desktop Entry]\nName=Settings\nExec=dracsettings-gui\n",
+    )
+    .map_err(|e| format!("cannot write settings.desktop: {e}"))?;
+    println!("DESK-TEST-DIR={}", desk_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m1-desk-live.png",
+        frame2_png: "frame-m1-desk-live-after.png",
+        lock_frame_png: "frame-m1-desk-lock-unused.png",
+        client_exit_after: 75,
+        deadline_secs: 90,
+        drm: None,
+        mode: TestMode::Desk,
+        handoff_dir: None,
+        desk_apps_dir: Some(apps_dir),
+        desk_marker: Some(marker),
     })
 }
 

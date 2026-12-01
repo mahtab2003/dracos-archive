@@ -6,8 +6,11 @@
 //! under the out-dir and used instead (logged, not silent), so the
 //! tile checks stay meaningful on a host without installed apps.
 //!
-//! `dracdesk --help` prints usage. A live layer-shell client is
-//! later work, not this milestone.
+//! `dracdesk --live` runs the shell as a layer-shell Wayland client
+//! (panel + launcher surfaces, keyboard-driven search + launch).
+//! `dracdesk --help` prints usage.
+
+mod live;
 
 use dracdesk::{
     default_apps_dir, default_font_path, list_apps, load_font, render_desktop, render_launcher,
@@ -215,15 +218,50 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut apps_dir = default_apps_dir();
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 600;
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--apps-dir" => apps_dir = PathBuf::from(args.next().unwrap_or_default()),
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().and_then(|v| v.parse().ok()).unwrap_or(600),
+            "--help" | "-h" => {
+                println!(
+                    "usage: dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS]"
+                );
+                return ExitCode::SUCCESS;
+            }
+            other => return fail(&format!("unknown argument {other}")),
+        }
+    }
+    match live::run_live(live::LiveArgs {
+        apps_dir,
+        font_path,
+        exit_after,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(&e),
+    }
+}
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]");
+        println!("       dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS]");
         return ExitCode::SUCCESS;
     }
     if argv.iter().any(|a| a == "--selftest") {
         return run_selftest(argv.into_iter());
     }
+    if argv.iter().any(|a| a == "--live") {
+        return run_live(argv.into_iter());
+    }
     eprintln!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]");
+    eprintln!("       dracdesk --live [--apps-dir PATH] [--font PATH] [--exit-after SECS]");
     ExitCode::from(2)
 }

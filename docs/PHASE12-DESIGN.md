@@ -99,3 +99,67 @@ Phase 11 DONE (gate 8/8, commit 679b481). All build/test on the VPN VPS
    optional, skipped recorded), clock known epochs, frame pixel
    checks (bar, panel, active pill, tile, field), render at guest
    size 1024x768 completes.
+
+## 3b. M1 step 2 recipe — live layer-shell client (this run)
+
+Step 1 proved the shell offscreen. Step 2 makes it a real client
+under dracwm and proves it end to end, following the greeter/lock
+pattern (Phase 11 M4/M5) — plus one compositor change the greeter
+never needed: **dracwm must hold more than one layer surface**.
+
+1. **dracdesk lib additions** (unit-testable, no Wayland):
+   `DeskKey` (Char/Backspace/Escape/Return/Workspace) +
+   `DeskState::apply_key` (typing edits the query only while the
+   launcher is open; Escape closes + clears; Return returns the
+   first filtered app via `launch_selected`; digits switch
+   workspace only while closed); `split_exec` (whitespace split,
+   freedesktop field codes dropped — no quoting, no shell);
+   `launch_app` (fork + exec, stdio to /dev/null, a reaper thread
+   so no zombie is left behind the shell); `render_panel_sized`
+   (bar + panel only — the desktop render would draw the wordmark
+   over a 48 px panel surface).
+2. **`dracdesk --live`** (`crates/dracdesk/src/live.rs`, modelled on
+   the greeter's `live.rs`): TWO Top-layer surfaces — the panel
+   (`dracdesk-panel`, Top|Left|Right, exclusive zone 48, keyboard
+   None) and the launcher (`dracdesk-launcher`, all four anchors,
+   exclusive zone 0, keyboard Exclusive). The launcher surface is
+   fullscreen and reuses the offscreen launcher render verbatim
+   (the window geometry lives in the render, not the surface) —
+   a centred 640x440 surface with transparency is future work, not
+   this step. The panel requests its height explicitly,
+   `set_size(0, 48)`: smithay protocol-errors a 0 height without
+   top+bottom anchors at the first commit (proven by the first
+   desk-test run). `--exit-after N` bounds the run (timeout exits
+   0). Starts with the launcher open (no compositor keybinding to
+   open it yet — debt). Escape / a successful launch closes the
+   launcher surface and the client keeps running on the panel.
+   A failed spawn prints `DESK-LAUNCH-FAIL` and stays open.
+3. **dracwm multi-surface support** (`crates/dracwm/src/session.rs`):
+   `layer_surface: Option` → `layer_surfaces: Vec` +
+   `layer_mapped: Vec<WlSurface>` + `lock_surface: Option<WlSurface>`
+   (the grab proof needs the lock surface specifically).
+   `new_layer_surface` suggests the size by namespace (panel →
+   width x 48, everything else fullscreen); `handle_layer_commit`
+   tracks mapped per surface; `collect_elements` renders
+   non-background layers newest-first, then windows, then
+   Background layers last (greeter still under the windows, lock
+   still topmost); `layer_destroyed` clears keyboard focus when
+   the destroyed surface held it (the launcher on Escape/launch).
+   `layer_of_surface` reads the layer from the cached state.
+4. **`dracwm --desk-test`** (`TestMode::Desk`): builds a scratch
+   apps dir (`/tmp/dracdesk-desk-test`) with two apps — Marker
+   (Exec = a script that touches `marker-ran`) and Settings
+   (which the query must filter out) — then types "mark" (evdev
+   50/30/19/37), waits for all 4 `DESK-KEY-RECEIVED` echoes,
+   settles 3 s, validates the composited frame
+   (`validate_desk_frame`: bar, panel surface, search field,
+   query text, Marker tile present, second tile slot bare), sends
+   Enter, and succeeds only when `DESK-LAUNCH name=Marker`
+   appears AND the marker file exists — the launch is real only
+   when the app ran. Frame: `build/phase12/frame-m1-desk-live.png`.
+5. **Gate evidence for this step:** `cargo build` + `cargo test -p
+   dracdesk -p dracwm` + `cargo fmt --check` all green on the VPS,
+   `dracwm --desk-test` `SESSION-TEST-OK`, the composited frame
+   pixel-verified + visually inspected, and the greeter/session/lock
+   regression tests re-run green (they share the refactored layer
+   code).

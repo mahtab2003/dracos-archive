@@ -267,11 +267,110 @@ impl DeskState {
             .collect()
     }
 
+    /// The app Return would launch: the first match of the current
+    /// filter, or `None` when nothing matches. Launching never picks
+    /// a hidden app — the user sees exactly this list.
+    pub fn launch_selected(&self) -> Option<AppEntry> {
+        if !self.launcher_open {
+            return None;
+        }
+        self.filtered_apps().into_iter().next().cloned()
+    }
+
     /// Y of a workspace pill's top edge (pills are 28 px, first at
     /// x=120).
     pub fn workspace_pill_x(index: usize) -> u32 {
         120 + index as u32 * 52
     }
+}
+
+/// One keyboard action the shell understands (the live client maps
+/// xkb keysyms onto these; the mapping itself stays out of the lib so
+/// the state machine is unit-testable without Wayland).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeskKey {
+    /// Printable character (goes to the search field when open).
+    Char(char),
+    Backspace,
+    Escape,
+    Return,
+    /// Workspace number key (0-based workspace index; the live
+    /// client converts the pressed digit).
+    Workspace(usize),
+}
+
+impl DeskState {
+    /// Apply one keyboard action. Returns the app to launch on
+    /// Return (the first filtered app), or `None`.
+    ///
+    /// When the launcher is open, characters edit the search query,
+    /// Backspace deletes, Escape closes it (and clears the query —
+    /// reopening starts fresh), Return launches. When it is closed,
+    /// only Workspace keys do anything (digits switch workspace);
+    /// typing with no launcher open is dropped, never queued.
+    pub fn apply_key(&mut self, key: DeskKey) -> Option<AppEntry> {
+        if self.launcher_open {
+            match key {
+                DeskKey::Char(c) => {
+                    self.search_query.push(c);
+                    None
+                }
+                DeskKey::Backspace => {
+                    self.search_query.pop();
+                    None
+                }
+                DeskKey::Escape => {
+                    self.launcher_open = false;
+                    self.search_query.clear();
+                    None
+                }
+                DeskKey::Return => self.launch_selected(),
+                DeskKey::Workspace(_) => None,
+            }
+        } else {
+            match key {
+                DeskKey::Workspace(n) => {
+                    let _ = self.switch_workspace(n);
+                    None
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
+/// Split a `.desktop` `Exec=` value into (program, args): whitespace
+/// split, freedesktop field codes (`%f` `%F` `%u` `%U` `%d` `%D` `%n`
+/// `%N` `%i` `%c` `%k` `%v` `%m`) dropped — this shell passes no file
+/// or URL arguments, so a field code is never a real argument. No
+/// quoting or shell evaluation: an Exec line is a program plus plain
+/// words, never a command line.
+pub fn split_exec(exec: &str) -> (String, Vec<String>) {
+    const FIELD_CODES: [&str; 13] = [
+        "%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m",
+    ];
+    let mut words = exec.split_whitespace().filter(|w| !FIELD_CODES.contains(w));
+    let program = words.next().unwrap_or_default().to_string();
+    let args: Vec<String> = words.map(|w| w.to_string()).collect();
+    (program, args)
+}
+
+/// Launch an app: fork + exec its `Exec=` value, detached (no wait),
+/// stdio to /dev/null — a launched GUI app must not inherit the
+/// shell's stdio or hold its pipes open. Fails when the program
+/// cannot be spawned; the caller reports the failure and stays open.
+pub fn launch_app(app: &AppEntry) -> Result<std::process::Child, String> {
+    let (program, args) = split_exec(&app.exec);
+    if program.is_empty() {
+        return Err(format!("app {} has an empty Exec=", app.name));
+    }
+    std::process::Command::new(&program)
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("cannot launch {} ({program}): {e}", app.name))
 }
 
 /// The five first-party apps the shell lists in fixtures. These are
@@ -686,6 +785,36 @@ pub fn render_launcher_sized(
     frame
 }
 
+/// Render just the top strip (ember bar + panel, no wordmark) at the
+/// given size. The live client's panel layer surface is exactly
+/// `BAR_H + PANEL_H` tall; rendering the desktop frame there would
+/// draw the wordmark over the panel, so the panel gets its own
+/// render. The launcher layer surface is fullscreen and uses
+/// `render_launcher_sized`.
+pub fn render_panel(state: &DeskState, font: &fontdue::Font) -> Frame {
+    render_panel_sized(state, font, WIDTH, BAR_H + PANEL_H)
+}
+
+pub fn render_panel_sized(
+    state: &DeskState,
+    font: &fontdue::Font,
+    width: u32,
+    height: u32,
+) -> Frame {
+    let p = &state.theme.palette;
+    let bg = p.background.to_argb();
+    let accent = p.accent.to_argb();
+
+    let mut frame = Frame {
+        width,
+        height,
+        pixels: vec![bg; (width * height) as usize],
+    };
+    fill_rect(&mut frame, 0, 0, width, BAR_H, accent);
+    draw_panel(&mut frame, font, state);
+    frame
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -884,5 +1013,120 @@ mod tests {
         assert_eq!((f.width, f.height), (1024, 768));
         let f2 = render_launcher_sized(&s, &font, 1024, 768);
         assert_eq!((f2.width, f2.height), (1024, 768));
+    }
+
+    #[test]
+    fn panel_frame_pixels() {
+        // The live client's panel surface is 48 px tall: bar + panel,
+        // no wordmark, clock + pills intact.
+        let font = test_font();
+        let s = DeskState::fixture();
+        let f = render_panel_sized(&s, &font, WIDTH, BAR_H + PANEL_H);
+        assert_eq!((f.width, f.height), (WIDTH, BAR_H + PANEL_H));
+        let p = &s.theme.palette;
+        assert_eq!(f.pixel(WIDTH / 2, 4), p.accent.to_argb());
+        assert_eq!(f.pixel(1000, 28), p.surface.to_argb());
+        assert_eq!(
+            f.pixel(DeskState::workspace_pill_x(0) + 38, 28),
+            p.selected.to_argb()
+        );
+        assert!(f.count_not_in(p.surface.to_argb(), 600, 14, 680, 42) > 0);
+    }
+
+    #[test]
+    fn apply_key_types_and_filters_when_open() {
+        let mut s = DeskState::fixture();
+        s.launcher_open = true;
+        assert!(s.apply_key(DeskKey::Char('s')).is_none());
+        assert!(s.apply_key(DeskKey::Char('e')).is_none());
+        assert!(s.apply_key(DeskKey::Char('t')).is_none());
+        assert_eq!(s.search_query, "set");
+        assert_eq!(s.filtered_apps().len(), 1);
+        assert!(s.apply_key(DeskKey::Backspace).is_none());
+        assert_eq!(s.search_query, "se");
+        assert!(s.apply_key(DeskKey::Char('t')).is_none());
+        assert_eq!(s.search_query, "set");
+    }
+
+    #[test]
+    fn apply_key_return_launches_first_match() {
+        let mut s = DeskState::fixture();
+        s.launcher_open = true;
+        s.search_query = "set".to_string();
+        let app = s.apply_key(DeskKey::Return).expect("a match exists");
+        assert_eq!(app.name, "Settings");
+        assert_eq!(app.exec, "dracsettings-gui");
+        // No match: Return launches nothing.
+        s.search_query = "zzz".to_string();
+        assert!(s.apply_key(DeskKey::Return).is_none());
+    }
+
+    #[test]
+    fn apply_key_escape_closes_and_clears() {
+        let mut s = DeskState::fixture();
+        s.launcher_open = true;
+        s.search_query = "set".to_string();
+        assert!(s.apply_key(DeskKey::Escape).is_none());
+        assert!(!s.launcher_open);
+        assert_eq!(s.search_query, "");
+    }
+
+    #[test]
+    fn apply_key_workspace_only_when_closed() {
+        let mut s = DeskState::fixture();
+        assert!(!s.launcher_open);
+        // Digits switch workspace when the launcher is closed.
+        assert!(s.apply_key(DeskKey::Workspace(2)).is_none());
+        assert_eq!(s.active_workspace, 2);
+        // Out of range is rejected, never wrapped.
+        assert!(s.apply_key(DeskKey::Workspace(4)).is_none());
+        assert_eq!(s.active_workspace, 2);
+        // Typing with no launcher open is dropped, not queued.
+        assert!(s.apply_key(DeskKey::Char('x')).is_none());
+        assert_eq!(s.search_query, "");
+        assert!(s.apply_key(DeskKey::Return).is_none());
+        // Digits go to the search field while the launcher is open.
+        s.launcher_open = true;
+        assert!(s.apply_key(DeskKey::Workspace(1)).is_none());
+        assert_eq!(s.active_workspace, 2);
+    }
+
+    #[test]
+    fn split_exec_words_and_field_codes() {
+        assert_eq!(
+            split_exec("dracsettings-gui"),
+            ("dracsettings-gui".to_string(), Vec::<String>::new())
+        );
+        assert_eq!(
+            split_exec("dracedit --new-window %f"),
+            ("dracedit".to_string(), vec!["--new-window".to_string()])
+        );
+        assert_eq!(
+            split_exec("  spaced   out  %U  "),
+            ("spaced".to_string(), vec!["out".to_string()])
+        );
+        assert_eq!(split_exec(""), (String::new(), Vec::<String>::new()));
+    }
+
+    #[test]
+    fn launch_app_spawns_and_fails_honestly() {
+        // /bin/true exits immediately; spawn must succeed.
+        let app = AppEntry {
+            name: "True".to_string(),
+            exec: "/bin/true".to_string(),
+            icon: None,
+            source: PathBuf::from("/x/true.desktop"),
+        };
+        let mut child = launch_app(&app).expect("true spawns");
+        let status = child.wait().expect("wait on true");
+        assert!(status.success());
+        // A missing program is an error, not a silent no-op.
+        let missing = AppEntry {
+            name: "Missing".to_string(),
+            exec: "dracdesk-no-such-binary-xyz".to_string(),
+            icon: None,
+            source: PathBuf::from("/x/missing.desktop"),
+        };
+        assert!(launch_app(&missing).is_err());
     }
 }
