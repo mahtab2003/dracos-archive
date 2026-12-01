@@ -325,3 +325,87 @@ write operations are honestly-labelled stubs.
    only the workspace manifest is shared. The guest listing
    check (real directory inside the QEMU guest) is M3 step 2,
    not this step.
+
+## 3f. M3 step 2 recipe — live xdg-shell client + guest listing check (this run)
+
+Step 1 proved the file manager offscreen. Step 2 makes it a real
+window under dracwm and proves it end to end, following the
+test-client pattern (Phase 11 M2) for the protocol and the desk-test
+pattern (M1 step 2) for the test state machine. The file manager is
+an **xdg-shell toplevel**, not a layer-shell surface: it is a normal
+application window the compositor tiles (a single window fills the
+work area below the compositor's 8 px ember bar — `tile_layout`
+proves it), and it takes keyboard focus on map like every other
+toplevel (`handle_toplevel_commit` sets focus when not locked).
+
+1. **`dracfm-gui --live`** (`crates/dracfm-gui/src/live.rs`,
+   modelled on `dracwm-test-client` + the greeter's `live.rs`):
+   one `xdg_toplevel` window (`app_id "dracfm-gui"`, title
+   "Files"), no fixed size (so it tiles). The client renders
+   `render_sized(state, font, w, h)` into a fresh wl_shm buffer
+   per paint (the greeter lesson: reusing one path made the
+   compositor render a stale buffer) and repaints on every
+   configure and every navigation key. A 0-size first configure
+   paints the lib default 1280x720 so the window maps (the
+   test-client rule); the compositor's sized configure follows
+   and repaints at the layout size. Keyboard drives
+   `FmState::apply_key` (Up/Down/Enter/BackSpace = parent,
+   `h` = hidden toggle, `s` = sort cycle, Escape closes the
+   window). Markers for the test: `FM-READY` (first paint),
+   `FM-KEY-RECEIVED key=<evdev> sym=<hex>` per key,
+   `FM-PATH <path> entries=<n>` after every navigation key
+   (the path proof — the compositor test reads it, it never
+   trusts the frame alone for the path), `FM-CLOSED` on
+   Escape / toplevel close, `FM-EXIT` on exit.
+   `--dir PATH` sets the starting directory (default: the
+   current directory); `--exit-after N` bounds the run.
+2. **`dracwm --fm-test`** (`TestMode::Fm`, following the
+   desk-test): builds a scratch fixture dir
+   (`/tmp/dracfm-gui-fm-test`, same tree as the step-1 selftest:
+   docs/ + src/ + empty/, files of known sizes, a symlink to a
+   directory, a broken symlink, a hidden file) and spawns
+   `dracfm-gui --live --dir <fixture>`. Phases: `WaitFmMap`
+   (1 window mapped AND `layout_matches` — the window must sit
+   at its layout rectangle with a matching buffer, not merely
+   exist); `FmKeys` (Down, Up, Enter — one per tick: selection
+   moves to `empty`, back to `docs`, Enter enters `docs`);
+   `WaitFmEcho` (3 `FM-KEY-RECEIVED` + an `FM-PATH` ending in
+   `/docs`); `WaitFmSettle` (3 s, the paint-lag rule);
+   `RenderFmDocsFrame` (composited frame validated +
+   `frame-m3-fm-live-docs.png`); `SendFmParent` (BackSpace);
+   `WaitFmParentEcho` (`FM-PATH` back at the fixture root);
+   `WaitFmSettle2`; `RenderFmRootFrame` (validated +
+   `frame-m3-fm-live.png`); `SendFmEscape`; `WaitFmClosed`
+   (`FM-CLOSED`, then Done). `validate_fm_frame` checks the
+   compositor bar (640,4) + the window's own bar (640,12) +
+   title band + path band + first toolbar button (field
+   colour) + column-header band + the selected-row ember tick
+   (14,192) + first-row name text + footer band — geometry
+   mirrors the offscreen render, shifted +8 px by the
+   compositor bar; the path itself is proven by the `FM-PATH`
+   lines, not by pixels.
+3. **Guest listing check:** `build/phase12/package-guest-fm.sh`
+   (modelled on `package-guest-lock.sh`, minimal: p8 rootfs
+   staging copy + the debug `dracfm-gui` binary stripped +
+   DejaVuSans.ttf — no compositor, no xkb data, the selftest
+   needs neither) and `build/phase12/test-p12m3-guest.py`
+   (modelled on `test-p11m5s3-guest.py`, no virtio-gpu: plain
+   serial boot, root login, run `dracfm-gui --selftest --dir
+   /etc` and `--dir /usr/bin`, check `FM-SELFTEST-OK` and that
+   the entry counts equal `ls <dir> | wc -l` (the default
+   listing hides dotfiles, exactly like `ls`), extract the
+   `/etc` frame as base64 for local pixel inspection, clean
+   poweroff, QEMU exit 0). The guest binary is the host-built
+   debug binary (the M5/M7 test-image pattern — same code,
+   host glibc 2.35, runs on the guest glibc 2.44); the
+   from-source sysroot build of the new code is M6-gate work.
+4. **Gate evidence for this step:** `cargo build` + `cargo
+   test -p dracfm-gui -p dracwm` + `cargo fmt --check` green
+   on the VPS, `dracwm --fm-test` `SESSION-TEST-OK`, the two
+   live frames + the guest `/etc` frame pixel-verified +
+   visually inspected, guest check green (both directories,
+   counts match `ls`), regression (dracwm, greeter, lock,
+   settings-gui, dractheme, dracdesk) green — the layer-code
+   refactor is nil here (no compositor change except the test
+   mode), but the regression still runs because the fm client
+   shares the toplevel focus path with the session test.

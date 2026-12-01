@@ -132,6 +132,12 @@ pub const BTN_LEFT: u32 = 0x110;
 pub const KEY_ENTER_EVDEV: u32 = 28;
 /// evdev keycode for KEY_ESC (1).
 pub const KEY_ESC_EVDEV: u32 = 1;
+/// evdev keycode for KEY_BACKSPACE (14).
+pub const KEY_BACKSPACE_EVDEV: u32 = 14;
+/// evdev keycode for KEY_UP (103).
+pub const KEY_UP_EVDEV: u32 = 103;
+/// evdev keycode for KEY_DOWN (108).
+pub const KEY_DOWN_EVDEV: u32 = 108;
 /// evdev keycodes for KEY_F2 (60) / KEY_F3 (61): the desk-test keys
 /// that open the notification centre / quick settings (M2 step 2).
 pub const KEY_F2_EVDEV: u32 = 60;
@@ -147,6 +153,9 @@ pub const GREETER_PASSWORD_EVDEV: &[u32] = &[
 /// k=37), typed one per tick in the desk test. The query filters the
 /// test apps dir down to the Marker app only.
 pub const DESK_QUERY_EVDEV: &[u32] = &[50, 30, 19, 37];
+/// evdev keycodes for the fm test: Down, Up, Enter — one per tick.
+/// Selection moves to `empty`, back to `docs`, Enter enters `docs`.
+pub const FM_KEYS_EVDEV: &[u32] = &[KEY_DOWN_EVDEV, KEY_UP_EVDEV, KEY_ENTER_EVDEV];
 /// Height of the `dracdesk-panel` layer surface in pixels (ember bar
 /// 8 + panel 40 — dracdesk's `BAR_H + PANEL_H`; the compositor cannot
 /// depend on the dracdesk crate, so the value is pinned here and the
@@ -231,15 +240,17 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 
 /// Which client the session test drives: the M2 xdg test client
 /// (`Session`), the M4 layer-shell greeter (`Greeter`), the M5
-/// layer-shell lock over a running session (`Lock`), or the Phase 12
+/// layer-shell lock over a running session (`Lock`), the Phase 12
 /// M1 layer-shell shell (`Desk`: panel + launcher, typed query,
-/// real app launch).
+/// real app launch), or the Phase 12 M3 xdg file manager (`Fm`:
+/// one toplevel window, real directory listing + navigation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
     Greeter,
     Lock,
     Desk,
+    Fm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -337,6 +348,33 @@ enum TestPhase {
     /// proof is the launcher frame validating + Enter launching
     /// after this, not the count alone.
     WaitSideUnmap,
+    /// Fm mode only (Phase 12 M3 step 2): wait for the file-manager
+    /// toplevel to map AND sit at its layout rectangle with a
+    /// matching buffer (mere existence is not a layout).
+    WaitFmMap,
+    /// Fm mode only: send Down, Up, Enter, one per tick (selection
+    /// to `empty`, back to `docs`, Enter enters `docs`).
+    FmKeys,
+    /// Fm mode only: wait for all 3 FM-KEY-RECEIVED echoes + an
+    /// FM-PATH line ending in `/docs`.
+    WaitFmEcho,
+    /// Fm mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitFmSettle,
+    /// Fm mode only: render the composited docs frame + validate it.
+    RenderFmDocsFrame,
+    /// Fm mode only: send BackSpace to go to the parent directory.
+    SendFmParent,
+    /// Fm mode only: wait for an FM-PATH line back at the fixture root.
+    WaitFmParentEcho,
+    /// Fm mode only: settle after the parent navigation.
+    WaitFmSettle2,
+    /// Fm mode only: render the composited root frame + validate it.
+    RenderFmRootFrame,
+    /// Fm mode only: send Escape to close the file-manager window.
+    SendFmEscape,
+    /// Fm mode only: wait for FM-CLOSED, then Done.
+    WaitFmClosed,
     Done,
 }
 
@@ -406,6 +444,20 @@ struct TestState {
     /// Greeter mode (M4 step 3): the handoff directory the greeter
     /// writes its session request into; verified in WaitHandoff.
     handoff_dir: Option<std::path::PathBuf>,
+    /// Fm mode (Phase 12 M3 step 2): evdev keycodes to send, one per
+    /// tick (Down, Up, Enter).
+    fm_keys: Vec<u32>,
+    fm_key_index: usize,
+    /// Fm mode: the fixture directory the client lists; the docs
+    /// frame must show a path ending in `/docs`, the root frame a
+    /// path equal to this directory.
+    fm_dir: Option<std::path::PathBuf>,
+    /// Fm mode: PNG filenames for the composited docs + root frames.
+    fm_frame_docs_png: &'static str,
+    fm_frame_root_png: &'static str,
+    /// Fm mode: FM-KEY-RECEIVED count when SendFmParent starts (the
+    /// parent echo must grow it by exactly one).
+    fm_key_baseline: usize,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -1538,6 +1590,98 @@ impl DracWm {
         Ok(())
     }
 
+    /// File-manager frame (Phase 12 M3 step 2): the compositor bar,
+    /// the window's own ember bar, the title band, the path band,
+    /// the first toolbar button (field colour), the column-header
+    /// band, the selected-row ember tick, the first-row name text,
+    /// and the footer band. Geometry mirrors the dracfm-gui
+    /// offscreen render, shifted +8 px by the compositor bar (the
+    /// window fills the work area at (0,8), 1280x712): title y
+    /// 40..68, path y 80..104, toolbar y 112..140, headers y 162,
+    /// rows from y 170 (ROW_DY 30), footer y 676..694. The path
+    /// itself is proven by the FM-PATH log lines, not by pixels.
+    fn validate_fm_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("fm frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window
+        // (window y 4 + compositor bar 8).
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("fm frame: window ember bar pixel wrong".to_string());
+        }
+        let bg = [0x1a, 0x1a, 0x1a, 0xff];
+        let field = [0x10, 0x10, 0x10, 0xff];
+        let band = |x0: u32, y0: u32, x1: u32, y1: u32| -> usize {
+            let mut n = 0usize;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    if pixel_at(rgba, self.width, x, y) != bg {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        if band(24, 48, 400, 76) == 0 {
+            return Err("fm frame: title text missing".to_string());
+        }
+        if band(24, 88, 900, 112) == 0 {
+            return Err("fm frame: path text missing".to_string());
+        }
+        // First toolbar button (Copy): field colour sampled near
+        // its right end, past the label text — x=40 sits inside
+        // the "C" glyph's antialiased edge (the M6 settings lesson:
+        // a glyph pixel fails the check while the button is fine).
+        // The button spans x 24..96 (label ends ~75); x=88 is bare
+        // field, 8 px from the button's right edge.
+        if pixel_at(rgba, self.width, 88, 134) != field {
+            return Err(format!(
+                "fm frame: toolbar button pixel {:?} is not the field colour",
+                pixel_at(rgba, self.width, 88, 134)
+            ));
+        }
+        if band(64, 166, 200, 180) == 0 {
+            return Err("fm frame: column header text missing".to_string());
+        }
+        // Selected-row ember tick (x=14, row_y(0)+14 = 184, +8).
+        if pixel_at(rgba, self.width, 14, 192) != COLOR_EMBER {
+            return Err("fm frame: selected-row tick missing".to_string());
+        }
+        if band(64, 178, 800, 204) == 0 {
+            return Err("fm frame: first row name text missing".to_string());
+        }
+        if band(24, 684, 1200, 702) == 0 {
+            return Err("fm frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// File-manager client echo count (FM-KEY-RECEIVED lines).
+    fn fm_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("FM-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// The last FM-PATH line's path, if any.
+    fn fm_last_path(&self) -> Option<String> {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("FM-PATH "))
+            .map(|l| {
+                l.trim_start_matches("FM-PATH ")
+                    .split(" entries=")
+                    .next()
+                    .unwrap_or("")
+                    .to_string()
+            })
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -1657,6 +1801,10 @@ impl DracWm {
                             TestMode::Session | TestMode::Lock => self.validate_frame1(&rgba),
                             TestMode::Greeter => self.validate_greeter_frame(&rgba),
                             TestMode::Desk => self.validate_desk_frame(&rgba),
+                            // Fm never enters RenderFirst (its own
+                            // render phases validate); the arm exists
+                            // so the match stays exhaustive.
+                            TestMode::Fm => self.validate_fm_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -1694,6 +1842,16 @@ impl DracWm {
                                         // Session proven (3 windows, input
                                         // echo, frame 1); now lock it.
                                         self.test.phase = TestPhase::SpawnLock;
+                                    }
+                                    TestMode::Fm => {
+                                        // Unreachable: Fm never enters
+                                        // RenderFirst (its own render
+                                        // phases validate). Fail loudly
+                                        // if the state machine ever
+                                        // routes it here.
+                                        self.fail(
+                                            "fm mode reached RenderFirst (unreachable)".to_string(),
+                                        );
                                     }
                                 }
                                 self.test.phase_started = Instant::now();
@@ -2121,6 +2279,170 @@ impl DracWm {
                     ));
                 }
             }
+            TestPhase::WaitFmMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (mere existence
+                // is not a layout: the first paint is the 1280x720
+                // default, the layout configure repaints at 1280x712).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: fm window mapped at layout size");
+                    self.test.phase = TestPhase::FmKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for fm window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::FmKeys => {
+                if self.test.fm_key_index < self.test.fm_keys.len() {
+                    let evdev = self.test.fm_keys[self.test.fm_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.fm_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: fm keys sent ({} keys)",
+                        self.test.fm_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitFmEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitFmEcho => {
+                // All 3 keys echoed AND the path line proves the
+                // client entered docs (the frame alone cannot prove
+                // the path).
+                let echoed = self.fm_key_count();
+                let docs_path = self
+                    .fm_last_path()
+                    .map(|p| p.ends_with("/docs"))
+                    .unwrap_or(false);
+                if echoed >= self.test.fm_keys.len() && docs_path {
+                    println!(
+                        "SESSION-TEST: fm echoed all {} keys, path is docs",
+                        self.test.fm_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitFmSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for fm echo (echoed={}/{} docs_path={docs_path})",
+                        echoed,
+                        self.test.fm_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitFmSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the root, not docs.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: fm docs settled");
+                    self.test.phase = TestPhase::RenderFmDocsFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderFmDocsFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.fm_frame_docs_png),
+                    None => self.render_and_save(self.test.fm_frame_docs_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_fm_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: fm docs frame validated ({})",
+                                self.test.fm_frame_docs_png
+                            );
+                            self.test.phase = TestPhase::SendFmParent;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("fm docs frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("fm docs frame render: {e}")),
+                }
+            }
+            TestPhase::SendFmParent => {
+                // Baseline HERE, before the key is sent: the count
+                // must grow by exactly one when BackSpace echoes.
+                self.test.fm_key_baseline = self.fm_key_count();
+                self.send_key_evdev(KEY_BACKSPACE_EVDEV);
+                println!("SESSION-TEST: BackSpace sent to fm window");
+                self.test.phase = TestPhase::WaitFmParentEcho;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitFmParentEcho => {
+                // The BackSpace echo + a path line back at the
+                // fixture root.
+                let echoed = self.fm_key_count() - self.test.fm_key_baseline;
+                let Some(root) = self.test.fm_dir.clone() else {
+                    self.fail("fm test has no fixture directory configured".to_string());
+                    return;
+                };
+                let back = self
+                    .fm_last_path()
+                    .map(|p| p == root.to_string_lossy())
+                    .unwrap_or(false);
+                if echoed >= 1 && back {
+                    println!("SESSION-TEST: fm back at fixture root");
+                    self.test.phase = TestPhase::WaitFmSettle2;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(15) {
+                    self.fail(format!(
+                        "timeout waiting for fm parent echo (echoed={echoed} back={back})"
+                    ));
+                }
+            }
+            TestPhase::WaitFmSettle2 => {
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: fm root settled");
+                    self.test.phase = TestPhase::RenderFmRootFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderFmRootFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.fm_frame_root_png),
+                    None => self.render_and_save(self.test.fm_frame_root_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_fm_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: fm root frame validated ({})",
+                                self.test.fm_frame_root_png
+                            );
+                            self.test.phase = TestPhase::SendFmEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("fm root frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("fm root frame render: {e}")),
+                }
+            }
+            TestPhase::SendFmEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to fm window");
+                self.test.phase = TestPhase::WaitFmClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitFmClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("FM-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: fm window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for fm window close".to_string());
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -2419,6 +2741,13 @@ pub struct SessionConfig {
     pub side_notif_png: &'static str,
     pub side_qs_png: &'static str,
     pub desk_after_png: &'static str,
+    /// Fm mode (Phase 12 M3 step 2): the fixture directory passed to
+    /// the `dracfm-gui --live` child; `None` elsewhere.
+    pub fm_dir: Option<std::path::PathBuf>,
+    /// Fm mode: PNG filenames for the composited docs + root frames;
+    /// unused in other modes (set to a placeholder there).
+    pub fm_frame_docs_png: &'static str,
+    pub fm_frame_root_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -2494,13 +2823,14 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Session | TestMode::Lock => TestPhase::WaitMap,
                 TestMode::Greeter => TestPhase::WaitLayerMap,
                 TestMode::Desk => TestPhase::WaitDeskMap,
+                TestMode::Fm => TestPhase::WaitFmMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
             frame2_png: config.frame2_png,
             lock_frame_png: config.lock_frame_png,
             greeter_keys: match config.mode {
-                TestMode::Session | TestMode::Desk => Vec::new(),
+                TestMode::Session | TestMode::Desk | TestMode::Fm => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -2510,6 +2840,15 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             },
             desk_key_index: 0,
             desk_marker: config.desk_marker.clone(),
+            fm_keys: match config.mode {
+                TestMode::Fm => FM_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            fm_key_index: 0,
+            fm_dir: config.fm_dir.clone(),
+            fm_frame_docs_png: config.fm_frame_docs_png,
+            fm_frame_root_png: config.fm_frame_root_png,
+            fm_key_baseline: 0,
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -2594,9 +2933,11 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
     // dir as this binary; both crates are built by the test command).
     // Desk mode spawns `dracdesk --live --apps-dir <dir>` (the dir
     // holds the test's .desktop files, one of them a marker app).
-    // Lock mode spawns the xdg test client first and `draclock --live
-    // --fixture` mid-run (SpawnLock phase); the greeter test's
-    // handoff-dir comment below applies to greeter mode only.
+    // Fm mode spawns `dracfm-gui --live --dir <dir>` (the dir holds
+    // the test's fixture tree). Lock mode spawns the xdg test client
+    // first and `draclock --live --fixture` mid-run (SpawnLock phase);
+    // the greeter test's handoff-dir comment below applies to greeter
+    // mode only.
     // Greeter mode also passes `--handoff-dir`: the greeter writes its
     // session request there on auth (M4 step 3), and the test verifies
     // it after GREETER-AUTH-OK.
@@ -2638,6 +2979,22 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                     "--apps-dir".to_string(),
                     apps_dir.to_string_lossy().into_owned(),
                     "--fixture".to_string(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Fm => {
+            let fm_dir = config
+                .fm_dir
+                .clone()
+                .ok_or("fm test has no fixture directory configured")?;
+            (
+                exe.with_file_name("dracfm-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--dir".to_string(),
+                    fm_dir.to_string_lossy().into_owned(),
                     "--exit-after".to_string(),
                     config.client_exit_after.to_string(),
                 ],
@@ -2786,6 +3143,9 @@ pub fn run_session_test() -> Result<(), String> {
         side_notif_png: "frame-unused-side-notif.png",
         side_qs_png: "frame-unused-side-qs.png",
         desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
     })
 }
 
@@ -2838,6 +3198,9 @@ pub fn run_greeter_test() -> Result<(), String> {
         side_notif_png: "frame-unused-side-notif.png",
         side_qs_png: "frame-unused-side-qs.png",
         desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
     })
 }
 
@@ -2883,6 +3246,9 @@ pub fn run_lock_test() -> Result<(), String> {
         side_notif_png: "frame-unused-side-notif.png",
         side_qs_png: "frame-unused-side-qs.png",
         desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
     })
 }
 
@@ -2959,6 +3325,86 @@ pub fn run_desk_test() -> Result<(), String> {
         side_notif_png: "frame-m2-side-notif.png",
         side_qs_png: "frame-m2-side-qs.png",
         desk_after_png: "frame-m2-side-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+    })
+}
+
+/// Run the Phase 12 M3 step-2 fm test: compositor + `dracfm-gui
+/// --live --dir <fixture>` as an xdg-shell toplevel client — the
+/// window maps at its tiled layout size, the compositor sends Down,
+/// Up, Enter (selection to `empty`, back to `docs`, Enter enters
+/// `docs` — the path is proven by the client's FM-PATH line), the
+/// composited docs frame is validated, BackSpace returns to the
+/// fixture root (proven by FM-PATH), the composited root frame is
+/// validated, Escape closes the window (FM-CLOSED). Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_fm_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Same tree as the step-1 selftest fixture: docs/ +
+    // src/ + empty/, files of known sizes, a symlink to a directory,
+    // a broken symlink, a hidden file (hidden from the default
+    // listing). The root listing is 7 visible entries, docs has 2.
+    let fm_dir = std::env::temp_dir().join("dracfm-gui-fm-test");
+    let _ = std::fs::remove_dir_all(&fm_dir);
+    for d in ["docs", "src", "empty"] {
+        std::fs::create_dir_all(fm_dir.join(d))
+            .map_err(|e| format!("cannot create {}: {e}", fm_dir.join(d).display()))?;
+    }
+    let write = |rel: &str, bytes: &[u8]| -> Result<(), String> {
+        std::fs::write(fm_dir.join(rel), bytes)
+            .map_err(|e| format!("cannot write {}: {e}", fm_dir.join(rel).display()))
+    };
+    write("docs/readme.txt", &vec![b'x'; 1200])?;
+    write("docs/notes.md", &vec![b'x'; 300])?;
+    write("src/main.rs", &vec![b'x'; 500])?;
+    write("photo.png", &vec![0u8; 2048])?;
+    write("README", b"hello world\n")?;
+    write(".hidden", b"secret\n")?;
+    {
+        use std::os::unix::fs::symlink;
+        symlink("docs", fm_dir.join("link-to-docs"))
+            .map_err(|e| format!("cannot symlink link-to-docs: {e}"))?;
+        symlink("missing-target", fm_dir.join("broken"))
+            .map_err(|e| format!("cannot symlink broken: {e}"))?;
+    }
+    println!("FM-TEST-DIR={}", fm_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m3-fm-unused1.png",
+        frame2_png: "frame-m3-fm-unused2.png",
+        lock_frame_png: "frame-m3-fm-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Fm,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: Some(fm_dir),
+        fm_frame_docs_png: "frame-m3-fm-live-docs.png",
+        fm_frame_root_png: "frame-m3-fm-live.png",
     })
 }
 

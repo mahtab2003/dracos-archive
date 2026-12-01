@@ -4,8 +4,12 @@
 //! system: the fixture tree is built under `--fixture-dir`
 //! (default `build/phase12/fm-fixture`).
 //!
-//! `dracfm-gui --help` prints usage. A live layer-shell client
-//! is later work, not this milestone.
+//! `dracfm-gui --live --dir PATH` runs the file manager as a real
+//! xdg-shell toplevel client under dracwm (Phase 12 M3 step 2).
+//!
+//! `dracfm-gui --help` prints usage.
+
+mod live;
 
 use dracfm_gui::{default_font_path, load_font, render, row_y, FmState, Frame, CONTENT_X, ROW_DY};
 use dractheme::Theme;
@@ -211,11 +215,47 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: dracfm-gui --selftest [--dir PATH] [--font PATH] [--out-dir PATH] [--fixture-dir PATH]");
+        println!("       dracfm-gui --live [--dir PATH] [--font PATH] [--exit-after N]");
         return ExitCode::SUCCESS;
+    }
+    if argv.iter().any(|a| a == "--live") {
+        return run_live_cli(argv.into_iter());
     }
     if argv.iter().any(|a| a == "--selftest") {
         return run_selftest(argv.into_iter());
     }
     eprintln!("usage: dracfm-gui --selftest [--dir PATH] [--font PATH] [--out-dir PATH] [--fixture-dir PATH]");
+    eprintln!("       dracfm-gui --live [--dir PATH] [--font PATH] [--exit-after N]");
     ExitCode::from(2)
+}
+
+/// `dracfm-gui --live` — the xdg-shell toplevel client (M3 step 2).
+fn run_live_cli(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--dir" => dir = PathBuf::from(args.next().unwrap_or_default()),
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().unwrap_or_default().parse().unwrap_or(120),
+            other => {
+                eprintln!("FM-ERROR: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    match live::run_live(live::LiveArgs {
+        dir,
+        font_path,
+        exit_after,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("FM-ERROR: {e}");
+            ExitCode::from(1)
+        }
+    }
 }
