@@ -17,8 +17,8 @@
 //! Deliberate omissions (design §4): single file, no tabs, no
 //! syntax highlighting, no find UI yet (the model has find; the
 //! UI is later work), no horizontal scroll — long lines truncate
-//! at the frame edge. A live xdg-shell client is later work
-//! (M2 step 2), not this milestone.
+//! at the frame edge. The live xdg-shell client is `src/live.rs`
+//! (`dracedit-gui --live --file PATH`, M2 step 2).
 
 use std::fs;
 use std::path::{Path, PathBuf};

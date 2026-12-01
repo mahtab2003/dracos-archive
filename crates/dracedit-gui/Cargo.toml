@@ -3,7 +3,7 @@ name = "dracedit-gui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "dracOS graphical text editor (dracedit-gui) — real dracedit buffer (atomic save, conflict refusal, read-only banner), offscreen render first; single file, no tabs or syntax highlighting yet (Phase 13 M2 step 1)"
+description = "dracOS graphical text editor (dracedit-gui) — real dracedit buffer (atomic save, conflict refusal, read-only banner), offscreen render first, live xdg-shell client; single file, no tabs or syntax highlighting yet (Phase 13 M2)"
 
 [[bin]]
 name = "dracedit-gui"
@@ -21,7 +21,14 @@ dracedit = { path = "../dracedit" }
 # greeter/lock/settings offscreen renders.
 fontdue = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
-# Live xdg-shell client (M2 step 2) will add wayland-client +
-# wayland-protocols + xkbcommon + libc here, as the Phase 12 apps did.
+# Live xdg-shell client only (M2 step 2): wayland-client + the xdg-shell
+# protocol + xkbcommon keymap decoding for wl_keyboard. wayland-protocols
+# 0.32.13 was already in Cargo.lock as a smithay dep.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+xkbcommon = "0.8"
+# Live client only: libc::poll in its event loop (50 ms timed wait on the
+# Wayland socket, the same pattern as the greeter and the dracwm test client).
+libc = "0.2"
 
 [dev-dependencies]

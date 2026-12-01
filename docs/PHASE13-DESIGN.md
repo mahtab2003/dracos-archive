@@ -210,6 +210,25 @@ exists; the UI is later work) (Editor).
    `dracwm` untouched, so no live regression is owed this run.
    Full workspace suite re-runs at the M7 gate.
 
+### M2 step 2 (this run — live xdg-shell clients)
+
+The Phase 12 M3/M4/M5 step-2 pattern, twice over: one real
+xdg-shell toplevel per app (`app_id` = the binary name, no fixed
+size so the compositor tiles it, fresh wl_shm buffer per paint,
+0-size first configure paints the lib default 1280x720 so the
+window maps), keyboard via xkbcommon, markers for the compositor
+test, `dracwm --calc-test` / `--edit-test` test modes. Pointer
+clicks are NOT wired in this step (`button_at` stays unit-tested;
+wl_pointer mapping is later work — the Phase 12 clients do not
+do pointer either).
+
+1. **`draccalc-gui --live` (`src/live.rs`, new):** `key_to_calc_key(sym, utf8) -> Option<CalcKey>` — digits / `.` / `+ - * / % ( )` from the utf8 text; `=` / Return / KP_Enter → Equals; keypad syms mapped explicitly (KP_Add / KP_Subtract / KP_Multiply / KP_Divide / KP_Decimal) so the test can type through the keypad without Shift; BackSpace → Backspace; `c` → Clear; Escape closes directly (no query to clear, unlike the store). Markers: `CALC-READY`, `CALC-KEY-RECEIVED key=<evdev> sym=<hex>`, `CALC-STATE expr=<expr> result=<r> error=<e>` after every handled key (the state proof — the test reads it, never trusts the frame alone), `CALC-CLOSED`, `CALC-EXIT`. Unit tests for the key map (arrows ignored, Escape is not a key, keypad syms, `c` clears).
+2. **`dracedit-gui --live --file PATH` (`src/live.rs`, new):** `key_to_edit_key(sym, utf8, ctrl: bool) -> Option<EditKey>` — printable chars → Char; Return → Enter; BackSpace/Delete; arrows/Home/End/PageUp/PageDown; Ctrl+S → Save, Ctrl+Z → Undo (the client tracks Control_L/R press/release itself — no xkb mod query); Escape closes. Markers: `EDIT-READY`, `EDIT-KEY-RECEIVED`, `EDIT-STATE line=<l> col=<c> dirty=<bool> text="<cursor line>"` after every handled key (the buffer proof), `EDIT-CLOSED`, `EDIT-EXIT`. Unit tests for the key map incl. the ctrl variants.
+3. **`dracwm` test modes:** `TestMode::Calc` / `TestMode::Edit`; `--calc-test` / `--edit-test` in `main.rs`. Calc phases: WaitCalcMap → TypeCalcKeys (main-row evdev: KEY_9 10, KEY_MINUS 12, KEY_4 5, KEY_SLASH 53, KEY_2 3, KEY_EQUAL 13 — types `9-4/2=`; the main row is deliberate — the keypad digits arrive as navigation syms while NumLock is off, proven by the first calc live test: KP_2 → KP_Down; and evdev 43 is KEY_BACKSLASH, not slash, proven by the third run) → WaitCalcEcho (all keys echoed AND the last CALC-STATE has result 7) → WaitCalcSettle (3 s, the paint-lag rule) → RenderCalcFrame (validate: both ember bars, title, display text, `= 7` result line, `=` button accent fill — geometry = offscreen render +8 px) → SendCalcEscape → WaitCalcClosed. Edit phases: WaitEditMap → TypeEditKeys (`h`, `i` — lowercase, bare keys carry no Shift — then the Ctrl+S chord via a new `send_key_down_evdev` / `send_key_up_evdev` hold pair on the harness — press LEFTCTRL 29, press+release `s` 31, release LEFTCTRL) → WaitEditEcho (all keys echoed AND the last EDIT-STATE has text `hialpha` and dirty=false after the save) → WaitEditSettle → RenderEditFrame (validate: both ember bars, title, path line, first text line, cursor accent block on line 1, status + footer) → SendEditEscape → WaitEditClosed. `run_edit_test` then reads the fixture file back and asserts its bytes are `hialpha\nbeta\ngamma\n` — the save proof (the fixture is `alpha\nbeta\ngamma\n` in a deterministic temp dir, same pattern as the fm test).
+4. **Frames:** `frame-m2a-calc-live.png`, `frame-m2b-edit-live.png` — pixel-verified + visually inspected (local md5s = VPS files).
+5. **Regression:** calc/edit lib + bin tests, selftests re-run (explicit `cargo build` first), `dracwm` lib, plus the four Phase 12 live tests (`--desk-test`, `--fm-test`, `--term-test`, `--store-test`) green after the session.rs change.
+6. **STATUS.md + commit:** prepend the M2 step-2 entry (real numbers, commit hash); local commit, no remote, no push. Sync the tree to the VPS at the end of the run's work.
+
 NEW debt (M2 step 1): the `dracedit` conflict check compares
 mtimes, and this filesystem's mtime granularity is ~1 ms
 (probed on the VPS: two writes 1,000,014 ns apart) — an

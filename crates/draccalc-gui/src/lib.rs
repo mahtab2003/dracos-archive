@@ -17,9 +17,9 @@
 //! is the same state machine either way.
 //!
 //! Deliberate omissions (design §4): basic mode only — no
-//! scientific functions, no history, no unit conversion. A live
-//! xdg-shell client is later work (M2 step 2), not this
-//! milestone.
+//! scientific functions, no history, no unit conversion. The live
+//! xdg-shell client is `src/live.rs` (`draccalc-gui --live`,
+//! M2 step 2).
 
 use std::fmt;
 use std::fs;

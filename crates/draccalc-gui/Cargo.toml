@@ -3,7 +3,7 @@ name = "draccalc-gui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "dracOS graphical calculator (draccalc-gui) — real arithmetic engine, keyboard + click model, offscreen render first; no scientific mode yet (Phase 13 M2 step 1)"
+description = "dracOS graphical calculator (draccalc-gui) — real arithmetic engine, keyboard + click model, offscreen render first, live xdg-shell client; no scientific mode yet (Phase 13 M2)"
 
 [[bin]]
 name = "draccalc-gui"
@@ -20,7 +20,14 @@ dractheme = { path = "../dractheme" }
 # greeter/lock/settings offscreen renders.
 fontdue = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
-# Live xdg-shell client (M2 step 2) will add wayland-client +
-# wayland-protocols + xkbcommon + libc here, as the Phase 12 apps did.
+# Live xdg-shell client only (M2 step 2): wayland-client + the xdg-shell
+# protocol + xkbcommon keymap decoding for wl_keyboard. wayland-protocols
+# 0.32.13 was already in Cargo.lock as a smithay dep.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+xkbcommon = "0.8"
+# Live client only: libc::poll in its event loop (50 ms timed wait on the
+# Wayland socket, the same pattern as the greeter and the dracwm test client).
+libc = "0.2"
 
 [dev-dependencies]

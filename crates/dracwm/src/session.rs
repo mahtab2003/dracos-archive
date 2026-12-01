@@ -192,6 +192,30 @@ pub const TERM_EXIT_EVDEV: &[u32] = &[18, 45, 23, 20, KEY_ENTER_EVDEV];
 /// fixture index down to `dracdesk` only — every fixture name
 /// contains "drac", so "drac" would match all 5.
 pub const STORE_KEYS_EVDEV: &[u32] = &[32, 18, 31, 37];
+/// Calc mode (Phase 13 M2 step 2): evdev codes typing `9-4/2=`
+/// on the main row — KEY_9 (10), KEY_MINUS (12), KEY_4 (5),
+/// KEY_SLASH (53), KEY_2 (3), KEY_EQUAL (13). (Evdev 43 is
+/// KEY_BACKSLASH, not slash — the third live-test run proved it:
+/// key 43 arrived as sym 0x5c and the client correctly ignored
+/// it, so the expression came out `9-42`.) The main row is used
+/// deliberately: the first calc live test typed through the keypad
+/// and proved the keypad digits arrive as navigation syms while
+/// NumLock is off (KP_2 → 0xff99 KP_Down, KP_3 → KP_Next, KP_4 →
+/// KP_Left), so a keypad-typed expression is empty. The keypad
+/// syms are still mapped in the client (unit-tested) for a real
+/// keyboard with NumLock on; the compositor test must not depend
+/// on the NumLock state.
+pub const CALC_KEYS_EVDEV: &[u32] = &[10, 12, 5, 53, 3, 13];
+/// Edit mode (Phase 13 M2 step 2): the counted keys — `H`, `i`,
+/// then `s` (the Ctrl+S save, sent while Control is held by the
+/// chord phases). Control itself (LEFTCTRL, evdev 29) is sent by
+/// the hold pair and produces no EDIT-KEY-RECEIVED line.
+pub const EDIT_KEYS_EVDEV: &[u32] = &[35, 23, 31];
+/// Edit mode: the keys typed by the TypeEditKeys phase (`H`, `i`)
+/// — the `s` is sent separately by the Ctrl+S chord phases.
+pub const EDIT_TYPE_EVDEV: &[u32] = &[35, 23];
+/// Edit mode: the Control key held for the Ctrl+S chord.
+pub const EDIT_CTRL_EVDEV: u32 = 29;
 /// Height of the `dracdesk-panel` layer surface in pixels (ember bar
 /// 8 + panel 40 — dracdesk's `BAR_H + PANEL_H`; the compositor cannot
 /// depend on the dracdesk crate, so the value is pinned here and the
@@ -281,7 +305,12 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 /// real app launch), the Phase 12 M3 xdg file manager (`Fm`:
 /// one toplevel window, real directory listing + navigation),
 /// or the Phase 12 M4 xdg terminal (`Term`: one toplevel window,
-/// real dracsh over a PTY, typed input echoed by the shell).
+/// real dracsh over a PTY, typed input echoed by the shell), the
+/// Phase 12 M5 xdg software centre (`Store`: one toplevel window,
+/// real repo index + installed records, typed query), or the Phase
+/// 13 M2 xdg calculator (`Calc`: one toplevel window, main-row keys
+/// typed, `9-4/2=` evaluated) / text editor (`Edit`: one toplevel
+/// window, text typed + Ctrl+S saved, file read back after).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
@@ -291,6 +320,8 @@ pub enum TestMode {
     Fm,
     Term,
     Store,
+    Calc,
+    Edit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -461,6 +492,55 @@ enum TestPhase {
     WaitStoreQueryClear,
     /// Store mode only: wait for STORE-CLOSED, then Done.
     WaitStoreClosed,
+    /// Calc mode only (Phase 13 M2 step 2): wait for the
+    /// calculator toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer (mere existence is not a layout).
+    WaitCalcMap,
+    /// Calc mode only: type `9-4/2=` on the main row, one key
+    /// per tick.
+    TypeCalcKeys,
+    /// Calc mode only: wait for all keys echoed + a CALC-STATE
+    /// with result 7 (the evaluation really happened).
+    WaitCalcEcho,
+    /// Calc mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitCalcSettle,
+    /// Calc mode only: render the composited calculator frame +
+    /// validate it.
+    RenderCalcFrame,
+    /// Calc mode only: send Escape to close the calculator window.
+    SendCalcEscape,
+    /// Calc mode only: wait for CALC-CLOSED, then Done.
+    WaitCalcClosed,
+    /// Edit mode only (Phase 13 M2 step 2): wait for the editor
+    /// toplevel to map AND sit at its layout rectangle with a
+    /// matching buffer.
+    WaitEditMap,
+    /// Edit mode only: type `hi` at the cursor, one key per tick
+    /// (lowercase — the harness sends bare keys with no Shift).
+    TypeEditKeys,
+    /// Edit mode only: hold the Control key down (one press, no
+    /// release — the chord needs the hold; see
+    /// `send_key_down_evdev`).
+    SendEditCtrlDown,
+    /// Edit mode only: press+release `s` while Control is held
+    /// (the Ctrl+S save).
+    TypeEditSave,
+    /// Edit mode only: release the Control key.
+    SendEditCtrlUp,
+    /// Edit mode only: wait for all keys echoed + an EDIT-STATE
+    /// with the typed text and dirty=false after the save.
+    WaitEditEcho,
+    /// Edit mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitEditSettle,
+    /// Edit mode only: render the composited editor frame +
+    /// validate it.
+    RenderEditFrame,
+    /// Edit mode only: send Escape to close the editor window.
+    SendEditEscape,
+    /// Edit mode only: wait for EDIT-CLOSED, then Done.
+    WaitEditClosed,
     Done,
 }
 
@@ -563,6 +643,19 @@ struct TestState {
     /// the spawn arm reads them from there, and the store frame
     /// must show the filtered `dracdesk` row).
     store_frame_png: &'static str,
+    /// Calc mode (Phase 13 M2 step 2): evdev keycodes to send, one
+    /// per tick (the main-row keys typing `9-4/2=`).
+    calc_keys: Vec<u32>,
+    calc_key_index: usize,
+    /// Calc mode: PNG filename for the composited calculator frame.
+    calc_frame_png: &'static str,
+    /// Edit mode (Phase 13 M2 step 2): evdev keycodes to send, one
+    /// per tick (`H`, `i` — the `s` of the Ctrl+S chord is sent by
+    /// its own phase).
+    edit_keys: Vec<u32>,
+    edit_key_index: usize,
+    /// Edit mode: PNG filename for the composited editor frame.
+    edit_frame_png: &'static str,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -958,31 +1051,43 @@ impl DracWm {
         }
     }
 
-    /// Send one synthetic key press + release (evdev code) to the
-    /// currently keyboard-focused surface.
-    fn send_key_evdev(&mut self, evdev: u32) {
+    /// Send one synthetic key event (evdev code, press or release)
+    /// to the currently keyboard-focused surface.
+    fn send_key_state(&mut self, evdev: u32, key_state: KeyState) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
         let time = self.test.started.elapsed().as_millis() as u32;
-        let press_serial = self.next_serial();
+        let serial = self.next_serial();
         keyboard.input::<(), _>(
             self,
             Keycode::new(evdev + 8),
-            KeyState::Pressed,
-            press_serial,
+            key_state,
+            serial,
             time,
             |_, _, _| FilterResult::Forward,
         );
-        let release_serial = self.next_serial();
-        keyboard.input::<(), _>(
-            self,
-            Keycode::new(evdev + 8),
-            KeyState::Released,
-            release_serial,
-            time,
-            |_, _, _| FilterResult::Forward,
-        );
+    }
+
+    /// Send one synthetic key press + release (evdev code) to the
+    /// currently keyboard-focused surface.
+    fn send_key_evdev(&mut self, evdev: u32) {
+        self.send_key_state(evdev, KeyState::Pressed);
+        self.send_key_state(evdev, KeyState::Released);
+    }
+
+    /// Send one synthetic key press with no release (evdev code) —
+    /// the hold half of a chord (Ctrl+S: press Control, press+release
+    /// `s`, release Control). The matching release is
+    /// `send_key_up_evdev`.
+    fn send_key_down_evdev(&mut self, evdev: u32) {
+        self.send_key_state(evdev, KeyState::Pressed);
+    }
+
+    /// Send one synthetic key release with no press (evdev code) —
+    /// the release half of a chord started by `send_key_down_evdev`.
+    fn send_key_up_evdev(&mut self, evdev: u32) {
+        self.send_key_state(evdev, KeyState::Released);
     }
 
     /// Map a toplevel on its first commit with a buffer, then re-layout.
@@ -1970,6 +2075,170 @@ impl DracWm {
             })
     }
 
+    /// Pixels in a band that are neither the background nor the
+    /// field colour — i.e. drawn text (text colour, muted, or
+    /// accent). The calc/edit validators use it where a plain
+    /// "not background" count would also match the field the text
+    /// sits on (the display field, the search field).
+    fn text_pixels(&self, rgba: &[u8], x0: u32, y0: u32, x1: u32, y1: u32) -> usize {
+        let bg = [0x1a, 0x1a, 0x1a, 0xff];
+        let field = [0x10, 0x10, 0x10, 0xff];
+        let mut n = 0usize;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = pixel_at(rgba, self.width, x, y);
+                if p != bg && p != field {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    /// Pixels of one colour in a band (the `=` button accent fill).
+    fn count_colour(
+        &self,
+        rgba: &[u8],
+        colour: [u8; 4],
+        x0: u32,
+        y0: u32,
+        x1: u32,
+        y1: u32,
+    ) -> usize {
+        let mut n = 0usize;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if pixel_at(rgba, self.width, x, y) == colour {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    /// Validate the composited calculator frame. Geometry is the
+    /// offscreen render +8 px (the single window fills the work
+    /// area below the compositor's 8 px ember bar, so it is 1280x712
+    /// at y=8): title baseline 40+8, display field 48..128+8,
+    /// result line baseline 172+8, `=` button rect (954,596)..(1252,684)+8,
+    /// footer baseline 700+8.
+    fn validate_calc_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("calc frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("calc frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("calc frame: title text missing".to_string());
+        }
+        // Display text "9-4/2", right-aligned at 36 px (ends x=1240,
+        // baseline 104+8).
+        if self.text_pixels(rgba, 900, 88, 1256, 120) == 0 {
+            return Err("calc frame: display text missing".to_string());
+        }
+        // Result line "= 14", right-aligned at 28 px, accent
+        // (baseline 172+8).
+        if self.text_pixels(rgba, 1000, 156, 1256, 184) == 0 {
+            return Err("calc frame: result line missing".to_string());
+        }
+        // The `=` button is accent-filled (298x88 = 26,224 px; the
+        // `=` glyph itself is drawn in the background colour, so
+        // the fill must be well over half the rect).
+        if self.count_colour(rgba, COLOR_EMBER, 954, 604, 1252, 692) < 10000 {
+            return Err("calc frame: = button accent fill missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("calc frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Calc client echo count (CALC-KEY-RECEIVED lines).
+    fn calc_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("CALC-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last CALC-STATE line reports result 7 — the
+    /// `9-4/2=` evaluation really happened (the frame alone cannot
+    /// prove the result).
+    fn calc_result_is_7(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("CALC-STATE "))
+            .map(|l| l.contains("result=7"))
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited editor frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the calc):
+    /// title baseline 64+8, path line baseline 100+8, first text
+    /// line baseline 149+8, status line baseline 660+8, footer
+    /// baseline 690+8.
+    fn validate_edit_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("edit frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("edit frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 48, 300, 76) == 0 {
+            return Err("edit frame: title text missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 88, 1100, 112) == 0 {
+            return Err("edit frame: path line missing".to_string());
+        }
+        // First text line "hialpha" (baseline 149+8, 20 px).
+        if self.text_pixels(rgba, 96, 140, 900, 164) == 0 {
+            return Err("edit frame: first text line missing".to_string());
+        }
+        // Cursor accent block on line 1 (cursor at col 2, over the
+        // `a` — a 12x22 accent rect around x=118, y=139..161).
+        if self.count_colour(rgba, COLOR_EMBER, 96, 140, 1256, 164) == 0 {
+            return Err("edit frame: cursor block missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 652, 1200, 672) == 0 {
+            return Err("edit frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 682, 900, 702) == 0 {
+            return Err("edit frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Edit client echo count (EDIT-KEY-RECEIVED lines).
+    fn edit_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("EDIT-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last EDIT-STATE line shows the typed text on
+    /// the cursor line AND a clean buffer — the `hi` type landed
+    /// (lowercase: the harness sends bare keys with no Shift, so
+    /// KEY_H types `h`) and the Ctrl+S save wrote it (dirty=false).
+    fn edit_state_saved(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("EDIT-STATE "))
+            .map(|l| l.contains("text=\"hialpha\"") && l.contains("dirty=false"))
+            .unwrap_or(false)
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -2101,6 +2370,14 @@ impl DracWm {
                             // (its own RenderStoreFrame validates);
                             // same rule as Fm.
                             TestMode::Store => self.validate_store_frame(&rgba),
+                            // Calc never enters RenderFirst either
+                            // (its own RenderCalcFrame validates);
+                            // same rule as Fm.
+                            TestMode::Calc => self.validate_calc_frame(&rgba),
+                            // Edit never enters RenderFirst either
+                            // (its own RenderEditFrame validates);
+                            // same rule as Fm.
+                            TestMode::Edit => self.validate_edit_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -2166,6 +2443,26 @@ impl DracWm {
                                         // Same rule as Fm.
                                         self.fail(
                                             "store mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Calc => {
+                                        // Unreachable: Calc never enters
+                                        // RenderFirst (its own
+                                        // RenderCalcFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "calc mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Edit => {
+                                        // Unreachable: Edit never enters
+                                        // RenderFirst (its own
+                                        // RenderEditFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "edit mode reached RenderFirst (unreachable)"
                                                 .to_string(),
                                         );
                                     }
@@ -2990,6 +3287,233 @@ impl DracWm {
                     self.fail("timeout waiting for store window close".to_string());
                 }
             }
+            TestPhase::WaitCalcMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (mere existence
+                // is not a layout: the first paint is the 1280x720
+                // default, the layout configure repaints at 1280x712).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: calc window mapped at layout size");
+                    self.test.phase = TestPhase::TypeCalcKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for calc window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeCalcKeys => {
+                if self.test.calc_key_index < self.test.calc_keys.len() {
+                    let evdev = self.test.calc_keys[self.test.calc_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.calc_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: calc keys typed ({} keys)",
+                        self.test.calc_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitCalcEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitCalcEcho => {
+                // All keys echoed AND the last CALC-STATE reports
+                // result 7: the `9-4/2=` evaluation really happened
+                // (the frame alone cannot prove the result).
+                let echoed = self.calc_key_count();
+                let ok = self.calc_result_is_7();
+                if echoed >= self.test.calc_keys.len() && ok {
+                    println!(
+                        "SESSION-TEST: calc echoed all {} keys, result is 7",
+                        self.test.calc_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitCalcSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for calc echo (echoed={}/{} result7={ok})",
+                        echoed,
+                        self.test.calc_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitCalcSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the unevaluated expression.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: calc frame settled");
+                    self.test.phase = TestPhase::RenderCalcFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderCalcFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.calc_frame_png),
+                    None => self.render_and_save(self.test.calc_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_calc_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: calc frame validated ({})",
+                                self.test.calc_frame_png
+                            );
+                            self.test.phase = TestPhase::SendCalcEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("calc frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("calc frame render: {e}")),
+                }
+            }
+            TestPhase::SendCalcEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to calc window");
+                self.test.phase = TestPhase::WaitCalcClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitCalcClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("CALC-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: calc window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for calc window close".to_string());
+                }
+            }
+            TestPhase::WaitEditMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc: the first paint is the 1280x720 default,
+                // the layout configure repaints at 1280x712).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: edit window mapped at layout size");
+                    self.test.phase = TestPhase::TypeEditKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for edit window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeEditKeys => {
+                if self.test.edit_key_index < self.test.edit_keys.len() {
+                    let evdev = self.test.edit_keys[self.test.edit_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.edit_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: edit keys typed ({} keys)",
+                        self.test.edit_keys.len()
+                    );
+                    self.test.phase = TestPhase::SendEditCtrlDown;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::SendEditCtrlDown => {
+                // Hold Control for the Ctrl+S chord (press only —
+                // the release comes after the `s`).
+                self.send_key_down_evdev(EDIT_CTRL_EVDEV);
+                println!("SESSION-TEST: Control held for Ctrl+S");
+                self.test.phase = TestPhase::TypeEditSave;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::TypeEditSave => {
+                self.send_key_evdev(EDIT_KEYS_EVDEV[2]);
+                println!("SESSION-TEST: `s` sent with Control held (Ctrl+S)");
+                self.test.phase = TestPhase::SendEditCtrlUp;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::SendEditCtrlUp => {
+                self.send_key_up_evdev(EDIT_CTRL_EVDEV);
+                println!("SESSION-TEST: Control released after Ctrl+S");
+                self.test.phase = TestPhase::WaitEditEcho;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitEditEcho => {
+                // All keys echoed AND the last EDIT-STATE shows the
+                // typed text with a clean buffer: `Hi` landed and
+                // the Ctrl+S save wrote it (the frame alone cannot
+                // prove either).
+                let echoed = self.edit_key_count();
+                let saved = self.edit_state_saved();
+                if echoed >= EDIT_KEYS_EVDEV.len() && saved {
+                    println!(
+                        "SESSION-TEST: edit echoed all {} keys, state is hialpha + saved",
+                        EDIT_KEYS_EVDEV.len()
+                    );
+                    self.test.phase = TestPhase::WaitEditSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for edit echo (echoed={}/{} saved={saved})",
+                        echoed,
+                        EDIT_KEYS_EVDEV.len()
+                    ));
+                }
+            }
+            TestPhase::WaitEditSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-save buffer.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: edit frame settled");
+                    self.test.phase = TestPhase::RenderEditFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderEditFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.edit_frame_png),
+                    None => self.render_and_save(self.test.edit_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_edit_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: edit frame validated ({})",
+                                self.test.edit_frame_png
+                            );
+                            self.test.phase = TestPhase::SendEditEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("edit frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("edit frame render: {e}")),
+                }
+            }
+            TestPhase::SendEditEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to edit window");
+                self.test.phase = TestPhase::WaitEditClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitEditClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("EDIT-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: edit window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for edit window close".to_string());
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -3306,6 +3830,16 @@ pub struct SessionConfig {
     pub store_index_path: Option<std::path::PathBuf>,
     pub store_root_path: Option<std::path::PathBuf>,
     pub store_frame_png: &'static str,
+    /// Calc mode (Phase 13 M2 step 2): PNG filename for the
+    /// composited calculator frame; unused in other modes (set to
+    /// a placeholder there).
+    pub calc_frame_png: &'static str,
+    /// Edit mode (Phase 13 M2 step 2): the fixture file passed to
+    /// the `dracedit-gui --live` child + PNG filename for the
+    /// composited editor frame; unused in other modes (set to
+    /// placeholders there).
+    pub edit_file_path: Option<std::path::PathBuf>,
+    pub edit_frame_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -3384,6 +3918,8 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Fm => TestPhase::WaitFmMap,
                 TestMode::Term => TestPhase::WaitTermMap,
                 TestMode::Store => TestPhase::WaitStoreMap,
+                TestMode::Calc => TestPhase::WaitCalcMap,
+                TestMode::Edit => TestPhase::WaitEditMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
@@ -3394,7 +3930,9 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 | TestMode::Desk
                 | TestMode::Fm
                 | TestMode::Term
-                | TestMode::Store => Vec::new(),
+                | TestMode::Store
+                | TestMode::Calc
+                | TestMode::Edit => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -3430,6 +3968,18 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             },
             store_key_index: 0,
             store_frame_png: config.store_frame_png,
+            calc_keys: match config.mode {
+                TestMode::Calc => CALC_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            calc_key_index: 0,
+            calc_frame_png: config.calc_frame_png,
+            edit_keys: match config.mode {
+                TestMode::Edit => EDIT_TYPE_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            edit_key_index: 0,
+            edit_frame_png: config.edit_frame_png,
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -3611,6 +4161,30 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 ],
             )
         }
+        TestMode::Calc => (
+            exe.with_file_name("draccalc-gui"),
+            vec![
+                "--live".to_string(),
+                "--exit-after".to_string(),
+                config.client_exit_after.to_string(),
+            ],
+        ),
+        TestMode::Edit => {
+            let file_path = config
+                .edit_file_path
+                .clone()
+                .ok_or("edit test has no fixture file configured")?;
+            (
+                exe.with_file_name("dracedit-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--file".to_string(),
+                    file_path.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
@@ -3771,6 +4345,9 @@ pub fn run_session_test() -> Result<(), String> {
         store_index_path: None,
         store_root_path: None,
         store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
     })
 }
 
@@ -3830,6 +4407,9 @@ pub fn run_greeter_test() -> Result<(), String> {
         store_index_path: None,
         store_root_path: None,
         store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
     })
 }
 
@@ -3882,6 +4462,9 @@ pub fn run_lock_test() -> Result<(), String> {
         store_index_path: None,
         store_root_path: None,
         store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
     })
 }
 
@@ -3965,6 +4548,9 @@ pub fn run_desk_test() -> Result<(), String> {
         store_index_path: None,
         store_root_path: None,
         store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
     })
 }
 
@@ -4046,6 +4632,9 @@ pub fn run_fm_test() -> Result<(), String> {
         store_index_path: None,
         store_root_path: None,
         store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
     })
 }
 
@@ -4097,6 +4686,9 @@ pub fn run_term_test() -> Result<(), String> {
         store_index_path: None,
         store_root_path: None,
         store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
     })
 }
 
@@ -4205,7 +4797,148 @@ pub fn run_store_test() -> Result<(), String> {
         store_index_path: Some(index_path),
         store_root_path: Some(store_dir.join("root")),
         store_frame_png: "frame-m5-store-live.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
     })
+}
+
+/// Run the Phase 13 M2 step-2 calc test: compositor +
+/// `draccalc-gui --live` as an xdg-shell toplevel client — the
+/// window maps at its tiled layout size, the compositor types
+/// `9-4/2=` on the main row (the state proof is the client's
+/// CALC-STATE with result 7, never the frame alone), the
+/// composited calculator frame is validated, Escape closes the
+/// window (CALC-CLOSED). Returns Ok on `SESSION-TEST-OK`.
+pub fn run_calc_test() -> Result<(), String> {
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m2a-calc-unused1.png",
+        frame2_png: "frame-m2a-calc-unused2.png",
+        lock_frame_png: "frame-m2a-calc-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Calc,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-m2a-calc-live.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+    })
+}
+
+/// Run the Phase 13 M2 step-2 edit test: compositor +
+/// `dracedit-gui --live --file <fixture>` as an xdg-shell toplevel
+/// client — the window maps at its tiled layout size, the
+/// compositor types `hi` at the cursor, then the Ctrl+S chord
+/// (hold Control, press `s`, release Control), the state proof is
+/// the client's EDIT-STATE with text `hialpha` and dirty=false,
+/// the composited editor frame is validated, Escape closes the
+/// window (EDIT-CLOSED), and this function then reads the fixture
+/// file back to prove the save landed on disk. Returns Ok on
+/// `SESSION-TEST-OK` + the file check.
+pub fn run_edit_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. One 3-line fixture file; the client types `hi` at
+    // (0,0) and saves, so the file must read `hialpha` afterwards.
+    let edit_dir = std::env::temp_dir().join("dracedit-gui-edit-test");
+    let _ = std::fs::remove_dir_all(&edit_dir);
+    std::fs::create_dir_all(&edit_dir)
+        .map_err(|e| format!("cannot create {}: {e}", edit_dir.display()))?;
+    let file_path = edit_dir.join("note.txt");
+    std::fs::write(&file_path, b"alpha\nbeta\ngamma\n")
+        .map_err(|e| format!("cannot write fixture {}: {e}", file_path.display()))?;
+    println!("EDIT-TEST-DIR={}", edit_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m2b-edit-unused1.png",
+        frame2_png: "frame-m2b-edit-unused2.png",
+        lock_frame_png: "frame-m2b-edit-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Edit,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: Some(file_path.clone()),
+        edit_frame_png: "frame-m2b-edit-live.png",
+    })?;
+    // The save proof: the file on disk must carry the typed text.
+    // (The session already proved dirty=false in EDIT-STATE; this
+    // proves the bytes really landed, through the real dracedit
+    // atomic save.)
+    let after = std::fs::read(&file_path).map_err(|e| {
+        format!(
+            "cannot read fixture after test {}: {e}",
+            file_path.display()
+        )
+    })?;
+    if after != b"hialpha\nbeta\ngamma\n" {
+        return Err(format!(
+            "edit save proof failed: fixture is {:?}, expected \"hialpha\\nbeta\\ngamma\\n\"",
+            String::from_utf8_lossy(&after)
+        ));
+    }
+    println!("EDIT-TEST: fixture saved as hialpha (save proof)");
+    Ok(())
 }
 
 #[cfg(test)]
