@@ -1,0 +1,229 @@
+//! `dracdesk --selftest` — render the desktop + launcher frames
+//! offscreen, write PNGs, pixel-validate, exit 0 on success.
+//! No compositor, no writes to the live system: apps come from
+//! `--apps-dir` (default `/usr/share/dracos/applications`); when that
+//! directory does not exist, fixture `.desktop` files are written
+//! under the out-dir and used instead (logged, not silent), so the
+//! tile checks stay meaningful on a host without installed apps.
+//!
+//! `dracdesk --help` prints usage. A live layer-shell client is
+//! later work, not this milestone.
+
+use dracdesk::{
+    default_apps_dir, default_font_path, list_apps, load_font, render_desktop, render_launcher,
+    write_fixture_apps, DeskState, Frame,
+};
+use image::{ImageBuffer, Rgba};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+fn write_png(frame: &Frame, path: &Path) -> Result<(), String> {
+    let img: ImageBuffer<Rgba<u8>, Vec<u8>> =
+        ImageBuffer::from_raw(frame.width, frame.height, frame.to_rgba8())
+            .ok_or_else(|| format!("bad frame size {}x{}", frame.width, frame.height))?;
+    img.save(path)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+fn fail(msg: &str) -> ExitCode {
+    eprintln!("SELFTEST-FAIL: {msg}");
+    ExitCode::from(1)
+}
+
+/// Validate the desktop frame: ember bar, panel surface, active
+/// workspace pill, clock text, wallpaper wordmark.
+fn validate_desktop(frame: &Frame, state: &DeskState) -> Result<(), String> {
+    let p = &state.theme.palette;
+    let bg = p.background.to_argb();
+    let surface = p.surface.to_argb();
+    let selected = p.selected.to_argb();
+    let accent = p.accent.to_argb();
+    let (w, h) = (frame.width, frame.height);
+    if frame.pixel(w / 2, 4) != accent {
+        return Err("desktop: ember bar wrong".to_string());
+    }
+    if frame.pixel(w / 2, 28) != surface {
+        return Err("desktop: panel surface wrong".to_string());
+    }
+    let px = DeskState::workspace_pill_x(state.active_workspace) + 38;
+    if frame.pixel(px, 28) != selected {
+        return Err("desktop: active workspace pill not highlighted".to_string());
+    }
+    if frame.count_not_in(surface, 600, 14, 680, 42) == 0 {
+        return Err("desktop: clock text missing".to_string());
+    }
+    if frame.count_not_in(bg, 500, 330, 780, 400) == 0 {
+        return Err("desktop: wallpaper wordmark missing".to_string());
+    }
+    let _ = h;
+    Ok(())
+}
+
+/// Validate a launcher frame: search field, first app tile, app name
+/// text, footer. `expect_tiles` is how many tiles the filter should
+/// leave (0 means the second tile slot must be bare panel/launcher
+/// surface).
+fn validate_launcher(frame: &Frame, state: &DeskState, expect_tiles: usize) -> Result<(), String> {
+    let p = &state.theme.palette;
+    let surface = p.surface.to_argb();
+    let field = p.field.to_argb();
+    // Sample near the right end: the placeholder/query text starts
+    // at the left, so a left sample can land on a glyph pixel.
+    if frame.pixel(
+        dracdesk::SEARCH_X + dracdesk::SEARCH_W - 20,
+        dracdesk::SEARCH_Y + 18,
+    ) != field
+    {
+        return Err("launcher: search field wrong".to_string());
+    }
+    if expect_tiles == 0 {
+        if frame.pixel(dracdesk::GRID_X + 4, dracdesk::GRID_Y + 4) != surface {
+            return Err("launcher: expected no tiles, found one".to_string());
+        }
+        return Ok(());
+    }
+    if frame.pixel(dracdesk::GRID_X + 4, dracdesk::GRID_Y + 4) != field {
+        return Err("launcher: first app tile missing".to_string());
+    }
+    if frame.count_not_in(
+        surface,
+        dracdesk::GRID_X,
+        dracdesk::GRID_Y + 72,
+        dracdesk::GRID_X + 120,
+        dracdesk::GRID_Y + 92,
+    ) == 0
+    {
+        return Err("launcher: first app name missing".to_string());
+    }
+    if expect_tiles == 1
+        && frame.pixel(
+            dracdesk::GRID_X + dracdesk::GRID_DX + 4,
+            dracdesk::GRID_Y + 4,
+        ) != surface
+    {
+        return Err("launcher: filtered frame still shows a second tile".to_string());
+    }
+    Ok(())
+}
+
+fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut apps_dir = default_apps_dir();
+    let mut font_path = default_font_path();
+    let mut out_dir = PathBuf::from("build/phase12");
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--selftest" => {}
+            "--apps-dir" => apps_dir = PathBuf::from(args.next().unwrap_or_default()),
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--out-dir" => out_dir = PathBuf::from(args.next().unwrap_or_default()),
+            "--help" | "-h" => {
+                println!(
+                    "usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]"
+                );
+                return ExitCode::SUCCESS;
+            }
+            other => return fail(&format!("unknown argument {other}")),
+        }
+    }
+    let font = match load_font(&font_path) {
+        Ok(f) => f,
+        Err(e) => return fail(&format!("font: {e}")),
+    };
+    if let Err(e) = std::fs::create_dir_all(&out_dir) {
+        return fail(&format!("cannot create {}: {e}", out_dir.display()));
+    }
+    // No real applications directory yet: use fixture .desktop files
+    // under the out-dir so the tile checks stay meaningful.
+    let mut apps = list_apps(&apps_dir);
+    if apps.dir_error.is_some() {
+        let fixture_dir = out_dir.join("apps-fixture");
+        match write_fixture_apps(&fixture_dir) {
+            Ok(n) => {
+                println!(
+                    "DESK-SELFTEST: no apps dir at {}, using {n} fixture files in {}",
+                    apps_dir.display(),
+                    fixture_dir.display()
+                );
+                apps = list_apps(&fixture_dir);
+            }
+            Err(e) => return fail(&format!("fixture apps: {e}")),
+        }
+    }
+    let mut state = DeskState::gather(&apps_dir);
+    state.apps = apps;
+    println!(
+        "DESK-SELFTEST: apps={} skipped={} clock={} workspace={}",
+        state.apps.apps.len(),
+        state.apps.skipped.len(),
+        state.clock,
+        state.active_workspace + 1,
+    );
+    if state.apps.apps.len() != 5 || state.apps.skipped.len() != 2 {
+        return fail(&format!(
+            "expected 5 apps + 2 skipped, got {} + {}",
+            state.apps.apps.len(),
+            state.apps.skipped.len()
+        ));
+    }
+
+    // Desktop frame (launcher closed).
+    let desktop = render_desktop(&state, &font);
+    if let Err(e) = validate_desktop(&desktop, &state) {
+        return fail(&e);
+    }
+    let desktop_path = out_dir.join("frame-m1-desktop.png");
+    if let Err(e) = write_png(&desktop, &desktop_path) {
+        return fail(&e);
+    }
+    println!("DESK-FRAME-OK desktop -> {}", desktop_path.display());
+
+    // Launcher frame, no query: all 5 apps.
+    state.launcher_open = true;
+    let launcher = render_launcher(&state, &font);
+    if let Err(e) = validate_launcher(&launcher, &state, 5) {
+        return fail(&e);
+    }
+    let launcher_path = out_dir.join("frame-m1-launcher.png");
+    if let Err(e) = write_png(&launcher, &launcher_path) {
+        return fail(&e);
+    }
+    println!("DESK-FRAME-OK launcher -> {}", launcher_path.display());
+
+    // Launcher frame, query "set": only Settings remains.
+    state.search_query = "set".to_string();
+    let filtered = render_launcher(&state, &font);
+    if state.filtered_apps().len() != 1 {
+        return fail(&format!(
+            "filter \"set\" should leave 1 app, got {}",
+            state.filtered_apps().len()
+        ));
+    }
+    if let Err(e) = validate_launcher(&filtered, &state, 1) {
+        return fail(&e);
+    }
+    let filtered_path = out_dir.join("frame-m1-launcher-filtered.png");
+    if let Err(e) = write_png(&filtered, &filtered_path) {
+        return fail(&e);
+    }
+    println!(
+        "DESK-FRAME-OK launcher-filtered -> {}",
+        filtered_path.display()
+    );
+
+    println!("DESK-SELFTEST-OK");
+    ExitCode::SUCCESS
+}
+
+fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.iter().any(|a| a == "--help" || a == "-h") {
+        println!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]");
+        return ExitCode::SUCCESS;
+    }
+    if argv.iter().any(|a| a == "--selftest") {
+        return run_selftest(argv.into_iter());
+    }
+    eprintln!("usage: dracdesk --selftest [--apps-dir PATH] [--font PATH] [--out-dir PATH]");
+    ExitCode::from(2)
+}

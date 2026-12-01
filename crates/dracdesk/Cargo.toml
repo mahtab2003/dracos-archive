@@ -1,0 +1,23 @@
+[package]
+name = "dracdesk"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "dracOS desktop shell (dracdesk) — top panel + launcher, offscreen render first; read-only skeleton (Phase 12 M1)"
+
+[[bin]]
+name = "dracdesk"
+path = "src/main.rs"
+
+[lib]
+name = "dracdesk"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# Text rendering (design D8, Phase 11): fontdue + DejaVu Sans loaded
+# from a path at runtime — never embedded, never fontconfig.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
