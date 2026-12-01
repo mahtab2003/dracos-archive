@@ -365,6 +365,86 @@ misread.
    `dracwm` untouched, so no live regression is owed this run.
    Full workspace suite re-runs at the M7 gate.
 
+### M3 step 2 (this run — live xdg-shell clients)
+
+The Phase 12 M3/M4/M5 + Phase 13 M2 step-2 pattern, twice
+over: one real xdg-shell toplevel per app (`app_id` = the binary
+name, no fixed size so the compositor tiles it, fresh wl_shm
+buffer per paint, 0-size first configure paints the lib default
+1280x720 so the window maps), keyboard via xkbcommon, markers
+for the compositor test, `dracwm --image-test` /
+`--archive-test` test modes. Pointer clicks are NOT wired in
+this step (the Phase 12/13 clients do not do pointer either).
+
+1. **`dracimage-gui --live --file PATH` (`src/live.rs`, new):**
+   `key_to_image_key(sym, utf8) -> Option<ImageKey>` — `+`/`=`
+   → ZoomIn (bare `=` is the unshifted `+` key, so the test
+   types it without Shift), `-` → ZoomOut, `f`/`F` → ZoomFit,
+   `1` → Zoom100, `[` → Prev, `]` → Next, arrows → Pan
+   (Up/Down/Left/Right); Escape closes. Markers: `IMAGE-READY`,
+   `IMAGE-KEY-RECEIVED key=<evdev> sym=<hex>`,
+   `IMAGE-STATE path=<file name> zoom=<fit|N%> index=<n/m>
+   status=<status>` after every handled key (the state proof —
+   the test reads it, never trusts the frame alone),
+   `IMAGE-CLOSED`, `IMAGE-EXIT`. Unit tests for the key map
+   (arrows pan, brackets cycle, `=` zooms in, Escape is not a
+   key, other keys ignored). Footer fix (step-1 wording was
+   contradictory — "←/→ previous/next image · arrows pan"):
+   the footer now reads "+/- zoom · f fit · 1 actual size ·
+   [ ] previous/next · arrows pan · Esc close", matching the
+   live mapping; the selftest frames regenerate with it.
+2. **`dracarchive-gui --live --file PATH --extract-dir DIR`
+   (`src/live.rs`, new):** `key_to_archive_key(sym, utf8) ->
+   Option<ArchiveKey>` — arrows Up/Down, PageUp/PageDown,
+   Home/End, `x`/`X` → ExtractAll, Return/KP_Enter →
+   ExtractSelected, Escape closes. `--extract-dir` sets the
+   viewer's extract destination (without it the Extract keys
+   honestly report "no extract destination set", the step-1
+   rule). Markers: `ARCHIVE-READY`, `ARCHIVE-KEY-RECEIVED`,
+   `ARCHIVE-STATE selected=<n> entries=<n> status=<status>
+   extracted=<dest|->` after every handled key,
+   `ARCHIVE-CLOSED`, `ARCHIVE-EXIT`. Unit tests for the key
+   map incl. the extract keys.
+3. **`dracwm` test modes:** `TestMode::Image` / `TestMode::Archive`;
+   `--image-test` / `--archive-test` in `main.rs`. Image
+   phases: WaitImageMap → TypeImageKeys (evdev: KEY_EQUAL 13
+   `=` → ZoomIn, KEY_RIGHTBRACKET 27 `]` → Next — the fixture
+   dir holds `quadrants.png` + `gradient.jpg`, so Next moves
+   from the PNG to the JPEG) → WaitImageEcho (all keys echoed
+   AND some IMAGE-STATE had zoom=100% — the zoom proof, scanned
+   over all states because Next reloads and resets the zoom to
+   Fit — AND the last IMAGE-STATE has path `gradient.jpg`,
+   index 1/2) → WaitImageSettle (3 s, the paint-lag rule) →
+   RenderImageFrame (validate: both ember bars, title, path
+   line, info line, image pixels in the view area, centre pixel
+   mid-grey — the JPEG gradient at fit, centre ≈ (125,125,125)
+   — footer) → SendImageEscape → WaitImageClosed. Archive
+   phases: WaitArchiveMap → TypeArchiveKeys (evdev: KEY_DOWN
+   108 → selection 1, KEY_X 45 `x` → ExtractAll) →
+   WaitArchiveEcho (all keys echoed AND the last ARCHIVE-STATE
+   status names "extracted 4 entries") → WaitArchiveSettle →
+   RenderArchiveFrame (validate: both ember bars, title, path
+   line, info line "4 entries", entry rows, selected row 1
+   field-filled with the accent tick, status line, footer) →
+   SendArchiveEscape → WaitArchiveClosed. `run_archive_test`
+   then reads the extract dir back and asserts `docs/a.txt`
+   is `hello archive`, `b.txt` is `world`, and `link` is a
+   symlink to `b.txt` — the extract proof (the fixture tar is
+   the step-1 selftest's: dir + 2 files + symlink, 4 entries,
+   built with `dracpkg::tar::write_tar`).
+4. **Frames:** `frame-m3a-image-live.png`,
+   `frame-m3b-archive-live.png` — pixel-verified + visually
+   inspected (local md5s = VPS files).
+5. **Regression:** image/archive lib + bin tests, selftests
+   re-run (explicit `cargo build` first), `dracwm` lib, plus
+   the four Phase 12 live tests (`--desk-test`, `--fm-test`,
+   `--term-test`, `--store-test`) and the two M2 live tests
+   (`--calc-test`, `--edit-test`) green after the session.rs
+   change.
+6. **STATUS.md + commit:** prepend the M3 step-2 entry (real
+   numbers, commit hash); local commit, no remote, no push.
+   Sync the tree to the VPS at the end of the run's work.
+
 ## 5. Debt carried into Phase 13
 
 - glibc 2.44 has 5 CVEs (upgrade to 2.45 is maintenance debt);

@@ -328,8 +328,7 @@ impl ImageViewer {
     }
 
     pub fn footer_line(&self) -> String {
-        "+/- zoom · f fit · 1 actual size · ←/→ previous/next image · arrows pan · Esc close"
-            .to_string()
+        "+/- zoom · f fit · 1 actual size · [ ] previous/next · arrows pan · Esc close".to_string()
     }
 }
 

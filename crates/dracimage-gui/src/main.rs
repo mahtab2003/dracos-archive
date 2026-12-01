@@ -18,6 +18,8 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod live;
+
 fn write_png(frame: &dracimage_gui::Frame, path: &Path) -> Result<(), String> {
     let img: ImageBuffer<Rgba<u8>, Vec<u8>> =
         ImageBuffer::from_raw(frame.width, frame.height, frame.to_rgba8())
@@ -253,17 +255,52 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: dracimage-gui --selftest [--font PATH] [--out-dir PATH]");
-        println!("       dracimage-gui --live [--font PATH] [--exit-after N]");
+        println!("       dracimage-gui --live --file PATH [--font PATH] [--exit-after N]");
         return ExitCode::SUCCESS;
     }
     if argv.iter().any(|a| a == "--selftest") {
         return run_selftest(argv.into_iter());
     }
     if argv.iter().any(|a| a == "--live") {
-        eprintln!("IMAGE-ERROR: --live is M3 step 2, not implemented yet");
-        return ExitCode::from(2);
+        return run_live(argv.into_iter());
     }
     eprintln!("usage: dracimage-gui --selftest [--font PATH] [--out-dir PATH]");
-    eprintln!("       dracimage-gui --live [--font PATH] [--exit-after N]");
+    eprintln!("       dracimage-gui --live --file PATH [--font PATH] [--exit-after N]");
     ExitCode::from(2)
+}
+
+/// Parse `--live` arguments and run the xdg-shell client (Phase 13
+/// M3 step 2). Exit 1 with an IMAGE-ERROR line on failure.
+fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut file_path: Option<PathBuf> = None;
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--file" => file_path = Some(PathBuf::from(args.next().unwrap_or_default())),
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().unwrap_or_default().parse().unwrap_or(120),
+            other => {
+                eprintln!("IMAGE-ERROR: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(file_path) = file_path else {
+        eprintln!("IMAGE-ERROR: --live needs --file PATH");
+        return ExitCode::from(2);
+    };
+    match live::run_live(live::LiveArgs {
+        file_path,
+        font_path,
+        exit_after,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("IMAGE-ERROR: {e}");
+            ExitCode::from(1)
+        }
+    }
 }

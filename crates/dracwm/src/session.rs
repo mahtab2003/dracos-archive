@@ -216,6 +216,16 @@ pub const EDIT_KEYS_EVDEV: &[u32] = &[35, 23, 31];
 pub const EDIT_TYPE_EVDEV: &[u32] = &[35, 23];
 /// Edit mode: the Control key held for the Ctrl+S chord.
 pub const EDIT_CTRL_EVDEV: u32 = 29;
+/// Image mode (Phase 13 M3 step 2): evdev codes typing `=` then
+/// `]` — KEY_EQUAL (13) zooms in (bare `=` is the unshifted `+`
+/// key, so no Shift is needed), KEY_RIGHTBRACKET (27) cycles to
+/// the next sibling image. The fixture dir holds `quadrants.png`
+/// + `gradient.jpg`, so `]` moves from the PNG to the JPEG.
+pub const IMAGE_KEYS_EVDEV: &[u32] = &[13, 27];
+/// Archive mode (Phase 13 M3 step 2): evdev codes typing Down
+/// then `x` — KEY_DOWN (108) moves the selection to row 1,
+/// KEY_X (45) extracts all 4 entries to the test's extract dir.
+pub const ARCHIVE_KEYS_EVDEV: &[u32] = &[108, 45];
 /// Height of the `dracdesk-panel` layer surface in pixels (ember bar
 /// 8 + panel 40 — dracdesk's `BAR_H + PANEL_H`; the compositor cannot
 /// depend on the dracdesk crate, so the value is pinned here and the
@@ -310,7 +320,11 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 /// real repo index + installed records, typed query), or the Phase
 /// 13 M2 xdg calculator (`Calc`: one toplevel window, main-row keys
 /// typed, `9-4/2=` evaluated) / text editor (`Edit`: one toplevel
-/// window, text typed + Ctrl+S saved, file read back after).
+/// window, text typed + Ctrl+S saved, file read back after), or the
+/// Phase 13 M3 xdg image viewer (`Image`: one toplevel window,
+/// `=` zooms in, `]` cycles to the JPEG sibling) / archive manager
+/// (`Archive`: one toplevel window, Down selects row 1, `x`
+/// extracts all, extract dir read back after).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
@@ -322,6 +336,8 @@ pub enum TestMode {
     Store,
     Calc,
     Edit,
+    Image,
+    Archive,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -541,6 +557,47 @@ enum TestPhase {
     SendEditEscape,
     /// Edit mode only: wait for EDIT-CLOSED, then Done.
     WaitEditClosed,
+    /// Image mode only (Phase 13 M3 step 2): wait for the
+    /// image-viewer toplevel to map AND sit at its layout
+    /// rectangle with a matching buffer.
+    WaitImageMap,
+    /// Image mode only: type `=` then `]`, one key per tick
+    /// (zoom in, then next sibling).
+    TypeImageKeys,
+    /// Image mode only: wait for all keys echoed + some
+    /// IMAGE-STATE with zoom=100% + the last IMAGE-STATE on
+    /// `gradient.jpg`, index 1/2.
+    WaitImageEcho,
+    /// Image mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitImageSettle,
+    /// Image mode only: render the composited image frame +
+    /// validate it.
+    RenderImageFrame,
+    /// Image mode only: send Escape to close the viewer.
+    SendImageEscape,
+    /// Image mode only: wait for IMAGE-CLOSED, then Done.
+    WaitImageClosed,
+    /// Archive mode only (Phase 13 M3 step 2): wait for the
+    /// archive-manager toplevel to map AND sit at its layout
+    /// rectangle with a matching buffer.
+    WaitArchiveMap,
+    /// Archive mode only: type Down then `x`, one key per tick
+    /// (select row 1, then extract all).
+    TypeArchiveKeys,
+    /// Archive mode only: wait for all keys echoed + a
+    /// ARCHIVE-STATE whose status names "extracted 4 entries".
+    WaitArchiveEcho,
+    /// Archive mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitArchiveSettle,
+    /// Archive mode only: render the composited archive frame +
+    /// validate it.
+    RenderArchiveFrame,
+    /// Archive mode only: send Escape to close the manager.
+    SendArchiveEscape,
+    /// Archive mode only: wait for ARCHIVE-CLOSED, then Done.
+    WaitArchiveClosed,
     Done,
 }
 
@@ -656,6 +713,18 @@ struct TestState {
     edit_key_index: usize,
     /// Edit mode: PNG filename for the composited editor frame.
     edit_frame_png: &'static str,
+    /// Image mode (Phase 13 M3 step 2): evdev keycodes to send, one
+    /// per tick (`=` zoom in, `]` next sibling).
+    image_keys: Vec<u32>,
+    image_key_index: usize,
+    /// Image mode: PNG filename for the composited image frame.
+    image_frame_png: &'static str,
+    /// Archive mode (Phase 13 M3 step 2): evdev keycodes to send,
+    /// one per tick (Down select, `x` extract all).
+    archive_keys: Vec<u32>,
+    archive_key_index: usize,
+    /// Archive mode: PNG filename for the composited archive frame.
+    archive_frame_png: &'static str,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -2239,6 +2308,173 @@ impl DracWm {
             .unwrap_or(false)
     }
 
+    /// Validate the composited image-viewer frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the calc):
+    /// title baseline 40+8, path/info baseline 76+8, image area
+    /// (24,96)..(1256,680)+8, footer baseline 700+8. The JPEG
+    /// gradient at fit spans x 251..1029, y 104..688, centre
+    /// (640,396) ≈ (125,125,125) — mid-grey, never bg/field/accent.
+    fn validate_image_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("image frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("image frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 32, 400, 56) == 0 {
+            return Err("image frame: title text missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 68, 1100, 92) == 0 {
+            return Err("image frame: path line missing".to_string());
+        }
+        // Info line, right-aligned ("160x120 · fit · 1/2").
+        if self.text_pixels(rgba, 900, 68, 1256, 92) == 0 {
+            return Err("image frame: info line missing".to_string());
+        }
+        // The JPEG really rendered: far more than a border's worth
+        // of non-field pixels inside the fitted image rect.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        let mut image_px = 0usize;
+        for y in 104..688 {
+            for x in 251..1029 {
+                if pixel_at(rgba, self.width, x, y) != field {
+                    image_px += 1;
+                }
+            }
+        }
+        if image_px < 100000 {
+            return Err(format!(
+                "image frame: only {image_px} image pixels in the view area"
+            ));
+        }
+        // Centre pixel is the gradient's mid-grey (JPEG is lossy,
+        // so a band, not an exact value — and all three channels
+        // must agree, so it is grey, not a quadrant colour).
+        let centre = pixel_at(rgba, self.width, 640, 396);
+        let (r, g, b) = (centre[0] as i32, centre[1] as i32, centre[2] as i32);
+        if !(100..=155).contains(&r)
+            || !(100..=155).contains(&g)
+            || !(100..=155).contains(&b)
+            || (r - g).abs() > 12
+            || (g - b).abs() > 12
+        {
+            return Err(format!(
+                "image frame: centre pixel {centre:?} is not mid-grey"
+            ));
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("image frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Image client echo count (IMAGE-KEY-RECEIVED lines).
+    fn image_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("IMAGE-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when some IMAGE-STATE line reports zoom=100% — the
+    /// `=` key really zoomed in. Scanned over ALL states, not just
+    /// the last: the `]` key reloads the next image and resets the
+    /// zoom to Fit, so the last state never shows 100%.
+    fn image_zoom_was_100(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.starts_with("IMAGE-STATE "))
+            .any(|l| l.contains("zoom=100%"))
+    }
+
+    /// True when the last IMAGE-STATE line is on the JPEG sibling
+    /// (index 1/2) — the `]` key really cycled to `gradient.jpg`.
+    fn image_on_jpeg(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("IMAGE-STATE "))
+            .map(|l| l.contains("path=gradient.jpg") && l.contains("index=1/2"))
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited archive-manager frame. Geometry is
+    /// the offscreen render +8 px (same tiled-window rule as the
+    /// calc): title baseline 40+8, path/info baseline 76+8, entry
+    /// rows at (24,100+row*24)..(1256,124+row*24)+8, status line
+    /// baseline 684+8, footer baseline 700+8. After Down + `x` the
+    /// selection is row 1 (`docs/a.txt`), field-filled with the
+    /// accent tick, and the status names the extract.
+    fn validate_archive_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("archive frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("archive frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 32, 400, 56) == 0 {
+            return Err("archive frame: title text missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 68, 1100, 92) == 0 {
+            return Err("archive frame: path line missing".to_string());
+        }
+        // Info line, right-aligned ("4 entries · 18 B").
+        if self.text_pixels(rgba, 1000, 68, 1256, 92) == 0 {
+            return Err("archive frame: info line missing".to_string());
+        }
+        // All four entry rows carry text.
+        if self.text_pixels(rgba, 24, 108, 1256, 204) == 0 {
+            return Err("archive frame: entry rows missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 132, 1256, 156) < 20000 {
+            return Err("archive frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 132, 28, 156) < 50 {
+            return Err("archive frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the extract.
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("archive frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("archive frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Archive client echo count (ARCHIVE-KEY-RECEIVED lines).
+    fn archive_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("ARCHIVE-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last ARCHIVE-STATE line's status names the
+    /// extract of all 4 entries — the `x` key really extracted
+    /// (the frame alone cannot prove the files landed; the run
+    /// function reads the extract dir back after).
+    fn archive_extracted(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("ARCHIVE-STATE "))
+            .map(|l| l.contains("extracted 4 entries"))
+            .unwrap_or(false)
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -2378,6 +2614,14 @@ impl DracWm {
                             // (its own RenderEditFrame validates);
                             // same rule as Fm.
                             TestMode::Edit => self.validate_edit_frame(&rgba),
+                            // Image never enters RenderFirst either
+                            // (its own RenderImageFrame validates);
+                            // same rule as Fm.
+                            TestMode::Image => self.validate_image_frame(&rgba),
+                            // Archive never enters RenderFirst either
+                            // (its own RenderArchiveFrame validates);
+                            // same rule as Fm.
+                            TestMode::Archive => self.validate_archive_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -2463,6 +2707,26 @@ impl DracWm {
                                         // Same rule as Fm.
                                         self.fail(
                                             "edit mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Image => {
+                                        // Unreachable: Image never enters
+                                        // RenderFirst (its own
+                                        // RenderImageFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "image mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Archive => {
+                                        // Unreachable: Archive never enters
+                                        // RenderFirst (its own
+                                        // RenderArchiveFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "archive mode reached RenderFirst (unreachable)"
                                                 .to_string(),
                                         );
                                     }
@@ -3514,6 +3778,215 @@ impl DracWm {
                     self.fail("timeout waiting for edit window close".to_string());
                 }
             }
+            TestPhase::WaitImageMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc: the first paint is the 1280x720 default,
+                // the layout configure repaints at 1280x712).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: image window mapped at layout size");
+                    self.test.phase = TestPhase::TypeImageKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for image window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeImageKeys => {
+                if self.test.image_key_index < self.test.image_keys.len() {
+                    let evdev = self.test.image_keys[self.test.image_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.image_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: image keys typed ({} keys)",
+                        self.test.image_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitImageEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitImageEcho => {
+                // All keys echoed AND some IMAGE-STATE had zoom=100%
+                // (the `=` zoom) AND the last IMAGE-STATE is on the
+                // JPEG sibling (the `]` cycle). The frame alone
+                // cannot prove either.
+                let echoed = self.image_key_count();
+                let zoomed = self.image_zoom_was_100();
+                let jpeg = self.image_on_jpeg();
+                if echoed >= self.test.image_keys.len() && zoomed && jpeg {
+                    println!(
+                        "SESSION-TEST: image echoed all {} keys, zoomed to 100%, on gradient.jpg",
+                        self.test.image_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitImageSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for image echo (echoed={}/{} zoom100={zoomed} jpeg={jpeg})",
+                        echoed,
+                        self.test.image_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitImageSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-cycle image.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: image frame settled");
+                    self.test.phase = TestPhase::RenderImageFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderImageFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.image_frame_png),
+                    None => self.render_and_save(self.test.image_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_image_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: image frame validated ({})",
+                                self.test.image_frame_png
+                            );
+                            self.test.phase = TestPhase::SendImageEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("image frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("image frame render: {e}")),
+                }
+            }
+            TestPhase::SendImageEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to image window");
+                self.test.phase = TestPhase::WaitImageClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitImageClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("IMAGE-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: image window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for image window close".to_string());
+                }
+            }
+            TestPhase::WaitArchiveMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: archive window mapped at layout size");
+                    self.test.phase = TestPhase::TypeArchiveKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for archive window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeArchiveKeys => {
+                if self.test.archive_key_index < self.test.archive_keys.len() {
+                    let evdev = self.test.archive_keys[self.test.archive_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.archive_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: archive keys typed ({} keys)",
+                        self.test.archive_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitArchiveEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitArchiveEcho => {
+                // All keys echoed AND the last ARCHIVE-STATE status
+                // names the extract of all 4 entries: the Down
+                // moved the selection and the `x` extracted (the
+                // frame alone cannot prove the files landed — the
+                // run function reads the extract dir back after).
+                let echoed = self.archive_key_count();
+                let extracted = self.archive_extracted();
+                if echoed >= self.test.archive_keys.len() && extracted {
+                    println!(
+                        "SESSION-TEST: archive echoed all {} keys, extracted 4 entries",
+                        self.test.archive_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitArchiveSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for archive echo (echoed={}/{} extracted={extracted})",
+                        echoed,
+                        self.test.archive_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitArchiveSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-extract status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: archive frame settled");
+                    self.test.phase = TestPhase::RenderArchiveFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderArchiveFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.archive_frame_png),
+                    None => self.render_and_save(self.test.archive_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_archive_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: archive frame validated ({})",
+                                self.test.archive_frame_png
+                            );
+                            self.test.phase = TestPhase::SendArchiveEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("archive frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("archive frame render: {e}")),
+                }
+            }
+            TestPhase::SendArchiveEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to archive window");
+                self.test.phase = TestPhase::WaitArchiveClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitArchiveClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("ARCHIVE-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: archive window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for archive window close".to_string());
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -3840,6 +4313,19 @@ pub struct SessionConfig {
     /// placeholders there).
     pub edit_file_path: Option<std::path::PathBuf>,
     pub edit_frame_png: &'static str,
+    /// Image mode (Phase 13 M3 step 2): the fixture image passed to
+    /// the `dracimage-gui --live` child + PNG filename for the
+    /// composited image frame; unused in other modes (set to
+    /// placeholders there).
+    pub image_file_path: Option<std::path::PathBuf>,
+    pub image_frame_png: &'static str,
+    /// Archive mode (Phase 13 M3 step 2): the fixture tar + the
+    /// extract dir passed to the `dracarchive-gui --live` child +
+    /// PNG filename for the composited archive frame; unused in
+    /// other modes (set to placeholders there).
+    pub archive_file_path: Option<std::path::PathBuf>,
+    pub archive_extract_dir: Option<std::path::PathBuf>,
+    pub archive_frame_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -3920,6 +4406,8 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Store => TestPhase::WaitStoreMap,
                 TestMode::Calc => TestPhase::WaitCalcMap,
                 TestMode::Edit => TestPhase::WaitEditMap,
+                TestMode::Image => TestPhase::WaitImageMap,
+                TestMode::Archive => TestPhase::WaitArchiveMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
@@ -3932,7 +4420,9 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 | TestMode::Term
                 | TestMode::Store
                 | TestMode::Calc
-                | TestMode::Edit => Vec::new(),
+                | TestMode::Edit
+                | TestMode::Image
+                | TestMode::Archive => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -3980,6 +4470,18 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             },
             edit_key_index: 0,
             edit_frame_png: config.edit_frame_png,
+            image_keys: match config.mode {
+                TestMode::Image => IMAGE_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            image_key_index: 0,
+            image_frame_png: config.image_frame_png,
+            archive_keys: match config.mode {
+                TestMode::Archive => ARCHIVE_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            archive_key_index: 0,
+            archive_frame_png: config.archive_frame_png,
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -4185,6 +4687,44 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 ],
             )
         }
+        TestMode::Image => {
+            let file_path = config
+                .image_file_path
+                .clone()
+                .ok_or("image test has no fixture file configured")?;
+            (
+                exe.with_file_name("dracimage-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--file".to_string(),
+                    file_path.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Archive => {
+            let file_path = config
+                .archive_file_path
+                .clone()
+                .ok_or("archive test has no fixture tar configured")?;
+            let extract_dir = config
+                .archive_extract_dir
+                .clone()
+                .ok_or("archive test has no extract dir configured")?;
+            (
+                exe.with_file_name("dracarchive-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--file".to_string(),
+                    file_path.to_string_lossy().into_owned(),
+                    "--extract-dir".to_string(),
+                    extract_dir.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
@@ -4348,6 +4888,11 @@ pub fn run_session_test() -> Result<(), String> {
         calc_frame_png: "frame-unused-calc.png",
         edit_file_path: None,
         edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
     })
 }
 
@@ -4410,6 +4955,11 @@ pub fn run_greeter_test() -> Result<(), String> {
         calc_frame_png: "frame-unused-calc.png",
         edit_file_path: None,
         edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
     })
 }
 
@@ -4465,6 +5015,11 @@ pub fn run_lock_test() -> Result<(), String> {
         calc_frame_png: "frame-unused-calc.png",
         edit_file_path: None,
         edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
     })
 }
 
@@ -4551,6 +5106,11 @@ pub fn run_desk_test() -> Result<(), String> {
         calc_frame_png: "frame-unused-calc.png",
         edit_file_path: None,
         edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
     })
 }
 
@@ -4635,6 +5195,11 @@ pub fn run_fm_test() -> Result<(), String> {
         calc_frame_png: "frame-unused-calc.png",
         edit_file_path: None,
         edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
     })
 }
 
@@ -4689,6 +5254,11 @@ pub fn run_term_test() -> Result<(), String> {
         calc_frame_png: "frame-unused-calc.png",
         edit_file_path: None,
         edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
     })
 }
 
@@ -4800,6 +5370,11 @@ pub fn run_store_test() -> Result<(), String> {
         calc_frame_png: "frame-unused-calc.png",
         edit_file_path: None,
         edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
     })
 }
 
@@ -4853,6 +5428,11 @@ pub fn run_calc_test() -> Result<(), String> {
         calc_frame_png: "frame-m2a-calc-live.png",
         edit_file_path: None,
         edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
     })
 }
 
@@ -4920,6 +5500,11 @@ pub fn run_edit_test() -> Result<(), String> {
         calc_frame_png: "frame-unused-calc.png",
         edit_file_path: Some(file_path.clone()),
         edit_frame_png: "frame-m2b-edit-live.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
     })?;
     // The save proof: the file on disk must carry the typed text.
     // (The session already proved dirty=false in EDIT-STATE; this
@@ -4938,6 +5523,252 @@ pub fn run_edit_test() -> Result<(), String> {
         ));
     }
     println!("EDIT-TEST: fixture saved as hialpha (save proof)");
+    Ok(())
+}
+
+/// Run the Phase 13 M3 step-2 image test: compositor +
+/// `dracimage-gui --live --file <png>` as an xdg-shell toplevel
+/// client — the window maps at its tiled layout size, the
+/// compositor types `=` (zoom in to 100%) then `]` (next sibling,
+/// the JPEG), the state proof is an IMAGE-STATE with zoom=100%
+/// plus a last IMAGE-STATE on `gradient.jpg` index 1/2, the
+/// composited image frame is validated (JPEG gradient, mid-grey
+/// centre), Escape closes the window (IMAGE-CLOSED). Returns Ok
+/// on `SESSION-TEST-OK`.
+pub fn run_image_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Two fixtures, the same pair as the step-1 selftest:
+    // a 320x240 PNG with four solid quadrants + a 160x120 JPEG
+    // gradient — so `]` moves from the PNG to the JPEG.
+    let image_dir = std::env::temp_dir().join("dracimage-gui-image-test");
+    let _ = std::fs::remove_dir_all(&image_dir);
+    std::fs::create_dir_all(&image_dir)
+        .map_err(|e| format!("cannot create {}: {e}", image_dir.display()))?;
+    let png_path = image_dir.join("quadrants.png");
+    let jpg_path = image_dir.join("gradient.jpg");
+    let mut png_img = image::RgbaImage::new(320, 240);
+    for y in 0..240 {
+        for x in 0..320 {
+            let px = if x < 160 && y < 120 {
+                [255, 0, 0, 255]
+            } else if x >= 160 && y < 120 {
+                [0, 255, 0, 255]
+            } else if x < 160 {
+                [0, 0, 255, 255]
+            } else {
+                [255, 255, 255, 255]
+            };
+            png_img.put_pixel(x, y, image::Rgba(px));
+        }
+    }
+    png_img
+        .save(&png_path)
+        .map_err(|e| format!("cannot write fixture {}: {e}", png_path.display()))?;
+    let mut jpg_img = image::RgbImage::new(160, 120);
+    for y in 0..120 {
+        for x in 0..160 {
+            let v = (x * 255 / 160) as u8;
+            jpg_img.put_pixel(x, y, image::Rgb([v, v, v]));
+        }
+    }
+    let mut jpg_buf = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new(&mut jpg_buf);
+    enc.encode(
+        &jpg_img.into_raw(),
+        160,
+        120,
+        image::ExtendedColorType::Rgb8,
+    )
+    .map_err(|e| format!("cannot encode JPEG fixture: {e}"))?;
+    std::fs::write(&jpg_path, &jpg_buf)
+        .map_err(|e| format!("cannot write fixture {}: {e}", jpg_path.display()))?;
+    println!("IMAGE-TEST-DIR={}", image_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m3a-image-unused1.png",
+        frame2_png: "frame-m3a-image-unused2.png",
+        lock_frame_png: "frame-m3a-image-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Image,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: Some(png_path),
+        image_frame_png: "frame-m3a-image-live.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+    })
+}
+
+/// Run the Phase 13 M3 step-2 archive test: compositor +
+/// `dracarchive-gui --live --file <tar> --extract-dir <dir>` as an
+/// xdg-shell toplevel client — the window maps at its tiled layout
+/// size, the compositor types Down (selection to row 1) then `x`
+/// (extract all), the state proof is an ARCHIVE-STATE whose status
+/// names "extracted 4 entries", the composited archive frame is
+/// validated (selected row 1 field-filled with the accent tick),
+/// Escape closes the window (ARCHIVE-CLOSED), and this function
+/// then reads the extract dir back to prove the extract landed on
+/// disk. Returns Ok on `SESSION-TEST-OK` + the extract check.
+pub fn run_archive_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. The fixture tar is the step-1 selftest's: a dir, two
+    // text files, one symlink — 4 entries, built with dracpkg's own
+    // tar writer so the bytes are repo-real.
+    let archive_dir = std::env::temp_dir().join("dracarchive-gui-archive-test");
+    let _ = std::fs::remove_dir_all(&archive_dir);
+    std::fs::create_dir_all(&archive_dir)
+        .map_err(|e| format!("cannot create {}: {e}", archive_dir.display()))?;
+    let tar_path = archive_dir.join("fixture.tar");
+    let extract_dir = archive_dir.join("extracted");
+    let file = |path: &str, data: &[u8]| dracpkg::tar::Entry {
+        path: path.to_string(),
+        kind: dracpkg::tar::EntryKind::File,
+        mode: 0o644,
+        size: data.len() as u64,
+        data: data.to_vec(),
+    };
+    let entries = vec![
+        dracpkg::tar::Entry {
+            path: "docs".to_string(),
+            kind: dracpkg::tar::EntryKind::Dir,
+            mode: 0o755,
+            size: 0,
+            data: Vec::new(),
+        },
+        file("docs/a.txt", b"hello archive"),
+        file("b.txt", b"world"),
+        dracpkg::tar::Entry {
+            path: "link".to_string(),
+            kind: dracpkg::tar::EntryKind::Symlink,
+            mode: 0o777,
+            size: 0,
+            data: b"b.txt".to_vec(),
+        },
+    ];
+    let tar_bytes = dracpkg::tar::write_tar(&entries).map_err(|e| format!("fixture tar: {e}"))?;
+    std::fs::write(&tar_path, &tar_bytes)
+        .map_err(|e| format!("cannot write fixture {}: {e}", tar_path.display()))?;
+    println!("ARCHIVE-TEST-DIR={}", archive_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m3b-archive-unused1.png",
+        frame2_png: "frame-m3b-archive-unused2.png",
+        lock_frame_png: "frame-m3b-archive-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Archive,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: Some(tar_path),
+        archive_extract_dir: Some(extract_dir.clone()),
+        archive_frame_png: "frame-m3b-archive-live.png",
+    })?;
+    // The extract proof: the files on disk must carry the tar's
+    // bytes, and the symlink must point at b.txt. (The session
+    // already proved the status line named the extract; this proves
+    // the bytes really landed, through the real extract path.)
+    let a = std::fs::read(extract_dir.join("docs/a.txt")).map_err(|e| {
+        format!(
+            "cannot read extracted file {}: {e}",
+            extract_dir.join("docs/a.txt").display()
+        )
+    })?;
+    if a != b"hello archive" {
+        return Err(format!(
+            "archive extract proof failed: docs/a.txt is {a:?}, expected \"hello archive\""
+        ));
+    }
+    let b = std::fs::read(extract_dir.join("b.txt")).map_err(|e| {
+        format!(
+            "cannot read extracted file {}: {e}",
+            extract_dir.join("b.txt").display()
+        )
+    })?;
+    if b != b"world" {
+        return Err(format!(
+            "archive extract proof failed: b.txt is {b:?}, expected \"world\""
+        ));
+    }
+    let link = std::fs::read_link(extract_dir.join("link")).map_err(|e| {
+        format!(
+            "cannot read extracted symlink {}: {e}",
+            extract_dir.join("link").display()
+        )
+    })?;
+    if link.as_os_str() != "b.txt" {
+        return Err(format!(
+            "archive extract proof failed: link points at {link:?}, expected \"b.txt\""
+        ));
+    }
+    println!("ARCHIVE-TEST: extracted 4 entries read back (extract proof)");
     Ok(())
 }
 

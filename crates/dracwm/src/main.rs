@@ -148,12 +148,30 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.iter().any(|a| a == "--image-test") {
+        return match dracwm::session::run_image_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("IMAGE-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--archive-test") {
+        return match dracwm::session::run_archive_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("ARCHIVE-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.iter().any(|a| a == "--version") {
         println!("dracwm 0.1.0 (dracOS Phase 12 M1)");
         return ExitCode::SUCCESS;
     }
     eprintln!(
-        "usage: dracwm [--selftest | --session-test | --greeter-test | --lock-test | --greeter-test-drm | --drm-test | --drm-session-test | --lock-test-drm | --desk-test | --fm-test | --term-test | --store-test | --calc-test | --edit-test | --version]"
+        "usage: dracwm [--selftest | --session-test | --greeter-test | --lock-test | --greeter-test-drm | --drm-test | --drm-session-test | --lock-test-drm | --desk-test | --fm-test | --term-test | --store-test | --calc-test | --edit-test | --image-test | --archive-test | --version]"
     );
     eprintln!("dracwm is the dracOS Wayland compositor; the session mode arrives in M2+.");
     ExitCode::FAILURE

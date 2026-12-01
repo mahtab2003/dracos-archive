@@ -22,3 +22,12 @@ fontdue = "0.9"
 # Real decode (design §6): PNG + JPEG. The M2 crates used png only;
 # the jpeg feature is new here (zune-jpeg decode, pure Rust).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# Live xdg-shell client only (M3 step 2): wayland-client + the xdg-shell
+# protocol + xkbcommon keymap decoding for wl_keyboard. Same set as the
+# M2 live clients (draccalc-gui / dracedit-gui).
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+xkbcommon = "0.8"
+# Live client only: libc::poll in its event loop (50 ms timed wait on the
+# Wayland socket, the same pattern as the greeter and the dracwm test client).
+libc = "0.2"

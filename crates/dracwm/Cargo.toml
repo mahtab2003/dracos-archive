@@ -25,7 +25,10 @@ drm = "0.14"
 rustix = { version = "1", features = ["fs"] }
 calloop = "0.14"
 pixman = "0.2"
-image = { version = "0.25", default-features = false, features = ["png"] }
+# Image test only (Phase 13 M3 step 2): the fixture PNG + JPEG are
+# encoded with the image crate (the jpeg feature is new here —
+# zune-jpeg, already in Cargo.lock via dracimage-gui).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 # Test client only (wayland-client was NOT in the VPS registry cache;
 # cargo fetched 0.31.15 from crates.io on 2026-12-01).
 wayland-client = "0.31"
