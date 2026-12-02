@@ -240,6 +240,31 @@ pub const LOG_KEYS_EVDEV: &[u32] = &[4, 108, 33];
 /// `f` — KEY_DOWN (108) moves the selection to row 1, KEY_F (33)
 /// presses the Format stub (it writes nothing).
 pub const DISK_KEYS_EVDEV: &[u32] = &[108, 33];
+/// Update mode (Phase 13 M5 step 2): evdev codes typing Down then
+/// `u` — KEY_DOWN (108) moves the selection to row 1, KEY_U (22)
+/// re-checks (re-reads the fixture index + installed DB). No apply
+/// key is ever sent: the test must not attempt an install.
+pub const UPDATE_KEYS_EVDEV: &[u32] = &[108, 22];
+/// Backup mode (Phase 13 M5 step 2): evdev codes typing Down then
+/// End — both are navigation no-ops on the empty list (the host
+/// dir is not btrfs, so the load honestly fails and the frame shows
+/// the real load error). No restore/delete/create key is ever sent:
+/// the stubs are pressed only in the offscreen selftests, never live.
+pub const BACKUP_KEYS_EVDEV: &[u32] = &[108, 107];
+/// Keychain mode (Phase 13 M5 step 2): evdev codes typing `r`
+/// then Down — KEY_R (19) refreshes (re-reads the fixture vault
+/// with the same key; the refresh resets the selection to 0, so
+/// it goes FIRST), KEY_DOWN (108) then moves the selection to
+/// row 1, leaving the refreshed status in place. No add/delete key
+/// is ever sent: the stubs are pressed only in the offscreen
+/// selftests, never live.
+pub const KEYCHAIN_KEYS_EVDEV: &[u32] = &[19, 108];
+/// Network mode (Phase 13 M5 step 2): evdev codes typing Down
+/// then `r` — KEY_DOWN (108) moves the selection to row 1, KEY_R
+/// (19) refreshes (re-reads the fixture profile dir). No apply key
+/// is ever sent: the stub is pressed only in the offscreen
+/// selftests, never live.
+pub const NET_KEYS_EVDEV: &[u32] = &[108, 19];
 /// Height of the `dracdesk-panel` layer surface in pixels (ember bar
 /// 8 + panel 40 — dracdesk's `BAR_H + PANEL_H`; the compositor cannot
 /// depend on the dracdesk crate, so the value is pinned here and the
@@ -360,6 +385,10 @@ pub enum TestMode {
     Task,
     Log,
     Disk,
+    Update,
+    Backup,
+    Keychain,
+    Net,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -680,6 +709,91 @@ enum TestPhase {
     SendDiskEscape,
     /// Disk mode only: wait for DISK-CLOSED, then Done.
     WaitDiskClosed,
+    /// Update mode only (Phase 13 M5 step 2): wait for the
+    /// update-manager toplevel to map AND sit at its layout
+    /// rectangle with a matching buffer.
+    WaitUpdateMap,
+    /// Update mode only: type Down then `u`, one key per tick
+    /// (select row 1, then re-check).
+    TypeUpdateKeys,
+    /// Update mode only: wait for all keys echoed + an
+    /// UPDATE-STATE with updates=2, selected=1, status "2 updates
+    /// available".
+    WaitUpdateEcho,
+    /// Update mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitUpdateSettle,
+    /// Update mode only: render the composited update-manager
+    /// frame + validate it.
+    RenderUpdateFrame,
+    /// Update mode only: send Escape to close the manager.
+    SendUpdateEscape,
+    /// Update mode only: wait for UPDATE-CLOSED, then Done.
+    WaitUpdateClosed,
+    /// Backup mode only (Phase 13 M5 step 2): wait for the
+    /// backup-tool toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer.
+    WaitBackupMap,
+    /// Backup mode only: type Down then End, one key per tick
+    /// (both navigation no-ops on the empty list — the host dir
+    /// is not btrfs, so the load honestly fails).
+    TypeBackupKeys,
+    /// Backup mode only: wait for all keys echoed + a BACKUP-STATE
+    /// with snapshots=0, selected=0, status "load failed".
+    WaitBackupEcho,
+    /// Backup mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitBackupSettle,
+    /// Backup mode only: render the composited backup-tool frame
+    /// + validate it.
+    RenderBackupFrame,
+    /// Backup mode only: send Escape to close the tool.
+    SendBackupEscape,
+    /// Backup mode only: wait for BACKUP-CLOSED, then Done.
+    WaitBackupClosed,
+    /// Keychain mode only (Phase 13 M5 step 2): wait for the
+    /// keychain toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer.
+    WaitKeychainMap,
+    /// Keychain mode only: type `r` then Down, one key per tick
+    /// (refresh the fixture vault, then select row 1 — the
+    /// refresh resets the selection to 0, so it goes first).
+    TypeKeychainKeys,
+    /// Keychain mode only: wait for all keys echoed + a
+    /// KEYCHAIN-STATE with entries=3, selected=1, locked=false,
+    /// status "refreshed · 3 entries".
+    WaitKeychainEcho,
+    /// Keychain mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitKeychainSettle,
+    /// Keychain mode only: render the composited keychain frame +
+    /// validate it.
+    RenderKeychainFrame,
+    /// Keychain mode only: send Escape to close the viewer.
+    SendKeychainEscape,
+    /// Keychain mode only: wait for KEYCHAIN-CLOSED, then Done.
+    WaitKeychainClosed,
+    /// Network mode only (Phase 13 M5 step 2): wait for the
+    /// network front-end toplevel to map AND sit at its layout
+    /// rectangle with a matching buffer.
+    WaitNetMap,
+    /// Network mode only: type Down then `r`, one key per tick
+    /// (select row 1, then refresh the fixture profile dir).
+    TypeNetKeys,
+    /// Network mode only: wait for all keys echoed + a NET-STATE
+    /// with profiles=3, selected=1, status "refreshed · 3
+    /// profiles".
+    WaitNetEcho,
+    /// Network mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitNetSettle,
+    /// Network mode only: render the composited network frame +
+    /// validate it.
+    RenderNetFrame,
+    /// Network mode only: send Escape to close the front-end.
+    SendNetEscape,
+    /// Network mode only: wait for NET-CLOSED, then Done.
+    WaitNetClosed,
     Done,
 }
 
@@ -825,6 +939,30 @@ struct TestState {
     disk_key_index: usize,
     /// Disk mode: PNG filename for the composited disk-tool frame.
     disk_frame_png: &'static str,
+    /// Update mode (Phase 13 M5 step 2): evdev keycodes to send, one
+    /// per tick (Down select, `u` re-check).
+    update_keys: Vec<u32>,
+    update_key_index: usize,
+    /// Update mode: PNG filename for the composited update-manager frame.
+    update_frame_png: &'static str,
+    /// Backup mode (Phase 13 M5 step 2): evdev keycodes to send, one
+    /// per tick (Down, End — navigation no-ops on the empty list).
+    backup_keys: Vec<u32>,
+    backup_key_index: usize,
+    /// Backup mode: PNG filename for the composited backup-tool frame.
+    backup_frame_png: &'static str,
+    /// Keychain mode (Phase 13 M5 step 2): evdev keycodes to send, one
+    /// per tick (Down select, `r` refresh).
+    keychain_keys: Vec<u32>,
+    keychain_key_index: usize,
+    /// Keychain mode: PNG filename for the composited keychain frame.
+    keychain_frame_png: &'static str,
+    /// Network mode (Phase 13 M5 step 2): evdev keycodes to send, one
+    /// per tick (Down select, `r` refresh).
+    net_keys: Vec<u32>,
+    net_key_index: usize,
+    /// Network mode: PNG filename for the composited network frame.
+    net_frame_png: &'static str,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -2779,6 +2917,281 @@ impl DracWm {
             .unwrap_or(false)
     }
 
+    /// Validate the composited update-manager frame. Geometry is
+    /// the offscreen render +8 px (same tiled-window rule as the
+    /// calc): title baseline 40+8, info baseline 76+8, header
+    /// baseline 108+8, rows from LIST_Y0 120+8 (row 1: 152..176),
+    /// status baseline 684+8, footer baseline 700+8. The fixture
+    /// offers 2 updates, so row 1 is the selected dracsh row.
+    fn validate_update_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("update frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("update frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("update frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("2 updates available · 0 packages up to date").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("update frame: info line missing".to_string());
+        }
+        // Column header ("PACKAGE INSTALLED AVAILABLE SIZE").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("update frame: column header missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 152, 1256, 176) < 20000 {
+            return Err("update frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 152, 28, 176) < 50 {
+            return Err("update frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the re-check ("2 updates available").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("update frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("update frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Update client echo count (UPDATE-KEY-RECEIVED lines).
+    fn update_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("UPDATE-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last UPDATE-STATE line shows 2 updates with
+    /// selection 1 and the re-check status — the Down moved the
+    /// selection and the `u` re-read both files (the frame alone
+    /// cannot prove either).
+    fn update_state_rechecked(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("UPDATE-STATE "))
+            .map(|l| {
+                l.contains("updates=2")
+                    && l.contains("selected=1")
+                    && l.contains("status=\"2 updates available\"")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited backup-tool frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the calc):
+    /// title baseline 40+8, info baseline 76+8 (the load error,
+    /// drawn in accent), footer baseline 700+8. There are no rows
+    /// (the host dir is not btrfs), so no selected-row check.
+    fn validate_backup_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("backup frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("backup frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("backup frame: title text missing".to_string());
+        }
+        // Info line, right-aligned — the load error, in accent.
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("backup frame: info line missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 600, 68, 1256, 92) == 0 {
+            return Err("backup frame: load error not in accent".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("backup frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Backup client echo count (BACKUP-KEY-RECEIVED lines).
+    fn backup_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("BACKUP-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last BACKUP-STATE line shows the empty list
+    /// with the honest load failure — the Down + End were
+    /// navigation no-ops on 0 rows (the frame alone cannot prove
+    /// the state).
+    fn backup_state_load_failed(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("BACKUP-STATE "))
+            .map(|l| {
+                l.contains("snapshots=0")
+                    && l.contains("selected=0")
+                    && l.contains("status=\"load failed\"")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited keychain frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the calc):
+    /// title baseline 40+8, info baseline 76+8, header baseline
+    /// 108+8, rows from LIST_Y0 120+8 (row 1: 152..176), status
+    /// baseline 684+8, footer baseline 700+8. The fixture vault
+    /// holds 3 entries, so row 1 is the selected email row; the
+    /// values are never drawn (names + mask only).
+    fn validate_keychain_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("keychain frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("keychain frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("keychain frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("3 entries").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("keychain frame: info line missing".to_string());
+        }
+        // Column header ("ENTRY VALUE").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("keychain frame: column header missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 152, 1256, 176) < 20000 {
+            return Err("keychain frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 152, 28, 176) < 50 {
+            return Err("keychain frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the refresh ("refreshed · 3 entries").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("keychain frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("keychain frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Keychain client echo count (KEYCHAIN-KEY-RECEIVED lines).
+    fn keychain_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("KEYCHAIN-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last KEYCHAIN-STATE line shows 3 entries with
+    /// selection 1, unlocked, and the refresh status — the Down
+    /// moved the selection and the `r` re-read the vault (the
+    /// frame alone cannot prove either).
+    fn keychain_state_refreshed(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("KEYCHAIN-STATE "))
+            .map(|l| {
+                l.contains("entries=3")
+                    && l.contains("selected=1")
+                    && l.contains("locked=false")
+                    && l.contains("status=\"refreshed · 3 entries\"")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited network frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the calc):
+    /// title baseline 40+8, info baseline 76+8, header baseline
+    /// 108+8, rows from LIST_Y0 120+8 (row 1: 152..176), status
+    /// baseline 684+8, footer baseline 700+8. The fixture dir
+    /// holds 3 profiles, so row 1 is the selected row.
+    fn validate_net_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("net frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("net frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("net frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("3 profiles · N interfaces").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("net frame: info line missing".to_string());
+        }
+        // Column header ("PROFILE INTERFACE MODE ADDRESS DNS WI-FI").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("net frame: column header missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 152, 1256, 176) < 20000 {
+            return Err("net frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 152, 28, 176) < 50 {
+            return Err("net frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the refresh ("refreshed · 3 profiles").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("net frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("net frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Network client echo count (NET-KEY-RECEIVED lines).
+    fn net_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("NET-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last NET-STATE line shows 3 profiles with
+    /// selection 1 and the refresh status — the Down moved the
+    /// selection and the `r` re-read the dir (the frame alone
+    /// cannot prove either).
+    fn net_state_refreshed(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("NET-STATE "))
+            .map(|l| {
+                l.contains("profiles=3")
+                    && l.contains("selected=1")
+                    && l.contains("status=\"refreshed · 3 profiles\"")
+            })
+            .unwrap_or(false)
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -2938,6 +3351,22 @@ impl DracWm {
                             // (its own RenderDiskFrame validates);
                             // same rule as Fm.
                             TestMode::Disk => self.validate_disk_frame(&rgba),
+                            // Update never enters RenderFirst either
+                            // (its own RenderUpdateFrame validates);
+                            // same rule as Fm.
+                            TestMode::Update => self.validate_update_frame(&rgba),
+                            // Backup never enters RenderFirst either
+                            // (its own RenderBackupFrame validates);
+                            // same rule as Fm.
+                            TestMode::Backup => self.validate_backup_frame(&rgba),
+                            // Keychain never enters RenderFirst either
+                            // (its own RenderKeychainFrame validates);
+                            // same rule as Fm.
+                            TestMode::Keychain => self.validate_keychain_frame(&rgba),
+                            // Net never enters RenderFirst either
+                            // (its own RenderNetFrame validates);
+                            // same rule as Fm.
+                            TestMode::Net => self.validate_net_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -3073,6 +3502,46 @@ impl DracWm {
                                         // Same rule as Fm.
                                         self.fail(
                                             "disk mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Update => {
+                                        // Unreachable: Update never enters
+                                        // RenderFirst (its own
+                                        // RenderUpdateFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "update mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Backup => {
+                                        // Unreachable: Backup never enters
+                                        // RenderFirst (its own
+                                        // RenderBackupFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "backup mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Keychain => {
+                                        // Unreachable: Keychain never enters
+                                        // RenderFirst (its own
+                                        // RenderKeychainFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "keychain mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Net => {
+                                        // Unreachable: Net never enters
+                                        // RenderFirst (its own
+                                        // RenderNetFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "net mode reached RenderFirst (unreachable)"
                                                 .to_string(),
                                         );
                                     }
@@ -4645,6 +5114,423 @@ impl DracWm {
                     self.fail("timeout waiting for disk window close".to_string());
                 }
             }
+            TestPhase::WaitUpdateMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: update window mapped at layout size");
+                    self.test.phase = TestPhase::TypeUpdateKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for update window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeUpdateKeys => {
+                if self.test.update_key_index < self.test.update_keys.len() {
+                    let evdev = self.test.update_keys[self.test.update_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.update_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: update keys typed ({} keys)",
+                        self.test.update_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitUpdateEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitUpdateEcho => {
+                // All keys echoed AND the last UPDATE-STATE shows
+                // 2 updates with selection 1 and the re-check
+                // status: the Down moved the selection and the `u`
+                // re-read both files (the frame alone cannot prove
+                // either).
+                let echoed = self.update_key_count();
+                let rechecked = self.update_state_rechecked();
+                if echoed >= self.test.update_keys.len() && rechecked {
+                    println!(
+                        "SESSION-TEST: update echoed all {} keys, 2 updates + re-checked",
+                        self.test.update_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitUpdateSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for update echo (echoed={}/{} rechecked={rechecked})",
+                        echoed,
+                        self.test.update_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitUpdateSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-recheck status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: update frame settled");
+                    self.test.phase = TestPhase::RenderUpdateFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderUpdateFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.update_frame_png),
+                    None => self.render_and_save(self.test.update_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_update_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: update frame validated ({})",
+                                self.test.update_frame_png
+                            );
+                            self.test.phase = TestPhase::SendUpdateEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("update frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("update frame render: {e}")),
+                }
+            }
+            TestPhase::SendUpdateEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to update window");
+                self.test.phase = TestPhase::WaitUpdateClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitUpdateClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("UPDATE-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: update window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for update window close".to_string());
+                }
+            }
+            TestPhase::WaitBackupMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: backup window mapped at layout size");
+                    self.test.phase = TestPhase::TypeBackupKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for backup window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeBackupKeys => {
+                if self.test.backup_key_index < self.test.backup_keys.len() {
+                    let evdev = self.test.backup_keys[self.test.backup_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.backup_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: backup keys typed ({} keys)",
+                        self.test.backup_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitBackupEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitBackupEcho => {
+                // All keys echoed AND the last BACKUP-STATE shows
+                // the empty list with the honest load failure: the
+                // Down + End were navigation no-ops on 0 rows (the
+                // frame alone cannot prove the state).
+                let echoed = self.backup_key_count();
+                let failed = self.backup_state_load_failed();
+                if echoed >= self.test.backup_keys.len() && failed {
+                    println!(
+                        "SESSION-TEST: backup echoed all {} keys, load failed as expected",
+                        self.test.backup_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitBackupSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for backup echo (echoed={}/{} failed={failed})",
+                        echoed,
+                        self.test.backup_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitBackupSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-key state.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: backup frame settled");
+                    self.test.phase = TestPhase::RenderBackupFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderBackupFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.backup_frame_png),
+                    None => self.render_and_save(self.test.backup_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_backup_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: backup frame validated ({})",
+                                self.test.backup_frame_png
+                            );
+                            self.test.phase = TestPhase::SendBackupEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("backup frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("backup frame render: {e}")),
+                }
+            }
+            TestPhase::SendBackupEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to backup window");
+                self.test.phase = TestPhase::WaitBackupClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitBackupClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("BACKUP-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: backup window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for backup window close".to_string());
+                }
+            }
+            TestPhase::WaitKeychainMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: keychain window mapped at layout size");
+                    self.test.phase = TestPhase::TypeKeychainKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for keychain window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeKeychainKeys => {
+                if self.test.keychain_key_index < self.test.keychain_keys.len() {
+                    let evdev = self.test.keychain_keys[self.test.keychain_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.keychain_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: keychain keys typed ({} keys)",
+                        self.test.keychain_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitKeychainEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitKeychainEcho => {
+                // All keys echoed AND the last KEYCHAIN-STATE shows
+                // 3 entries with selection 1, unlocked, and the
+                // refresh status: the `r` re-read the vault (its
+                // unlock resets the selection to 0) and the Down
+                // then moved the selection to row 1, leaving the
+                // refreshed status in place (the frame alone cannot
+                // prove either).
+                let echoed = self.keychain_key_count();
+                let refreshed = self.keychain_state_refreshed();
+                if echoed >= self.test.keychain_keys.len() && refreshed {
+                    println!(
+                        "SESSION-TEST: keychain echoed all {} keys, 3 entries + refreshed",
+                        self.test.keychain_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitKeychainSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for keychain echo (echoed={}/{} refreshed={refreshed})",
+                        echoed,
+                        self.test.keychain_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitKeychainSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-refresh status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: keychain frame settled");
+                    self.test.phase = TestPhase::RenderKeychainFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderKeychainFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.keychain_frame_png),
+                    None => self.render_and_save(self.test.keychain_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_keychain_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: keychain frame validated ({})",
+                                self.test.keychain_frame_png
+                            );
+                            self.test.phase = TestPhase::SendKeychainEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("keychain frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("keychain frame render: {e}")),
+                }
+            }
+            TestPhase::SendKeychainEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to keychain window");
+                self.test.phase = TestPhase::WaitKeychainClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitKeychainClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("KEYCHAIN-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: keychain window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for keychain window close".to_string());
+                }
+            }
+            TestPhase::WaitNetMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: net window mapped at layout size");
+                    self.test.phase = TestPhase::TypeNetKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for net window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeNetKeys => {
+                if self.test.net_key_index < self.test.net_keys.len() {
+                    let evdev = self.test.net_keys[self.test.net_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.net_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: net keys typed ({} keys)",
+                        self.test.net_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitNetEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitNetEcho => {
+                // All keys echoed AND the last NET-STATE shows
+                // 3 profiles with selection 1 and the refresh
+                // status: the Down moved the selection and the `r`
+                // re-read the dir (the frame alone cannot prove
+                // either).
+                let echoed = self.net_key_count();
+                let refreshed = self.net_state_refreshed();
+                if echoed >= self.test.net_keys.len() && refreshed {
+                    println!(
+                        "SESSION-TEST: net echoed all {} keys, 3 profiles + refreshed",
+                        self.test.net_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitNetSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for net echo (echoed={}/{} refreshed={refreshed})",
+                        echoed,
+                        self.test.net_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitNetSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-refresh status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: net frame settled");
+                    self.test.phase = TestPhase::RenderNetFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderNetFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.net_frame_png),
+                    None => self.render_and_save(self.test.net_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_net_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: net frame validated ({})",
+                                self.test.net_frame_png
+                            );
+                            self.test.phase = TestPhase::SendNetEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("net frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("net frame render: {e}")),
+                }
+            }
+            TestPhase::SendNetEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to net window");
+                self.test.phase = TestPhase::WaitNetClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitNetClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("NET-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: net window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for net window close".to_string());
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -4998,6 +5884,31 @@ pub struct SessionConfig {
     /// composited disk-tool frame; unused in other modes (set
     /// to a placeholder there).
     pub disk_frame_png: &'static str,
+    /// Update mode (Phase 13 M5 step 2): the index file + installed
+    /// root passed to the `dracupdate-gui --live` child + PNG
+    /// filename for the composited update-manager frame; unused in
+    /// other modes (set to placeholders there).
+    pub update_index_path: Option<std::path::PathBuf>,
+    pub update_root_path: Option<std::path::PathBuf>,
+    pub update_frame_png: &'static str,
+    /// Backup mode (Phase 13 M5 step 2): the snapshots dir passed
+    /// to the `dracbackup-gui --live` child + PNG filename for the
+    /// composited backup-tool frame; unused in other modes (set to
+    /// placeholders there).
+    pub backup_dir: Option<std::path::PathBuf>,
+    pub backup_frame_png: &'static str,
+    /// Keychain mode (Phase 13 M5 step 2): the fixture vault passed
+    /// to the `drackey-gui --live` child + PNG filename for the
+    /// composited keychain frame; unused in other modes (set to
+    /// placeholders there).
+    pub keychain_vault_path: Option<std::path::PathBuf>,
+    pub keychain_frame_png: &'static str,
+    /// Network mode (Phase 13 M5 step 2): the fixture profile dir
+    /// passed to the `dracnet-gui --live` child + PNG filename for
+    /// the composited network frame; unused in other modes (set to
+    /// placeholders there).
+    pub net_dir: Option<std::path::PathBuf>,
+    pub net_frame_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -5083,6 +5994,10 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Task => TestPhase::WaitTaskMap,
                 TestMode::Log => TestPhase::WaitLogMap,
                 TestMode::Disk => TestPhase::WaitDiskMap,
+                TestMode::Update => TestPhase::WaitUpdateMap,
+                TestMode::Backup => TestPhase::WaitBackupMap,
+                TestMode::Keychain => TestPhase::WaitKeychainMap,
+                TestMode::Net => TestPhase::WaitNetMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
@@ -5100,7 +6015,11 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 | TestMode::Archive
                 | TestMode::Task
                 | TestMode::Log
-                | TestMode::Disk => Vec::new(),
+                | TestMode::Disk
+                | TestMode::Update
+                | TestMode::Backup
+                | TestMode::Keychain
+                | TestMode::Net => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -5178,6 +6097,30 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             },
             disk_key_index: 0,
             disk_frame_png: config.disk_frame_png,
+            update_keys: match config.mode {
+                TestMode::Update => UPDATE_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            update_key_index: 0,
+            update_frame_png: config.update_frame_png,
+            backup_keys: match config.mode {
+                TestMode::Backup => BACKUP_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            backup_key_index: 0,
+            backup_frame_png: config.backup_frame_png,
+            keychain_keys: match config.mode {
+                TestMode::Keychain => KEYCHAIN_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            keychain_key_index: 0,
+            keychain_frame_png: config.keychain_frame_png,
+            net_keys: match config.mode {
+                TestMode::Net => NET_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            net_key_index: 0,
+            net_frame_png: config.net_frame_png,
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -5453,6 +6396,78 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 config.client_exit_after.to_string(),
             ],
         ),
+        TestMode::Update => {
+            let index_path = config
+                .update_index_path
+                .clone()
+                .ok_or("update test has no fixture index configured")?;
+            let root_path = config
+                .update_root_path
+                .clone()
+                .ok_or("update test has no installed root configured")?;
+            (
+                exe.with_file_name("dracupdate-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--index".to_string(),
+                    index_path.to_string_lossy().into_owned(),
+                    "--root".to_string(),
+                    root_path.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Backup => {
+            let dir = config
+                .backup_dir
+                .clone()
+                .ok_or("backup test has no snapshots dir configured")?;
+            (
+                exe.with_file_name("dracbackup-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--dir".to_string(),
+                    dir.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Keychain => {
+            let vault_path = config
+                .keychain_vault_path
+                .clone()
+                .ok_or("keychain test has no fixture vault configured")?;
+            (
+                exe.with_file_name("drackey-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--vault".to_string(),
+                    vault_path.to_string_lossy().into_owned(),
+                    "--password".to_string(),
+                    "dracos-keychain-test".to_string(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Net => {
+            let dir = config
+                .net_dir
+                .clone()
+                .ok_or("net test has no fixture profile dir configured")?;
+            (
+                exe.with_file_name("dracnet-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--dir".to_string(),
+                    dir.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
@@ -5625,6 +6640,15 @@ pub fn run_session_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -5696,6 +6720,15 @@ pub fn run_greeter_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -5760,6 +6793,15 @@ pub fn run_lock_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -5855,6 +6897,15 @@ pub fn run_desk_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -5948,6 +6999,15 @@ pub fn run_fm_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -6011,6 +7071,15 @@ pub fn run_term_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -6131,6 +7200,15 @@ pub fn run_store_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -6193,6 +7271,15 @@ pub fn run_calc_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -6269,6 +7356,15 @@ pub fn run_edit_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })?;
     // The save proof: the file on disk must carry the typed text.
     // (The session already proved dirty=false in EDIT-STATE; this
@@ -6398,6 +7494,15 @@ pub fn run_image_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -6502,6 +7607,15 @@ pub fn run_archive_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })?;
     // The extract proof: the files on disk must carry the tar's
     // bytes, and the symlink must point at b.txt. (The session
@@ -6605,6 +7719,15 @@ pub fn run_task_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -6708,6 +7831,15 @@ pub fn run_log_test() -> Result<(), String> {
         log_file_path: Some(file_path),
         log_frame_png: "frame-m4b-log-live.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })
 }
 
@@ -6772,6 +7904,447 @@ pub fn run_disk_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-m4c-disk-live.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+    })
+}
+
+/// Run the Phase 13 M5 step-2 update test: compositor +
+/// `dracupdate-gui --live --index <fixture> --root <fixture>` as
+/// an xdg-shell toplevel client — the window maps at its tiled
+/// layout size, the compositor types Down (selection to row 1)
+/// then `u` (re-check, re-reads both files), the state proof is
+/// an UPDATE-STATE with updates=2, selected=1, status "2 updates
+/// available", the composited update-manager frame is validated
+/// (selected row 1 field-filled with the accent tick), Escape
+/// closes the window (UPDATE-CLOSED). No apply key is ever sent,
+/// so no install is attempted. Returns Ok on `SESSION-TEST-OK`.
+pub fn run_update_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Same 2 installed records + 3-package index as the
+    // step-1 selftest fixture, except the index also offers dracsh
+    // 0.2.0 — so the manager lists exactly 2 updates (hello-drac
+    // 0.1.0 → 0.2.0, dracsh 0.1.0 → 0.2.0) and Down can move the
+    // selection to row 1. Built with dracpkg's own renderers, so
+    // the bytes are repo-real.
+    let update_dir = std::env::temp_dir().join("dracupdate-gui-update-test");
+    let _ = std::fs::remove_dir_all(&update_dir);
+    let root = update_dir.join("root");
+    let install_root = dracpkg::install::InstallRoot::resolve_with_root(Some(root.clone()), None);
+    for (name, version) in [("hello-drac", "0.1.0"), ("dracsh", "0.1.0")] {
+        let pkg = dracpkg::install::InstalledPackage {
+            name: name.to_string(),
+            version: dracpkg::version::Version::parse(version).unwrap(),
+            arch: dracpkg::manifest::Arch::X86_64,
+            group: None,
+            depends: vec![],
+            provides: vec![],
+            files: vec![],
+        };
+        dracpkg::install::save_installed(&install_root, &pkg)
+            .map_err(|e| format!("cannot write installed record {name}: {e}"))?;
+    }
+    // Packages MUST be in canonical (name, version) order:
+    // parse_index rejects any other order.
+    let index = dracpkg::repo::RepoIndex {
+        repo: "dracos".to_string(),
+        channel: "stable".to_string(),
+        arch: dracpkg::manifest::Arch::X86_64,
+        generated: "2026-12-01".to_string(),
+        packages: vec![
+            dracpkg::repo::IndexPackage {
+                name: "dracsh".to_string(),
+                version: dracpkg::version::Version::parse("0.2.0").unwrap(),
+                arch: dracpkg::manifest::Arch::X86_64,
+                file: "pool/dracsh_0.2.0_x86_64.drac".to_string(),
+                sha256: "0".repeat(64),
+                size: 99_999,
+            },
+            dracpkg::repo::IndexPackage {
+                name: "hello-drac".to_string(),
+                version: dracpkg::version::Version::parse("0.2.0").unwrap(),
+                arch: dracpkg::manifest::Arch::X86_64,
+                file: "pool/hello-drac_0.2.0_x86_64.drac".to_string(),
+                sha256: "0".repeat(64),
+                size: 12_345,
+            },
+            dracpkg::repo::IndexPackage {
+                name: "newpkg".to_string(),
+                version: dracpkg::version::Version::parse("1.0.0").unwrap(),
+                arch: dracpkg::manifest::Arch::X86_64,
+                file: "pool/newpkg_1.0.0_x86_64.drac".to_string(),
+                sha256: "0".repeat(64),
+                size: 5_000,
+            },
+        ],
+    };
+    let index_path = update_dir.join("index.json");
+    std::fs::write(&index_path, dracpkg::repo::render_index(&index))
+        .map_err(|e| format!("cannot write index {}: {e}", index_path.display()))?;
+    println!("UPDATE-TEST-DIR={}", update_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m5a-update-unused1.png",
+        frame2_png: "frame-m5a-update-unused2.png",
+        lock_frame_png: "frame-m5a-update-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Update,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: Some(index_path),
+        update_root_path: Some(root),
+        update_frame_png: "frame-m5a-update-live.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+    })
+}
+
+/// Run the Phase 13 M5 step-2 backup test: compositor +
+/// `dracbackup-gui --live --dir <temp dir>` as an xdg-shell
+/// toplevel client — the window maps at its tiled layout size, the
+/// compositor types Down then End (both navigation no-ops on the
+/// empty list: the temp dir is not btrfs, so the load honestly
+/// fails and the frame shows the real load error), the state proof
+/// is a BACKUP-STATE with snapshots=0, selected=0, status "load
+/// failed", the composited backup-tool frame is validated (the
+/// error in accent), Escape closes the window (BACKUP-CLOSED). No
+/// restore/delete/create key is ever sent, so no snapshot is
+/// touched. Returns Ok on `SESSION-TEST-OK`.
+pub fn run_backup_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. It exists but is not btrfs — the load must fail
+    // honestly (the live list render is proven offscreen by the
+    // selftest until a btrfs guest run at the M7 gate).
+    let backup_dir = std::env::temp_dir().join("dracbackup-gui-backup-test");
+    let _ = std::fs::remove_dir_all(&backup_dir);
+    std::fs::create_dir_all(&backup_dir)
+        .map_err(|e| format!("cannot create {}: {e}", backup_dir.display()))?;
+    println!("BACKUP-TEST-DIR={}", backup_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m5b-backup-unused1.png",
+        frame2_png: "frame-m5b-backup-unused2.png",
+        lock_frame_png: "frame-m5b-backup-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Backup,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: Some(backup_dir),
+        backup_frame_png: "frame-m5b-backup-live.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+    })
+}
+
+/// Run the Phase 13 M5 step-2 keychain test: compositor +
+/// `drackey-gui --live --vault <fixture> --password
+/// dracos-keychain-test` as an xdg-shell toplevel client — the
+/// window maps at its tiled layout size, the compositor types `r`
+/// (refresh, re-reads the fixture vault with the same key) then
+/// Down (selection to row 1), the state proof is a KEYCHAIN-STATE
+/// with entries=3, selected=1, locked=false, status "refreshed ·
+/// 3 entries" (the refresh resets the selection to 0, so it goes
+/// first — the Down after it leaves the refreshed status in
+/// place), the composited keychain frame is validated
+/// (selected row 1 field-filled with the accent tick; the values
+/// are never drawn, names + mask only), Escape closes the window
+/// (KEYCHAIN-CLOSED). No add/delete key is ever sent. Returns Ok
+/// on `SESSION-TEST-OK`.
+pub fn run_keychain_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. The fixture vault is the step-1 selftest's recipe —
+    // fixed salt/nonce, password `dracos-keychain-test`, 3 entries
+    // (wifi-home, email, bank) — built with drackey's own
+    // encryptor, so the bytes are vault-real. The password is a
+    // test-only fixture secret.
+    let key_dir = std::env::temp_dir().join("drackey-gui-key-test");
+    let _ = std::fs::remove_dir_all(&key_dir);
+    std::fs::create_dir_all(&key_dir)
+        .map_err(|e| format!("cannot create {}: {e}", key_dir.display()))?;
+    let vault_path = key_dir.join("vault.drackey");
+    let salt = [7u8; drackey::SALT_LEN];
+    let nonce = [3u8; drackey::NONCE_LEN];
+    let key = drackey::derive_key(b"dracos-keychain-test", &salt, drackey::PBKDF2_ITERATIONS);
+    let entries = vec![
+        drackey::Entry {
+            name: "wifi-home".to_string(),
+            value: "test-secret-wifi".to_string(),
+        },
+        drackey::Entry {
+            name: "email".to_string(),
+            value: "test-secret-mail".to_string(),
+        },
+        drackey::Entry {
+            name: "bank".to_string(),
+            value: "test-secret-bank".to_string(),
+        },
+    ];
+    let plain = drackey::serialize_entries(&entries)
+        .map_err(|e| format!("cannot serialize fixture entries: {e}"))?;
+    let bytes = drackey::encrypt_vault_with(&key, &plain, &salt, &nonce);
+    std::fs::write(&vault_path, bytes)
+        .map_err(|e| format!("cannot write fixture vault {}: {e}", vault_path.display()))?;
+    println!("KEYCHAIN-TEST-DIR={}", key_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m5c-keychain-unused1.png",
+        frame2_png: "frame-m5c-keychain-unused2.png",
+        lock_frame_png: "frame-m5c-keychain-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Keychain,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: Some(vault_path),
+        keychain_frame_png: "frame-m5c-keychain-live.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+    })
+}
+
+/// Run the Phase 13 M5 step-2 network test: compositor +
+/// `dracnet-gui --live --dir <fixture>` as an xdg-shell toplevel
+/// client — the window maps at its tiled layout size, the
+/// compositor types Down (selection to row 1) then `r` (refresh,
+/// re-reads the fixture profile dir), the state proof is a
+/// NET-STATE with profiles=3, selected=1, status "refreshed · 3
+/// profiles", the composited network frame is validated (selected
+/// row 1 field-filled with the accent tick; the PSK is never
+/// drawn, SSID only), Escape closes the window (NET-CLOSED). No
+/// apply key is ever sent, so no netlink write is attempted.
+/// Returns Ok on `SESSION-TEST-OK`.
+pub fn run_net_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Same 3 profiles as the step-1 selftest fixture:
+    // home-wifi (dhcp + SSID + PSK), office (static +
+    // address/gateway/dns), broken (unknown key — a row carrying
+    // its parse error, never dropped).
+    let net_dir = std::env::temp_dir().join("dracnet-gui-net-test");
+    let _ = std::fs::remove_dir_all(&net_dir);
+    let dir = net_dir.join("profiles");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    std::fs::write(
+        dir.join("home-wifi.conf"),
+        "interface=wlan0\nmode=dhcp\nwifi-ssid=HomeNet\nwifi-psk=supersecret123\n",
+    )
+    .map_err(|e| format!("cannot write fixture home-wifi.conf: {e}"))?;
+    std::fs::write(
+        dir.join("office.conf"),
+        "interface=eth0\nmode=static\naddress=192.168.1.10/24\ngateway=192.168.1.1\ndns=1.1.1.1, 8.8.8.8\n",
+    )
+    .map_err(|e| format!("cannot write fixture office.conf: {e}"))?;
+    std::fs::write(
+        dir.join("broken.conf"),
+        "interface=eth1\nmode=dhcp\nbogus-key=yes\n",
+    )
+    .map_err(|e| format!("cannot write fixture broken.conf: {e}"))?;
+    println!("NET-TEST-DIR={}", net_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m5d-net-unused1.png",
+        frame2_png: "frame-m5d-net-unused2.png",
+        lock_frame_png: "frame-m5d-net-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Net,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: Some(dir),
+        net_frame_png: "frame-m5d-net-live.png",
     })
 }
 

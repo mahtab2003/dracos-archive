@@ -1077,7 +1077,7 @@ is configured, and UTC otherwise.
   no push. Sync the tree to the VPS at the end of the
   run's work.
 
-### M5 step 2 (later run)
+### M5 step 2 (this run — live xdg-shell clients)
 
 The Phase 12 M3/M4/M5 + Phase 13 M2/M3/M4 step-2 pattern,
 four times over: one real xdg-shell toplevel per app
@@ -1087,7 +1087,129 @@ markers for the compositor test, `dracwm --update-test` /
 restore / delete key is ever sent by the compositor test
 (the stub keys are pressed only in the offscreen
 selftests, never live — the live test types navigation
-keys only).
+keys + the honest re-check/refresh keys only).
+
+1. **`dracupdate-gui --live --index PATH --root PATH`
+   (`src/live.rs`, new):** `key_to_update_key(sym, utf8) ->
+   Option<UpdateKey>` — arrows / PageUp / PageDown / Home /
+   End from the syms; `u` → Recheck; `a` → ApplyAll (the
+   labelled stub — it writes nothing); Escape closes (returns
+   `None`, never a key). The client calls `load(index, root)`
+   once at start (the fixture index + installed DB). Markers:
+   `UPDATE-READY`, `UPDATE-KEY-RECEIVED key=<evdev>
+   sym=<hex>`, `UPDATE-STATE updates=<n> selected=<i>
+   selected_name="<name>" status="<status>"` after every
+   handled key (the state proof), `UPDATE-CLOSED`,
+   `UPDATE-EXIT`. Unit tests for the key map (arrows, `u`/`a`,
+   Escape is not a key, other keys ignored).
+2. **`dracbackup-gui --live --dir DIR` (`src/live.rs`, new):**
+   `key_to_backup_key(sym, utf8) -> Option<BackupKey>` —
+   arrows / PageUp / PageDown / Home / End; `r` → Restore,
+   `d` → Delete, `c` → Create (all labelled stubs — they
+   write nothing); Escape closes. The client calls
+   `load(dir)` once at start; on the VPS host the dir is not
+   btrfs, so the load honestly fails and the frame shows the
+   real load error (the live list render is proven offscreen
+   by the selftest until a btrfs guest run at the M7 gate).
+   Markers: `BACKUP-READY`, `BACKUP-KEY-RECEIVED`,
+   `BACKUP-STATE snapshots=<n> selected=<i>
+   selected_name="<name>" status="<status>"` after every
+   handled key, `BACKUP-CLOSED`, `BACKUP-EXIT`. Unit tests
+   for the key map.
+3. **`drackey-gui --live --vault PATH --password WORD`
+   (`src/live.rs`, new):** `key_to_keychain_key(sym, utf8) ->
+   Option<KeychainKey>` — arrows / PageUp / PageDown / Home /
+   End; `r` → Refresh; `a` → Add, `d` → Delete (labelled
+   stubs — they write nothing); Escape closes. The client
+   reads the salt + iteration count from the vault header,
+   derives the key with PBKDF2, and unlocks with
+   `KeychainViewer::unlock` (a wrong password stays locked
+   with a shown error). The password is a test-only fixture
+   secret; the render never draws a value. Markers:
+   `KEYCHAIN-READY`, `KEYCHAIN-KEY-RECEIVED`,
+   `KEYCHAIN-STATE entries=<n> selected=<i>
+   selected_name="<name>" locked=<bool> status="<status>"`
+   after every handled key, `KEYCHAIN-CLOSED`,
+   `KEYCHAIN-EXIT`. Unit tests for the key map.
+4. **`dracnet-gui --live --dir DIR` (`src/live.rs`, new):**
+   `key_to_net_key(sym, utf8) -> Option<NetKey>` — arrows /
+   PageUp / PageDown / Home / End; `a` → Apply (the labelled
+   stub — it writes nothing); `r` → Refresh; Escape closes.
+   The client calls `load(dir)` once at start + live links
+   via netlink `list_links` (read-only, unprivileged). The
+   SSID is shown; the PSK is never rendered or logged.
+   Markers: `NET-READY`, `NET-KEY-RECEIVED`, `NET-STATE
+   profiles=<n> interfaces=<n> selected=<i>
+   selected_name="<name>" status="<status>"` after every
+   handled key, `NET-CLOSED`, `NET-EXIT`. Unit tests for the
+   key map.
+5. **`dracwm` test modes:** `TestMode::Update` / `Backup` /
+   `Keychain` / `Net`; `--update-test` / `--backup-test` /
+   `--key-test` / `--net-test` in `main.rs`. Update phases:
+   WaitUpdateMap → TypeUpdateKeys (Down evdev 108, then `u`
+   evdev 22) → WaitUpdateEcho (both keys echoed AND the last
+   UPDATE-STATE has updates=2, selected=1, status "2 updates
+   available") → WaitUpdateSettle (3 s, the paint-lag rule) →
+   RenderUpdateFrame (validate: both ember bars, title, info
+   line, header, selected row 1 field-filled with the accent
+   tick, status "2 updates available", footer — geometry =
+   offscreen render +8 px) → SendUpdateEscape →
+   WaitUpdateClosed. The update fixture is a deterministic
+   temp dir (`dracupdate-gui-update-test`, cleaned before each
+   run): 2 installed records via `save_installed` (hello-drac
+   0.1.0, dracsh 0.1.0) + an index offering hello-drac 0.2.0
+   AND dracsh 0.2.0 (2 updates) + newpkg 1.0.0 (not
+   installed), in canonical order. Backup phases mirror it
+   (Down 108, End 107 → WaitBackupEcho: BACKUP-STATE
+   snapshots=0, selected=0, status "load failed" →
+   RenderBackupFrame: both bars, title, info line (the load
+   error in accent), footer — no selected-row check, there
+   are no rows); the backup fixture is an empty temp dir
+   (`dracbackup-gui-backup-test`, not btrfs). Keychain
+   phases: `r` 19, Down 108 → WaitKeychainEcho:
+   KEYCHAIN-STATE entries=3, selected=1, locked=false,
+   status "refreshed · 3 entries" → RenderKeychainFrame
+   (both bars, title, info, header, selected row 1
+   field-filled, status, footer); the keychain fixture is a
+   deterministic vault (`drackey-gui-key-test`, the selftest
+   recipe: salt `[7u8; 16]`, nonce `[3u8; 12]`, password
+   `dracos-keychain-test`, 3 entries — built with drackey's
+   own encryptor, so the bytes are vault-real; the
+   `dracwm` crate gains a `drackey` dep for it). The keys go
+   `r`-then-Down, not Down-then-`r`: the refresh re-unlocks
+   the vault, and `unlock` resets the selection to 0, so a
+   Down-first order would end selected=0 and the state proof
+   would fail on a correct client (found live in run 1 —
+   the client was right, the check was wrong). Net phases:
+   Down 108, `r` 19 → WaitNetEcho: NET-STATE profiles=3,
+   selected=1, status "refreshed · 3 profiles" →
+   RenderNetFrame (both bars, title, info, header, selected
+   row 1 field-filled, status, footer); the net fixture is
+   the 3-profile dir (`dracnet-gui-net-test`, the selftest's
+   home-wifi + office + broken). `run_update_test` /
+   `run_backup_test` / `run_keychain_test` / `run_net_test`
+   build the fixtures; every other `SessionConfig` literal
+   gains the 9 new fields as placeholders.
+6. **Frames:** `frame-m5a-update-live.png`,
+   `frame-m5b-backup-live.png`, `frame-m5c-keychain-live.png`,
+   `frame-m5d-net-live.png` — pixel-verified + visually
+   inspected (local md5s = VPS files).
+7. **Regression:** the four crates' lib + bin tests, selftests
+   re-run (explicit `cargo build` first), `dracwm` lib, plus
+   the eleven earlier live tests (`--desk-test`, `--fm-test`,
+   `--term-test`, `--store-test`, `--calc-test`, `--edit-test`,
+   `--image-test`, `--archive-test`, `--task-test`,
+   `--log-test`, `--disk-test`) green after the session.rs
+   change — eleven in total.
+8. **STATUS.md + commit:** prepend the M5 step-2 entry (real
+   numbers, commit hash); local commit, no remote, no push.
+   Sync the tree to the VPS at the end of the run's work.
+
+NEW debt (M5 step 2): the backup live test proves the load-error
+path only — the live list render needs a btrfs guest (M7 gate
+work); the keychain `--password` travels on argv (a test-only
+fixture password — the real unlock flow prompts, it never takes
+a password on the command line).
 
 ## 5. Debt carried into Phase 13
 

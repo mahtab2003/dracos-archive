@@ -1,0 +1,32 @@
+LOG-TEST-DIR=/tmp/draclog-gui-log-test
+CLIENT: LOG-START records=32 skipped=1
+SESSION-TEST: client connected
+CLIENT: LOG-WINDOW-CREATED
+CLIENT: LOG-CONFIGURE 1280x720
+CLIENT: LOG-READY 1280x720
+CLIENT: LOG-PAINTED 1280x720
+CLIENT: LOG-KEYMAP-OK size=64354
+CLIENT: LOG-CONFIGURE 1280x712
+CLIENT: LOG-PAINTED 1280x712
+CLIENT: LOG-FOCUS-ENTER
+SESSION-TEST: log window mapped at layout size
+CLIENT: LOG-KEY-RECEIVED key=4 sym=0x33 utf8="3"
+CLIENT: LOG-STATE records=32 visible=2 selected=0 filter=errors follow=false status="filter: errors"
+SESSION-TEST: log keys typed (3 keys)
+CLIENT: LOG-PAINTED 1280x712
+CLIENT: LOG-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: LOG-STATE records=32 visible=2 selected=1 filter=errors follow=false status="filter: errors"
+CLIENT: LOG-PAINTED 1280x712
+CLIENT: LOG-KEY-RECEIVED key=33 sym=0x66 utf8="f"
+CLIENT: LOG-STATE records=32 visible=2 selected=1 filter=errors follow=true status="follow on · filter: errors"
+SESSION-TEST: log echoed all 3 keys, errors filter + follow on
+CLIENT: LOG-PAINTED 1280x712
+SESSION-TEST: log frame settled
+FRAME-PNG=frame-m4b-log-live.png 1280x720
+SESSION-TEST: log frame validated (frame-m4b-log-live.png)
+SESSION-TEST: Escape sent to log window
+CLIENT: LOG-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: LOG-CLOSED
+CLIENT: LOG-EXIT closed
+SESSION-TEST: log window closed
+SESSION-TEST-OK

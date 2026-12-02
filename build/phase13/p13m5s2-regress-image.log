@@ -1,0 +1,30 @@
+IMAGE-TEST-DIR=/tmp/dracimage-gui-image-test
+CLIENT: IMAGE-START path=quadrants.png zoom=fit status=320x240
+SESSION-TEST: client connected
+CLIENT: IMAGE-WINDOW-CREATED
+CLIENT: IMAGE-CONFIGURE 1280x720
+CLIENT: IMAGE-READY 1280x720
+CLIENT: IMAGE-PAINTED 1280x720
+CLIENT: IMAGE-KEYMAP-OK size=64354
+CLIENT: IMAGE-CONFIGURE 1280x712
+CLIENT: IMAGE-PAINTED 1280x712
+CLIENT: IMAGE-FOCUS-ENTER
+SESSION-TEST: image window mapped at layout size
+CLIENT: IMAGE-KEY-RECEIVED key=13 sym=0x3d utf8="="
+CLIENT: IMAGE-STATE path=quadrants.png zoom=100% index=2/2 status=zoom 100%
+SESSION-TEST: image keys typed (2 keys)
+CLIENT: IMAGE-PAINTED 1280x712
+CLIENT: IMAGE-KEY-RECEIVED key=27 sym=0x5d utf8="]"
+CLIENT: IMAGE-STATE path=gradient.jpg zoom=fit index=1/2 status=160x120
+SESSION-TEST: image echoed all 2 keys, zoomed to 100%, on gradient.jpg
+CLIENT: IMAGE-PAINTED 1280x712
+SESSION-TEST: image frame settled
+FRAME-PNG=frame-m3a-image-live.png 1280x720
+SESSION-TEST: image frame validated (frame-m3a-image-live.png)
+SESSION-TEST: Escape sent to image window
+CLIENT: IMAGE-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: IMAGE-CLOSED
+CLIENT: IMAGE-EXIT closed
+SESSION-TEST: image window closed
+SESSION-TEST-OK
+P13M5S2-REGRESS-image-EXIT=0

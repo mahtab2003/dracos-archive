@@ -762,6 +762,15 @@ pub fn run_drm_session_test() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })?;
     println!("DRM-SESSION-TEST-OK");
     Ok(())
@@ -821,6 +830,15 @@ pub fn run_greeter_test_drm() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })?;
     println!("DRM-GREETER-TEST-OK");
     Ok(())
@@ -874,6 +892,15 @@ pub fn run_lock_test_drm() -> Result<(), String> {
         log_file_path: None,
         log_frame_png: "frame-unused-log.png",
         disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
     })?;
     println!("DRM-LOCK-TEST-OK");
     Ok(())

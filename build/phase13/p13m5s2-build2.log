@@ -1,0 +1,7 @@
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+   Compiling drackey-gui v0.1.0 (/home/ubuntu/dracos/crates/drackey-gui)
+   Compiling dracnet-gui v0.1.0 (/home/ubuntu/dracos/crates/dracnet-gui)
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4m 06s
+P13M5S2-BUILD2-EXIT=0

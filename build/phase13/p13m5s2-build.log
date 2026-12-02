@@ -1,0 +1,80 @@
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+   Compiling dracnet-gui v0.1.0 (/home/ubuntu/dracos/crates/dracnet-gui)
+error[E0063]: missing fields `backup_dir`, `backup_frame_png`, `keychain_frame_png` and 6 other fields in initializer of `SessionConfig`
+   --> crates/dracwm/src/drm.rs:729:17
+    |
+729 |     run_session(SessionConfig {
+    |                 ^^^^^^^^^^^^^ missing `backup_dir`, `backup_frame_png`, `keychain_frame_png` and 6 other fields
+
+error[E0063]: missing fields `backup_dir`, `backup_frame_png`, `keychain_frame_png` and 6 other fields in initializer of `SessionConfig`
+   --> crates/dracwm/src/drm.rs:788:17
+    |
+788 |     run_session(SessionConfig {
+    |                 ^^^^^^^^^^^^^ missing `backup_dir`, `backup_frame_png`, `keychain_frame_png` and 6 other fields
+
+error[E0063]: missing fields `backup_dir`, `backup_frame_png`, `keychain_frame_png` and 6 other fields in initializer of `SessionConfig`
+   --> crates/dracwm/src/drm.rs:841:17
+    |
+841 |     run_session(SessionConfig {
+    |                 ^^^^^^^^^^^^^ missing `backup_dir`, `backup_frame_png`, `keychain_frame_png` and 6 other fields
+
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+error[E0004]: non-exhaustive patterns: `TestMode::Update`, `TestMode::Backup`, `TestMode::Keychain` and 1 more not covered
+    --> crates/dracwm/src/session.rs:3307:43
+     |
+3307 |                         let valid = match self.test.mode {
+     |                                           ^^^^^^^^^^^^^^ patterns `TestMode::Update`, `TestMode::Backup`, `TestMode::Keychain` and 1 more not covered
+     |
+note: `TestMode` defined here
+    --> crates/dracwm/src/session.rs:371:10
+     |
+ 371 | pub enum TestMode {
+     |          ^^^^^^^^
+...
+ 386 |     Update,
+     |     ------ not covered
+ 387 |     Backup,
+     |     ------ not covered
+ 388 |     Keychain,
+     |     -------- not covered
+ 389 |     Net,
+     |     --- not covered
+     = note: the matched value is of type `TestMode`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown, or multiple match arms
+     |
+3350 ~                             TestMode::Disk => self.validate_disk_frame(&rgba),
+3351 ~                             _ => todo!(),
+     |
+
+error[E0004]: non-exhaustive patterns: `TestMode::Update`, `TestMode::Backup`, `TestMode::Keychain` and 1 more not covered
+    --> crates/dracwm/src/session.rs:3355:39
+     |
+3355 | ...                   match self.test.mode {
+     |                             ^^^^^^^^^^^^^^ patterns `TestMode::Update`, `TestMode::Backup`, `TestMode::Keychain` and 1 more not covered
+     |
+note: `TestMode` defined here
+    --> crates/dracwm/src/session.rs:371:10
+     |
+ 371 | pub enum TestMode {
+     |          ^^^^^^^^
+...
+ 386 |     Update,
+     |     ------ not covered
+ 387 |     Backup,
+     |     ------ not covered
+ 388 |     Keychain,
+     |     -------- not covered
+ 389 |     Net,
+     |     --- not covered
+     = note: the matched value is of type `TestMode`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown, or multiple match arms
+     |
+3488 ~                                     },
+3489 +                                     _ => todo!()
+     |
+
+Some errors have detailed explanations: E0004, E0063.
+For more information about an error, try `rustc --explain E0004`.
+error: could not compile `dracwm` (lib) due to 5 previous errors
+warning: build failed, waiting for other jobs to finish...
+P13M5S2-BUILD-EXIT=101

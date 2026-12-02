@@ -1,0 +1,141 @@
+Diff in /home/ubuntu/dracos/crates/dracbackup-gui/src/live.rs:559:
+ 
+     #[test]
+     fn key_map_arrows_and_pages() {
+[31m-        assert_eq!(key_to_backup_key(xkb::keysyms::KEY_Up, ""), Some(BackupKey::Up));
+[m[32m+        assert_eq!(
+[m[32m+            key_to_backup_key(xkb::keysyms::KEY_Up, ""),
+[m[32m+            Some(BackupKey::Up)
+[m[32m+        );
+[m         assert_eq!(
+             key_to_backup_key(xkb::keysyms::KEY_Down, ""),
+             Some(BackupKey::Down)
+Diff in /home/ubuntu/dracos/crates/drackey-gui/src/live.rs:450:
+ /// count stored in the vault header, then unlock the viewer. The
+ /// header layout is the `drackey` format: magic (8) || salt (16) ||
+ /// iterations u32 LE.
+[31m-fn unlock_viewer(viewer: &mut KeychainViewer, vault_path: &PathBuf, password: &str) -> Result<(), String> {
+[m[32m+fn unlock_viewer(
+[m[32m+    viewer: &mut KeychainViewer,
+[m[32m+    vault_path: &PathBuf,
+[m[32m+    password: &str,
+[m[32m+) -> Result<(), String> {
+[m     let bytes = std::fs::read(vault_path)
+         .map_err(|e| format!("cannot read vault {}: {e}", vault_path.display()))?;
+     if bytes.len() < HEADER_LEN || bytes[..8] != VAULT_MAGIC[..] {
+Diff in /home/ubuntu/dracos/crates/drackey-gui/src/main.rs:196:
+     let argv: Vec<String> = std::env::args().skip(1).collect();
+     if argv.iter().any(|a| a == "--help" || a == "-h") {
+         println!("usage: drackey-gui --selftest [--font PATH] [--out-dir PATH]");
+[31m-        println!("       drackey-gui --live --vault PATH --password WORD [--font PATH] [--exit-after N]");
+[m[32m+        println!(
+[m[32m+            "       drackey-gui --live --vault PATH --password WORD [--font PATH] [--exit-after N]"
+[m[32m+        );
+[m         return ExitCode::SUCCESS;
+     }
+     if argv.iter().any(|a| a == "--selftest") {
+Diff in /home/ubuntu/dracos/crates/drackey-gui/src/main.rs:206:
+         return run_live(argv.into_iter());
+     }
+     eprintln!("usage: drackey-gui --selftest [--font PATH] [--out-dir PATH]");
+[31m-    eprintln!("       drackey-gui --live --vault PATH --password WORD [--font PATH] [--exit-after N]");
+[m[32m+    eprintln!(
+[m[32m+        "       drackey-gui --live --vault PATH --password WORD [--font PATH] [--exit-after N]"
+[m[32m+    );
+[m     ExitCode::from(2)
+ }
+ 
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/live.rs:569:
+     #[test]
+     fn key_map_arrows_and_pages() {
+         assert_eq!(key_to_net_key(xkb::keysyms::KEY_Up, ""), Some(NetKey::Up));
+[31m-        assert_eq!(key_to_net_key(xkb::keysyms::KEY_Down, ""), Some(NetKey::Down));
+[m         assert_eq!(
+[32m+            key_to_net_key(xkb::keysyms::KEY_Down, ""),
+[m[32m+            Some(NetKey::Down)
+[m[32m+        );
+[m[32m+        assert_eq!(
+[m             key_to_net_key(xkb::keysyms::KEY_Page_Up, ""),
+             Some(NetKey::PageUp)
+         );
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/live.rs:578:
+             key_to_net_key(xkb::keysyms::KEY_Page_Down, ""),
+             Some(NetKey::PageDown)
+         );
+[31m-        assert_eq!(key_to_net_key(xkb::keysyms::KEY_Home, ""), Some(NetKey::Home));
+[m[32m+        assert_eq!(
+[m[32m+            key_to_net_key(xkb::keysyms::KEY_Home, ""),
+[m[32m+            Some(NetKey::Home)
+[m[32m+        );
+[m         assert_eq!(key_to_net_key(xkb::keysyms::KEY_End, ""), Some(NetKey::End));
+     }
+ 
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/live.rs:585:
+     #[test]
+     fn key_map_apply_and_refresh() {
+[31m-        assert_eq!(key_to_net_key(xkb::keysyms::KEY_a, "a"), Some(NetKey::Apply));
+[m[32m+        assert_eq!(
+[m[32m+            key_to_net_key(xkb::keysyms::KEY_a, "a"),
+[m[32m+            Some(NetKey::Apply)
+[m[32m+        );
+[m         assert_eq!(
+             key_to_net_key(xkb::keysyms::KEY_r, "r"),
+             Some(NetKey::Refresh)
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/live.rs:558:
+ 
+     #[test]
+     fn key_map_arrows_and_pages() {
+[31m-        assert_eq!(key_to_update_key(xkb::keysyms::KEY_Up, ""), Some(UpdateKey::Up));
+[m[32m+        assert_eq!(
+[m[32m+            key_to_update_key(xkb::keysyms::KEY_Up, ""),
+[m[32m+            Some(UpdateKey::Up)
+[m[32m+        );
+[m         assert_eq!(
+             key_to_update_key(xkb::keysyms::KEY_Down, ""),
+             Some(UpdateKey::Down)
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/main.rs:228:
+     let argv: Vec<String> = std::env::args().skip(1).collect();
+     if argv.iter().any(|a| a == "--help" || a == "-h") {
+         println!("usage: dracupdate-gui --selftest [--font PATH] [--out-dir PATH]");
+[31m-        println!("       dracupdate-gui --live --index PATH --root PATH [--font PATH] [--exit-after N]");
+[m[32m+        println!(
+[m[32m+            "       dracupdate-gui --live --index PATH --root PATH [--font PATH] [--exit-after N]"
+[m[32m+        );
+[m         return ExitCode::SUCCESS;
+     }
+     if argv.iter().any(|a| a == "--selftest") {
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/main.rs:238:
+         return run_live(argv.into_iter());
+     }
+     eprintln!("usage: dracupdate-gui --selftest [--font PATH] [--out-dir PATH]");
+[31m-    eprintln!("       dracupdate-gui --live --index PATH --root PATH [--font PATH] [--exit-after N]");
+[m[32m+    eprintln!(
+[m[32m+        "       dracupdate-gui --live --index PATH --root PATH [--font PATH] [--exit-after N]"
+[m[32m+    );
+[m     ExitCode::from(2)
+ }
+ 
+Diff in /home/ubuntu/dracos/crates/dracwm/src/session.rs:8157:
+     let vault_path = key_dir.join("vault.drackey");
+     let salt = [7u8; drackey::SALT_LEN];
+     let nonce = [3u8; drackey::NONCE_LEN];
+[31m-    let key = drackey::derive_key(
+[m[31m-        b"dracos-keychain-test",
+[m[31m-        &salt,
+[m[31m-        drackey::PBKDF2_ITERATIONS,
+[m[31m-    );
+[m[32m+    let key = drackey::derive_key(b"dracos-keychain-test", &salt, drackey::PBKDF2_ITERATIONS);
+[m     let entries = vec![
+         drackey::Entry {
+             name: "wifi-home".to_string(),
+Diff in /home/ubuntu/dracos/crates/dracwm/src/session.rs:8265:
+     let net_dir = std::env::temp_dir().join("dracnet-gui-net-test");
+     let _ = std::fs::remove_dir_all(&net_dir);
+     let dir = net_dir.join("profiles");
+[31m-    std::fs::create_dir_all(&dir)
+[m[31m-        .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+[m[32m+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+[m     std::fs::write(
+         dir.join("home-wifi.conf"),
+         "interface=wlan0\nmode=dhcp\nwifi-ssid=HomeNet\nwifi-psk=supersecret123\n",
+P13M5S2-FMT-EXIT=1

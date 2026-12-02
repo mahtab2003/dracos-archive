@@ -1,0 +1,6 @@
+KEYCHAIN-FRAME-OK locked -> build/phase13/frame-m5c-keychain-locked.png
+KEYCHAIN-SELFTEST: unlock 3 info=3 entries
+KEYCHAIN-FRAME-OK unlocked -> build/phase13/frame-m5c-keychain-unlocked.png
+KEYCHAIN-FRAME-OK delete-stub -> build/phase13/frame-m5c-keychain-delete.png
+KEYCHAIN-SELFTEST-OK
+P13M5S2-KEYSELF-EXIT=0

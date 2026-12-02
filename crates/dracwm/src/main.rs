@@ -193,12 +193,48 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.iter().any(|a| a == "--update-test") {
+        return match dracwm::session::run_update_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("UPDATE-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--backup-test") {
+        return match dracwm::session::run_backup_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("BACKUP-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--key-test") {
+        return match dracwm::session::run_keychain_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("KEYCHAIN-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--net-test") {
+        return match dracwm::session::run_net_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("NET-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.iter().any(|a| a == "--version") {
         println!("dracwm 0.1.0 (dracOS Phase 12 M1)");
         return ExitCode::SUCCESS;
     }
     eprintln!(
-        "usage: dracwm [--selftest | --session-test | --greeter-test | --lock-test | --greeter-test-drm | --drm-test | --drm-session-test | --lock-test-drm | --desk-test | --fm-test | --term-test | --store-test | --calc-test | --edit-test | --image-test | --archive-test | --task-test | --log-test | --disk-test | --version]"
+        "usage: dracwm [--selftest | --session-test | --greeter-test | --lock-test | --greeter-test-drm | --drm-test | --drm-session-test | --lock-test-drm | --desk-test | --fm-test | --term-test | --store-test | --calc-test | --edit-test | --image-test | --archive-test | --task-test | --log-test | --disk-test | --update-test | --backup-test | --key-test | --net-test | --version]"
     );
     eprintln!("dracwm is the dracOS Wayland compositor; the session mode arrives in M2+.");
     ExitCode::FAILURE

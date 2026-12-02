@@ -1,0 +1,41 @@
+STORE-TEST-DIR=/tmp/dracstore-gui-store-test
+CLIENT: STORE-START index=file /tmp/dracstore-gui-store-test/index.json - parse only, not signature-verified installed=2 index_error=None installed_error=None
+SESSION-TEST: client connected
+CLIENT: STORE-WINDOW-CREATED
+CLIENT: STORE-CONFIGURE 1280x720
+CLIENT: STORE-READY 1280x720
+CLIENT: STORE-PAINTED 1280x720
+CLIENT: STORE-KEYMAP-OK size=64354
+CLIENT: STORE-CONFIGURE 1280x712
+CLIENT: STORE-PAINTED 1280x712
+CLIENT: STORE-FOCUS-ENTER
+SESSION-TEST: store window mapped at layout size
+CLIENT: STORE-KEY-RECEIVED key=32 sym=0x64 utf8="d"
+CLIENT: STORE-ROW dracdesk - 5 query=d
+CLIENT: STORE-PAINTED 1280x712
+CLIENT: STORE-KEY-RECEIVED key=18 sym=0x65 utf8="e"
+CLIENT: STORE-ROW dracdesk - 1 query=de
+SESSION-TEST: store query typed (4 keys)
+CLIENT: STORE-PAINTED 1280x712
+CLIENT: STORE-KEY-RECEIVED key=31 sym=0x73 utf8="s"
+CLIENT: STORE-ROW dracdesk - 1 query=des
+CLIENT: STORE-PAINTED 1280x712
+CLIENT: STORE-KEY-RECEIVED key=37 sym=0x6b utf8="k"
+CLIENT: STORE-ROW dracdesk - 1 query=desk
+SESSION-TEST: store echoed all 4 keys, row is dracdesk
+CLIENT: STORE-PAINTED 1280x712
+SESSION-TEST: store frame settled
+FRAME-PNG=frame-m5-store-live.png 1280x720
+SESSION-TEST: store frame validated (frame-m5-store-live.png)
+SESSION-TEST: Escape sent to store window (clears query)
+CLIENT: STORE-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: STORE-ROW dracdesk - 5 query=
+SESSION-TEST: store query cleared by Escape
+SESSION-TEST: Escape sent again to close store window
+CLIENT: STORE-PAINTED 1280x712
+CLIENT: STORE-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: STORE-CLOSED
+CLIENT: STORE-EXIT closed
+SESSION-TEST: store window closed
+SESSION-TEST-OK
+P13M5S2-REGRESS-store-EXIT=0

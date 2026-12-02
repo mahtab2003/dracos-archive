@@ -1,0 +1,30 @@
+KEYCHAIN-TEST-DIR=/tmp/drackey-gui-key-test
+CLIENT: KEYCHAIN-START entries=3 selected=0 locked=false status="3 entries"
+SESSION-TEST: client connected
+CLIENT: KEYCHAIN-WINDOW-CREATED
+CLIENT: KEYCHAIN-CONFIGURE 1280x720
+CLIENT: KEYCHAIN-READY 1280x720
+CLIENT: KEYCHAIN-PAINTED 1280x720
+CLIENT: KEYCHAIN-KEYMAP-OK size=64354
+CLIENT: KEYCHAIN-CONFIGURE 1280x712
+CLIENT: KEYCHAIN-PAINTED 1280x712
+CLIENT: KEYCHAIN-FOCUS-ENTER
+SESSION-TEST: keychain window mapped at layout size
+CLIENT: KEYCHAIN-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: KEYCHAIN-STATE entries=3 selected=0 selected_name="bank" locked=false status="refreshed · 3 entries"
+SESSION-TEST: keychain keys typed (2 keys)
+CLIENT: KEYCHAIN-PAINTED 1280x712
+CLIENT: KEYCHAIN-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: KEYCHAIN-STATE entries=3 selected=1 selected_name="email" locked=false status="refreshed · 3 entries"
+SESSION-TEST: keychain echoed all 2 keys, 3 entries + refreshed
+CLIENT: KEYCHAIN-PAINTED 1280x712
+SESSION-TEST: keychain frame settled
+FRAME-PNG=frame-m5c-keychain-live.png 1280x720
+SESSION-TEST: keychain frame validated (frame-m5c-keychain-live.png)
+SESSION-TEST: Escape sent to keychain window
+CLIENT: KEYCHAIN-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: KEYCHAIN-CLOSED
+CLIENT: KEYCHAIN-EXIT closed
+SESSION-TEST: keychain window closed
+SESSION-TEST-OK
+P13M5S2-KEYLIVE2-EXIT=0

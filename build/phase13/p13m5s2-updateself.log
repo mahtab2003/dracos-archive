@@ -1,0 +1,5 @@
+UPDATE-SELFTEST: load 1 info=1 updates available · 1 packages up to date
+UPDATE-FRAME-OK list -> build/phase13/frame-m5a-update-list.png
+UPDATE-FRAME-OK apply-stub -> build/phase13/frame-m5a-update-apply.png
+UPDATE-SELFTEST-OK
+P13M5S2-UPDATESELF-EXIT=0

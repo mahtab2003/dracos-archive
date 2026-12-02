@@ -1,0 +1,30 @@
+NET-TEST-DIR=/tmp/dracnet-gui-net-test
+CLIENT: NET-START profiles=3 interfaces=5 selected=0 status="3 profiles"
+SESSION-TEST: client connected
+CLIENT: NET-WINDOW-CREATED
+CLIENT: NET-CONFIGURE 1280x720
+CLIENT: NET-READY 1280x720
+CLIENT: NET-PAINTED 1280x720
+CLIENT: NET-KEYMAP-OK size=64354
+CLIENT: NET-CONFIGURE 1280x712
+CLIENT: NET-PAINTED 1280x712
+CLIENT: NET-FOCUS-ENTER
+SESSION-TEST: net window mapped at layout size
+CLIENT: NET-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: NET-STATE profiles=3 interfaces=5 selected=1 selected_name="home-wifi" status="3 profiles"
+SESSION-TEST: net keys typed (2 keys)
+CLIENT: NET-PAINTED 1280x712
+CLIENT: NET-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: NET-STATE profiles=3 interfaces=5 selected=1 selected_name="home-wifi" status="refreshed · 3 profiles"
+SESSION-TEST: net echoed all 2 keys, 3 profiles + refreshed
+CLIENT: NET-PAINTED 1280x712
+SESSION-TEST: net frame settled
+FRAME-PNG=frame-m5d-net-live.png 1280x720
+SESSION-TEST: net frame validated (frame-m5d-net-live.png)
+SESSION-TEST: Escape sent to net window
+CLIENT: NET-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: NET-CLOSED
+CLIENT: NET-EXIT closed
+SESSION-TEST: net window closed
+SESSION-TEST-OK
+P13M5S2-NETLIVE-EXIT=0

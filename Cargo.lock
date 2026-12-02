@@ -230,6 +230,10 @@ dependencies = [
  "dractheme",
  "fontdue",
  "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
 ]
 
 [[package]]
@@ -418,6 +422,10 @@ dependencies = [
  "dractheme",
  "fontdue",
  "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
 ]
 
 [[package]]
@@ -478,6 +486,10 @@ dependencies = [
  "dractheme",
  "fontdue",
  "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
 ]
 
 [[package]]
@@ -602,6 +614,10 @@ dependencies = [
  "dractheme",
  "fontdue",
  "image",
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
 ]
 
 [[package]]
@@ -609,6 +625,7 @@ name = "dracwm"
 version = "0.1.0"
 dependencies = [
  "calloop",
+ "drackey",
  "dracpkg",
  "drm",
  "image",

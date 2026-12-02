@@ -40,5 +40,9 @@ libc = "0.2"
 # records are built with dracpkg's own renderers, so the compositor
 # test drives the store against byte-real repo data.
 dracpkg = { path = "../dracpkg" }
+# Keychain test only (Phase 13 M5 step 2): the fixture vault is
+# built with drackey's own encryptor, so the compositor test drives
+# the keychain against vault-real bytes.
+drackey = { path = "../drackey" }
 
 [dev-dependencies]

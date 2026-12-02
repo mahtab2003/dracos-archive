@@ -1,0 +1,5 @@
+NET-SELFTEST: load 3 info=3 profiles · 0 interfaces
+NET-FRAME-OK list -> build/phase13/frame-m5d-net-list.png
+NET-FRAME-OK apply-stub -> build/phase13/frame-m5d-net-apply.png
+NET-SELFTEST-OK
+P13M5S2-NETSELF-EXIT=0

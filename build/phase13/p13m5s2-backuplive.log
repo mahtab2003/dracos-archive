@@ -1,0 +1,30 @@
+BACKUP-TEST-DIR=/tmp/dracbackup-gui-backup-test
+CLIENT: BACKUP-START snapshots=0 selected=0 status="load failed"
+SESSION-TEST: client connected
+CLIENT: BACKUP-WINDOW-CREATED
+CLIENT: BACKUP-CONFIGURE 1280x720
+CLIENT: BACKUP-READY 1280x720
+CLIENT: BACKUP-PAINTED 1280x720
+CLIENT: BACKUP-KEYMAP-OK size=64354
+CLIENT: BACKUP-CONFIGURE 1280x712
+CLIENT: BACKUP-PAINTED 1280x712
+CLIENT: BACKUP-FOCUS-ENTER
+SESSION-TEST: backup window mapped at layout size
+CLIENT: BACKUP-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: BACKUP-STATE snapshots=0 selected=0 selected_name="-" status="load failed"
+SESSION-TEST: backup keys typed (2 keys)
+CLIENT: BACKUP-PAINTED 1280x712
+CLIENT: BACKUP-KEY-RECEIVED key=107 sym=0xff57 utf8=""
+CLIENT: BACKUP-STATE snapshots=0 selected=0 selected_name="-" status="load failed"
+SESSION-TEST: backup echoed all 2 keys, load failed as expected
+CLIENT: BACKUP-PAINTED 1280x712
+SESSION-TEST: backup frame settled
+FRAME-PNG=frame-m5b-backup-live.png 1280x720
+SESSION-TEST: backup frame validated (frame-m5b-backup-live.png)
+SESSION-TEST: Escape sent to backup window
+CLIENT: BACKUP-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: BACKUP-CLOSED
+CLIENT: BACKUP-EXIT closed
+SESSION-TEST: backup window closed
+SESSION-TEST-OK
+P13M5S2-BACKUPLIVE-EXIT=0

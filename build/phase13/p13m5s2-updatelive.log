@@ -1,0 +1,30 @@
+UPDATE-TEST-DIR=/tmp/dracupdate-gui-update-test
+CLIENT: UPDATE-START updates=2 installed=2 selected=0 status="2 updates available"
+SESSION-TEST: client connected
+CLIENT: UPDATE-WINDOW-CREATED
+CLIENT: UPDATE-CONFIGURE 1280x720
+CLIENT: UPDATE-READY 1280x720
+CLIENT: UPDATE-PAINTED 1280x720
+CLIENT: UPDATE-KEYMAP-OK size=64354
+CLIENT: UPDATE-CONFIGURE 1280x712
+CLIENT: UPDATE-PAINTED 1280x712
+CLIENT: UPDATE-FOCUS-ENTER
+SESSION-TEST: update window mapped at layout size
+CLIENT: UPDATE-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: UPDATE-STATE updates=2 selected=1 selected_name="hello-drac" status="2 updates available"
+SESSION-TEST: update keys typed (2 keys)
+CLIENT: UPDATE-PAINTED 1280x712
+CLIENT: UPDATE-KEY-RECEIVED key=22 sym=0x75 utf8="u"
+CLIENT: UPDATE-STATE updates=2 selected=1 selected_name="hello-drac" status="2 updates available"
+SESSION-TEST: update echoed all 2 keys, 2 updates + re-checked
+CLIENT: UPDATE-PAINTED 1280x712
+SESSION-TEST: update frame settled
+FRAME-PNG=frame-m5a-update-live.png 1280x720
+SESSION-TEST: update frame validated (frame-m5a-update-live.png)
+SESSION-TEST: Escape sent to update window
+CLIENT: UPDATE-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: UPDATE-CLOSED
+CLIENT: UPDATE-EXIT closed
+SESSION-TEST: update window closed
+SESSION-TEST-OK
+P13M5S2-UPDATELIVE-EXIT=0
