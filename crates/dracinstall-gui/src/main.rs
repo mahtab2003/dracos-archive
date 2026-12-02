@@ -4,8 +4,8 @@
 //! exit 0 on success. No compositor, no real install, no disk
 //! writes anywhere (the fixture lives under the temp dir).
 //!
-//! `dracinstall-gui --live` is Phase 14 M2 — the bin refuses
-//! it with a clear message until then.
+//! `dracinstall-gui --live` runs the installer as a real
+//! xdg-shell toplevel client under dracwm (Phase 14 M2).
 //!
 //! `dracinstall-gui --help` prints usage.
 
@@ -113,7 +113,7 @@ fn render_and_write(
 ) -> Result<dracinstall_gui::Frame, String> {
     let frame = render(installer, font);
     validate_frame(&frame, installer, name)?;
-    let path = out_dir.join(format!("frame-m1-{name}.png"));
+    let path = out_dir.join(format!("frame-{name}.png"));
     write_png(&frame, &path)?;
     println!("INSTALL-FRAME-OK {name} -> {}", path.display());
     Ok(frame)
@@ -176,9 +176,8 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     if installer.disks[0].table_kind.is_some() || installer.disks[1].table_kind.is_none() {
         return fail("fixture disks are not blank + seeded as expected");
     }
-    // M1: the user/password step has not landed yet, so the
-    // fixture fills the plan's user password (see lib docs).
-    installer.set_user_password("correct-horse");
+    // M2: the User step fills the plan's user + password by
+    // keys (see below) — no fixture fill here any more.
     println!(
         "INSTALL-SELFTEST: disks {} / {}",
         installer.disks[0].summary(),
@@ -189,7 +188,7 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     if installer.step != Step::Welcome {
         return fail("installer did not start at Welcome");
     }
-    if let Err(e) = render_and_write(&installer, &font, &out_dir, "welcome") {
+    if let Err(e) = render_and_write(&installer, &font, &out_dir, "m1-welcome") {
         return fail(&e);
     }
 
@@ -198,7 +197,7 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     if installer.step != Step::Edition {
         return fail("Enter on Welcome did not reach Edition");
     }
-    let frame = match render_and_write(&installer, &font, &out_dir, "edition") {
+    let frame = match render_and_write(&installer, &font, &out_dir, "m1-edition") {
         Ok(f) => f,
         Err(e) => return fail(&e),
     };
@@ -217,7 +216,7 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     if installer.selected_disk().map(|d| d.name.as_str()) != Some("vda") {
         return fail("Down on Disk did not select vda");
     }
-    let frame = match render_and_write(&installer, &font, &out_dir, "disk") {
+    let frame = match render_and_write(&installer, &font, &out_dir, "m1-disk") {
         Ok(f) => f,
         Err(e) => return fail(&e),
     };
@@ -231,14 +230,64 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     if installer.step != Step::Layout {
         return fail("Enter on Disk did not reach Layout");
     }
-    if let Err(e) = render_and_write(&installer, &font, &out_dir, "layout") {
+    if let Err(e) = render_and_write(&installer, &font, &out_dir, "m1-layout") {
         return fail(&e);
+    }
+
+    // User step (M2): clear the default "drac", type a new
+    // username, Tab to the password + confirm fields and type
+    // the same password twice, then continue to Summary.
+    installer.apply_key(InstallerKey::Enter);
+    if installer.step != Step::User {
+        return fail("Enter on Layout did not reach User");
+    }
+    for _ in 0..4 {
+        installer.apply_key(InstallerKey::Back);
+    }
+    if !installer.username.is_empty() {
+        return fail("Back did not clear the default username");
+    }
+    for c in "mahtab".chars() {
+        installer.apply_key(InstallerKey::Char(c));
+    }
+    if installer.username != "mahtab" {
+        return fail(&format!("typed username is {:?}", installer.username));
+    }
+    installer.apply_key(InstallerKey::Tab);
+    for c in "correct-horse".chars() {
+        installer.apply_key(InstallerKey::Char(c));
+    }
+    installer.apply_key(InstallerKey::Tab);
+    for c in "correct-horse".chars() {
+        installer.apply_key(InstallerKey::Char(c));
+    }
+    // The password is never rendered: the frame shows
+    // asterisks only (the model proves it — the mask is 13
+    // asterisks and contains no password character).
+    if installer.user_password.masked() != "*************" {
+        return fail("user password mask is not 13 asterisks");
+    }
+    if installer.user_password.masked().contains("correct") {
+        return fail("user password mask leaks the password");
+    }
+    let frame = match render_and_write(&installer, &font, &out_dir, "m2-user") {
+        Ok(f) => f,
+        Err(e) => return fail(&e),
+    };
+    let bg = installer.theme.palette.background.to_argb();
+    // Username row (row 0) and both password rows (rows 1-2)
+    // are drawn: non-background pixels in each row band.
+    for row in 0..3u32 {
+        let y0 = LIST_Y0 + row * ROW_H;
+        if frame.count_not_in(bg, CONTENT_X, y0, 1256, y0 + ROW_H) == 0 {
+            return fail(&format!("user step row {row} is blank"));
+        }
     }
 
     // Summary: the fixture plan validates.
     installer.apply_key(InstallerKey::Enter);
     if installer.step != Step::Summary {
-        return fail("Enter on Layout did not reach Summary");
+        return fail("Enter on User did not reach Summary");
     }
     if !installer.validation_errors.is_empty() {
         return fail(&format!(
@@ -246,12 +295,12 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
             installer.validation_errors
         ));
     }
-    let frame = match render_and_write(&installer, &font, &out_dir, "summary") {
+    let frame = match render_and_write(&installer, &font, &out_dir, "m1-summary") {
         Ok(f) => f,
         Err(e) => return fail(&e),
     };
     let bg = installer.theme.palette.background.to_argb();
-    if frame.count_not_in(bg, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + 6 * ROW_H) == 0 {
+    if frame.count_not_in(bg, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + 7 * ROW_H) == 0 {
         return fail("summary lines missing");
     }
 
@@ -266,7 +315,7 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     installer.feed_event(ProgressEvent::Finished("partition"));
     installer.feed_event(ProgressEvent::Started("packages"));
     installer.feed_event(ProgressEvent::Detail("Installing drac-core".to_string()));
-    let frame = match render_and_write(&installer, &font, &out_dir, "installing") {
+    let frame = match render_and_write(&installer, &font, &out_dir, "m1-installing") {
         Ok(f) => f,
         Err(e) => return fail(&e),
     };
@@ -283,7 +332,7 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     if installer.step != Step::Done {
         return fail("Done event did not reach Done");
     }
-    if let Err(e) = render_and_write(&installer, &font, &out_dir, "done") {
+    if let Err(e) = render_and_write(&installer, &font, &out_dir, "m1-done") {
         return fail(&e);
     }
 
@@ -301,7 +350,7 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     {
         return fail("failure reason was not kept verbatim");
     }
-    if let Err(e) = render_and_write(&failed, &font, &out_dir, "failed") {
+    if let Err(e) = render_and_write(&failed, &font, &out_dir, "m1-failed") {
         return fail(&e);
     }
     // D9 recovery: Back from Failed returns to Summary.
@@ -317,7 +366,8 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
     let mut small = Installer::new(theme);
     small.load_disks_into(&sys2, &dev2);
     small.set_user_password("correct-horse");
-    for _ in 0..4 {
+    small.set_user_password_confirm("correct-horse");
+    for _ in 0..5 {
         small.apply_key(InstallerKey::Enter);
     }
     if small.step != Step::Summary {
@@ -332,12 +382,12 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
             small.validation_errors
         ));
     }
-    let frame = match render_and_write(&small, &font, &out_dir, "summary-error") {
+    let frame = match render_and_write(&small, &font, &out_dir, "m1-summary-error") {
         Ok(f) => f,
         Err(e) => return fail(&e),
     };
     let bg = small.theme.palette.background.to_argb();
-    if frame.count_not_in(bg, CONTENT_X, LIST_Y0 + 6 * ROW_H, 1256, 560) == 0 {
+    if frame.count_not_in(bg, CONTENT_X, LIST_Y0 + 7 * ROW_H, 1256, 560) == 0 {
         return fail("validation error block missing on the summary frame");
     }
 
@@ -350,19 +400,66 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: dracinstall-gui --selftest [--font PATH] [--out-dir PATH]");
-        println!("       dracinstall-gui --live   (not yet implemented — Phase 14 M2)");
+        println!("       dracinstall-gui --live [--font PATH] [--exit-after N] [--repo URL] [--target-root PATH] [--kernel-dir PATH] [--log-path PATH]");
         return ExitCode::SUCCESS;
     }
     if argv.iter().any(|a| a == "--selftest") {
         return run_selftest(argv.into_iter());
     }
     if argv.iter().any(|a| a == "--live") {
-        eprintln!(
-            "INSTALL-ERROR: --live is not implemented yet (Phase 14 M2: live xdg-shell client)"
-        );
-        return ExitCode::from(1);
+        return run_live(argv.into_iter());
     }
     eprintln!("usage: dracinstall-gui --selftest [--font PATH] [--out-dir PATH]");
-    eprintln!("       dracinstall-gui --live   (not yet implemented — Phase 14 M2)");
+    eprintln!("       dracinstall-gui --live [--font PATH] [--exit-after N] [--repo URL] [--target-root PATH] [--kernel-dir PATH] [--log-path PATH]");
     ExitCode::from(2)
+}
+
+mod live;
+
+/// Parse `--live` arguments and run the xdg-shell client (Phase 14
+/// M2). Exit 1 with an INSTALL-ERROR line on failure. The disk
+/// roots come from the test-only env overrides
+/// `DRACINSTALL_GUI_SYS_ROOT` / `DRACINSTALL_GUI_DEV_ROOT`
+/// (default `/sys` / `/dev`); the fake-install stream only when
+/// `DRACINSTALL_GUI_FAKE_INSTALL=1`.
+fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    // Live-media defaults (the CLI's own defaults): the on-media
+    // repo, the install target mount, the live kernel dir, the
+    // install log. Overridable per flag for the M4 guest proof.
+    let mut repo = "file:///repo".to_string();
+    let mut target_root = PathBuf::from("/mnt/dracos-install");
+    let mut kernel_dir = PathBuf::from("/boot");
+    let mut log_path = PathBuf::from("/var/log/dracinstall.log");
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().unwrap_or_default().parse().unwrap_or(120),
+            "--repo" => repo = args.next().unwrap_or_default(),
+            "--target-root" => target_root = PathBuf::from(args.next().unwrap_or_default()),
+            "--kernel-dir" => kernel_dir = PathBuf::from(args.next().unwrap_or_default()),
+            "--log-path" => log_path = PathBuf::from(args.next().unwrap_or_default()),
+            other => {
+                eprintln!("INSTALL-ERROR: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    match live::run_live(live::LiveArgs {
+        font_path,
+        exit_after,
+        repo,
+        target_root,
+        kernel_dir,
+        log_path,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("INSTALL-ERROR: {e}");
+            ExitCode::from(1)
+        }
+    }
 }

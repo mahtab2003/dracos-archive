@@ -245,6 +245,28 @@ pub const DISK_KEYS_EVDEV: &[u32] = &[108, 33];
 /// re-checks (re-reads the fixture index + installed DB). No apply
 /// key is ever sent: the test must not attempt an install.
 pub const UPDATE_KEYS_EVDEV: &[u32] = &[108, 22];
+/// Install mode (Phase 14 M2 step 2): evdev codes driving the
+/// installer Welcome → Edition → Disk → Layout → User → Summary
+/// by keyboard, then Enter on Summary for the scripted fake
+/// install. KEY_ENTER (28) advances each step; the four
+/// KEY_BACKSPACE (14) clear the pre-filled username "drac" before
+/// it is re-typed (the User step's typing replaces the default —
+/// the backspaces make the drive correct whether the client
+/// appends or replaces); KEY_TAB (15) cycles Username → Password
+/// → Confirm; the password is "correct-horse-battery" (21 keys,
+/// typed twice). No real install is ever driven: Summary's Enter
+/// runs only the fake-install hook (DRACINSTALL_GUI_FAKE_INSTALL=1),
+/// which feeds scripted ProgressEvents instead of partitioning a disk.
+pub const INSTALL_KEYS_EVDEV: &[u32] = &[
+    // Welcome → Edition → Disk → Layout → User.
+    28, 28, 28, 28, // Clear the pre-filled username, then type "drac".
+    14, 14, 14, 14, 32, 19, 30, 46, // Tab → Password: "correct-horse-battery".
+    15, 46, 24, 19, 19, 18, 46, 20, 12, 35, 24, 19, 31, 18, 12, 48, 30, 20, 20, 18, 19, 21,
+    // Tab → Confirm: the same password again.
+    15, 46, 24, 19, 19, 18, 46, 20, 12, 35, 24, 19, 31, 18, 12, 48, 30, 20, 20, 18, 19, 21,
+    // Enter on User → Summary.
+    28,
+];
 /// Backup mode (Phase 13 M5 step 2): evdev codes typing Down then
 /// End — both are navigation no-ops on the empty list (the host
 /// dir is not btrfs, so the load honestly fails and the frame shows
@@ -426,7 +448,11 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 /// row 1, `c` presses the Capture stub; `Media`: one toplevel
 /// window, Down selects row 1, `p` presses the Play stub; `Pdf`:
 /// one toplevel window, Down selects line 1, End jumps to the
-/// last extracted line).
+/// last extracted line), or the Phase 14 M2 xdg installer
+/// (`Install`: one toplevel window, keyboard drive Welcome →
+/// Edition → Disk → Layout → User → Summary, Enter starts the
+/// scripted fake install to Done — no real install, no disk
+/// write; no Escape-close, the test ends on the Done frame).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
@@ -454,6 +480,7 @@ pub enum TestMode {
     Shot,
     Media,
     Pdf,
+    Install,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1008,6 +1035,41 @@ enum TestPhase {
     SendPdfEscape,
     /// PDF mode only: wait for PDF-CLOSED, then Done.
     WaitPdfClosed,
+    /// Install mode only (Phase 14 M2 step 2): wait for the
+    /// installer toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer.
+    WaitInstallMap,
+    /// Install mode only: type the install drive (Enter through
+    /// the steps, username + password + confirm on the User
+    /// step), one key per tick.
+    TypeInstallKeys,
+    /// Install mode only: wait for all keys echoed + an
+    /// INSTALL-STATE with step=Summary, username="drac",
+    /// errors=0 (the plan validated).
+    WaitInstallSummary,
+    /// Install mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitInstallSettle,
+    /// Install mode only: render the composited installer
+    /// Summary frame + validate it.
+    RenderInstallSummaryFrame,
+    /// Install mode only: send Enter on Summary to start the
+    /// (fake) install.
+    SendInstallEnter,
+    /// Install mode only: wait for an INSTALL-STATE with
+    /// step=Done — the fake-install hook fed its scripted
+    /// ProgressEvents through to Done.
+    WaitInstallDone,
+    /// Install mode only: let the client's last paints reach the
+    /// compositor before rendering the Done frame.
+    WaitInstallDoneSettle,
+    /// Install mode only: render the composited installer Done
+    /// frame + validate it. This is the last phase: the client
+    /// has NO Escape-close (Escape maps to Back, and on Done it
+    /// is a no-op — the live client's own contract), so the test
+    /// ends here and the run loop kills the client afterwards,
+    /// like every other mode's end.
+    RenderInstallDoneFrame,
     Done,
 }
 
@@ -1220,6 +1282,17 @@ struct TestState {
     pdf_key_index: usize,
     /// PDF mode: PNG filename for the composited PDF-viewer frame.
     pdf_frame_png: &'static str,
+    /// Install mode (Phase 14 M2 step 2): evdev keycodes to send,
+    /// one per tick (Enter through the steps, username + password
+    /// + confirm on the User step, Enter to Summary).
+    install_keys: Vec<u32>,
+    install_key_index: usize,
+    /// Install mode: PNG filename for the composited installer
+    /// Summary frame.
+    install_frame_summary_png: &'static str,
+    /// Install mode: PNG filename for the composited installer
+    /// Done frame.
+    install_frame_done_png: &'static str,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -4042,6 +4115,117 @@ impl DracWm {
             .unwrap_or(false)
     }
 
+    /// Install client echo count (INSTALL-KEY-RECEIVED lines).
+    fn install_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("INSTALL-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last INSTALL-STATE line shows the Summary
+    /// step with username "drac" and zero validation errors. The
+    /// state line carries no per-value plan fields (no edition /
+    /// disk / fs / hostname) — the plan values are proven by
+    /// errors=0: the Summary step assembled the real InstallPlan
+    /// (Desktop, vda, ext4, hostname dracos) and the engine's
+    /// validate() passed on it; the frame proves the seven
+    /// summary rows render. The frame alone cannot prove the
+    /// step or the username.
+    fn install_state_summary_ok(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("INSTALL-STATE "))
+            .map(|l| {
+                l.contains("step=Summary")
+                    && l.contains("username=\"drac\"")
+                    && l.contains("errors=0")
+            })
+            .unwrap_or(false)
+    }
+
+    /// True when the last INSTALL-STATE line shows step=Done —
+    /// the fake-install hook fed its scripted ProgressEvents
+    /// through to Done (no real install ran).
+    fn install_state_done(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("INSTALL-STATE "))
+            .map(|l| l.contains("step=Done"))
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited installer Summary frame. Geometry
+    /// is the offscreen render +8 px (same tiled-window rule as
+    /// the calc): title baseline 40+8, step title baseline 76+8,
+    /// summary lines from LIST_Y0 120+8 (seven 32 px rows),
+    /// "Ready to install" baseline 382+8, footer baseline 700+8.
+    /// The plan values themselves are proven by the INSTALL-STATE
+    /// line (errors=0 on the assembled plan), not the frame —
+    /// the frame only has to show the rows.
+    fn validate_install_summary_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("install summary frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("install summary frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("install summary frame: title text missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 60, 700, 86) == 0 {
+            return Err("install summary frame: step header missing".to_string());
+        }
+        // Seven summary rows (edition, disk, layout, filesystem,
+        // hostname, user, encryption).
+        if self.text_pixels(rgba, 24, 128, 1256, 352) == 0 {
+            return Err("install summary frame: summary lines missing".to_string());
+        }
+        // "Ready to install — press Enter."
+        if self.text_pixels(rgba, 24, 368, 700, 392) == 0 {
+            return Err("install summary frame: ready line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("install summary frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Validate the composited installer Done frame. Geometry is
+    /// the offscreen render +8 px: the completion line sits at
+    /// LIST_Y0 120+8 with baseline 142+8; footer baseline 700+8.
+    fn validate_install_done_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("install done frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("install done frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("install done frame: title text missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 60, 700, 86) == 0 {
+            return Err("install done frame: step header missing".to_string());
+        }
+        // "dracOS is installed. Remove the install media and reboot."
+        if self.text_pixels(rgba, 24, 128, 1256, 172) == 0 {
+            return Err("install done frame: completion line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("install done frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -4245,6 +4429,11 @@ impl DracWm {
                             // (its own RenderPdfFrame validates);
                             // same rule as Fm.
                             TestMode::Pdf => self.validate_pdf_frame(&rgba),
+                            // Install never enters RenderFirst either
+                            // (its own RenderInstallSummaryFrame /
+                            // RenderInstallDoneFrame validate);
+                            // same rule as Fm.
+                            TestMode::Install => self.validate_install_summary_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -4490,6 +4679,17 @@ impl DracWm {
                                         // Same rule as Fm.
                                         self.fail(
                                             "pdf mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Install => {
+                                        // Unreachable: Install never enters
+                                        // RenderFirst (its own
+                                        // RenderInstallSummaryFrame /
+                                        // RenderInstallDoneFrame validate).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "install mode reached RenderFirst (unreachable)"
                                                 .to_string(),
                                         );
                                     }
@@ -7213,6 +7413,144 @@ impl DracWm {
                     self.fail("timeout waiting for pdf window close".to_string());
                 }
             }
+            TestPhase::WaitInstallMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: install window mapped at layout size");
+                    self.test.phase = TestPhase::TypeInstallKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for install window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeInstallKeys => {
+                if self.test.install_key_index < self.test.install_keys.len() {
+                    let evdev = self.test.install_keys[self.test.install_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.install_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: install keys typed ({} keys)",
+                        self.test.install_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitInstallSummary;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitInstallSummary => {
+                // All keys echoed AND the last INSTALL-STATE shows
+                // the Summary step with username "drac" and zero
+                // validation errors: the Enters walked the steps,
+                // the typing landed in the User fields, and the
+                // assembled plan validated (the frame alone cannot
+                // prove any of these).
+                let echoed = self.install_key_count();
+                let summary = self.install_state_summary_ok();
+                if echoed >= self.test.install_keys.len() && summary {
+                    println!(
+                        "SESSION-TEST: install echoed all {} keys, Summary username drac, 0 errors",
+                        self.test.install_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitInstallSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for install summary (echoed={}/{} summary={summary})",
+                        echoed,
+                        self.test.install_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitInstallSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-Summary step.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: install summary frame settled");
+                    self.test.phase = TestPhase::RenderInstallSummaryFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderInstallSummaryFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.install_frame_summary_png),
+                    None => self.render_and_save(self.test.install_frame_summary_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_install_summary_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: install summary frame validated ({})",
+                                self.test.install_frame_summary_png
+                            );
+                            self.test.phase = TestPhase::SendInstallEnter;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("install summary frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("install summary frame render: {e}")),
+                }
+            }
+            TestPhase::SendInstallEnter => {
+                // Enter on Summary starts the fake install (the
+                // client feeds scripted ProgressEvents — no disk
+                // is touched).
+                self.send_key_evdev(KEY_ENTER_EVDEV);
+                println!("SESSION-TEST: Enter sent on install Summary (fake install)");
+                self.test.phase = TestPhase::WaitInstallDone;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitInstallDone => {
+                // The fake-install hook feeds Started → Detail →
+                // Finished → Done; the state proof is an
+                // INSTALL-STATE with step=Done.
+                if self.install_state_done() {
+                    println!("SESSION-TEST: install reached Done (fake install)");
+                    self.test.phase = TestPhase::WaitInstallDoneSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(60) {
+                    self.fail("timeout waiting for install Done".to_string());
+                }
+            }
+            TestPhase::WaitInstallDoneSettle => {
+                // Same lag rule as WaitInstallSettle: the client's
+                // last paint (the Done frame) lags the state line.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: install done frame settled");
+                    self.test.phase = TestPhase::RenderInstallDoneFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderInstallDoneFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.install_frame_done_png),
+                    None => self.render_and_save(self.test.install_frame_done_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_install_done_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: install done frame validated ({})",
+                                self.test.install_frame_done_png
+                            );
+                            // Last phase: the client has no
+                            // Escape-close, so the test ends here;
+                            // the run loop kills the client after.
+                            self.test.phase = TestPhase::Done;
+                            self.test.outcome = Some(TestOutcome::Ok);
+                            self.test.done = true;
+                        }
+                        Err(e) => self.fail(format!("install done frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("install done frame render: {e}")),
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -7633,6 +7971,16 @@ pub struct SessionConfig {
     /// placeholders there).
     pub pdf_file_path: Option<std::path::PathBuf>,
     pub pdf_frame_png: &'static str,
+    /// Install mode (Phase 14 M2 step 2): the fixture sysfs +
+    /// device roots passed to the `dracinstall-gui --live` child
+    /// (via DRACINSTALL_GUI_SYS_ROOT / DRACINSTALL_GUI_DEV_ROOT)
+    /// + PNG filenames for the composited installer Summary and
+    /// Done frames; unused in other modes (set to placeholders
+    /// there).
+    pub install_sys_root: Option<std::path::PathBuf>,
+    pub install_dev_root: Option<std::path::PathBuf>,
+    pub install_frame_summary_png: &'static str,
+    pub install_frame_done_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -7729,6 +8077,7 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Shot => TestPhase::WaitShotMap,
                 TestMode::Media => TestPhase::WaitMediaMap,
                 TestMode::Pdf => TestPhase::WaitPdfMap,
+                TestMode::Install => TestPhase::WaitInstallMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
@@ -7757,7 +8106,8 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 | TestMode::Font
                 | TestMode::Shot
                 | TestMode::Media
-                | TestMode::Pdf => Vec::new(),
+                | TestMode::Pdf
+                | TestMode::Install => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -7901,6 +8251,13 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             },
             pdf_key_index: 0,
             pdf_frame_png: config.pdf_frame_png,
+            install_keys: match config.mode {
+                TestMode::Install => INSTALL_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            install_key_index: 0,
+            install_frame_summary_png: config.install_frame_summary_png,
+            install_frame_done_png: config.install_frame_done_png,
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -8360,10 +8717,48 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 ],
             )
         }
+        TestMode::Install => (
+            exe.with_file_name("dracinstall-gui"),
+            vec![
+                "--live".to_string(),
+                "--exit-after".to_string(),
+                config.client_exit_after.to_string(),
+            ],
+        ),
+    };
+    // Install mode only (Phase 14 M2): the fake-install hook +
+    // the fixture sysfs/dev roots, as child env — the live client
+    // reads them (contract items 3–4); the fixture roots are
+    // validated here so a misconfigured run fails before spawn,
+    // not at a 20 s map timeout.
+    let client_env: Vec<(String, String)> = match config.mode {
+        TestMode::Install => {
+            let sys_root = config
+                .install_sys_root
+                .clone()
+                .ok_or("install test has no fixture sys root configured")?;
+            let dev_root = config
+                .install_dev_root
+                .clone()
+                .ok_or("install test has no fixture dev root configured")?;
+            vec![
+                ("DRACINSTALL_GUI_FAKE_INSTALL".to_string(), "1".to_string()),
+                (
+                    "DRACINSTALL_GUI_SYS_ROOT".to_string(),
+                    sys_root.to_string_lossy().into_owned(),
+                ),
+                (
+                    "DRACINSTALL_GUI_DEV_ROOT".to_string(),
+                    dev_root.to_string_lossy().into_owned(),
+                ),
+            ]
+        }
+        _ => Vec::new(),
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
         .env("WAYLAND_DISPLAY", "dracwm-0")
+        .envs(client_env)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
@@ -8555,6 +8950,10 @@ pub fn run_session_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -8649,6 +9048,10 @@ pub fn run_greeter_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -8736,6 +9139,10 @@ pub fn run_lock_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -8854,6 +9261,10 @@ pub fn run_desk_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -8970,6 +9381,10 @@ pub fn run_fm_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -9056,6 +9471,10 @@ pub fn run_term_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -9199,6 +9618,10 @@ pub fn run_store_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -9284,6 +9707,10 @@ pub fn run_calc_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -9383,6 +9810,10 @@ pub fn run_edit_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })?;
     // The save proof: the file on disk must carry the typed text.
     // (The session already proved dirty=false in EDIT-STATE; this
@@ -9535,6 +9966,10 @@ pub fn run_image_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -9662,6 +10097,10 @@ pub fn run_archive_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })?;
     // The extract proof: the files on disk must carry the tar's
     // bytes, and the symlink must point at b.txt. (The session
@@ -9788,6 +10227,10 @@ pub fn run_task_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -9914,6 +10357,10 @@ pub fn run_log_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -10001,6 +10448,10 @@ pub fn run_disk_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -10151,6 +10602,134 @@ pub fn run_update_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
+    })
+}
+
+/// Run the Phase 14 M2 step-2 install test: compositor +
+/// `dracinstall-gui --live` as an xdg-shell toplevel client — the
+/// window maps at its tiled layout size, the compositor drives
+/// Welcome → Edition → Disk → Layout → User → Summary by keyboard
+/// (Desktop is the default edition; the fixture offers ONE blank
+/// 8 GiB disk, vda, so the Disk step is deterministic; the User
+/// step types username "drac" + password "correct-horse-battery"
+/// twice), the state proof is an INSTALL-STATE with step=Summary,
+/// username="drac", errors=0 (the assembled plan validated), the
+/// composited Summary frame is validated, Enter on Summary starts
+/// the fake install (DRACINSTALL_GUI_FAKE_INSTALL=1 — the client
+/// feeds scripted ProgressEvents instead of spawning run_install,
+/// so no disk is ever partitioned inside the compositor test), the
+/// state proof is an INSTALL-STATE with step=Done, the composited
+/// Done frame is validated, and the test ends there — the client
+/// has no Escape-close (Escape maps to Back), so the run loop
+/// kills the client after. Returns Ok on `SESSION-TEST-OK`.
+pub fn run_install_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Fixture sysfs tree + device root with ONE blank
+    // 8 GiB disk (vda, 16,777,216 sectors, all-zero device file —
+    // a blank disk is a valid target, not an error), mirroring the
+    // M1 selftest fixture. The live client reads the roots from
+    // DRACINSTALL_GUI_SYS_ROOT / DRACINSTALL_GUI_DEV_ROOT, so the
+    // real /sys + /dev are never probed.
+    let install_dir = std::env::temp_dir().join("dracinstall-gui-install-test");
+    let _ = std::fs::remove_dir_all(&install_dir);
+    let sys_root = install_dir.join("sys");
+    let dev_root = install_dir.join("dev");
+    let disk_dir = sys_root.join("block").join("vda");
+    std::fs::create_dir_all(disk_dir.join("queue"))
+        .map_err(|e| format!("cannot create fixture sysfs: {e}"))?;
+    std::fs::write(disk_dir.join("size"), "16777216\n")
+        .map_err(|e| format!("cannot write fixture size: {e}"))?;
+    std::fs::write(disk_dir.join("dev"), "253:0\n")
+        .map_err(|e| format!("cannot write fixture dev: {e}"))?;
+    std::fs::write(disk_dir.join("queue/rotational"), "0\n")
+        .map_err(|e| format!("cannot write fixture rotational: {e}"))?;
+    std::fs::create_dir_all(&dev_root)
+        .map_err(|e| format!("cannot create fixture dev root: {e}"))?;
+    std::fs::write(dev_root.join("vda"), vec![0u8; 512])
+        .map_err(|e| format!("cannot write fixture device file: {e}"))?;
+    println!("INSTALL-TEST-DIR={}", install_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m2-install-unused1.png",
+        frame2_png: "frame-m2-install-unused2.png",
+        lock_frame_png: "frame-m2-install-lock-unused.png",
+        client_exit_after: 180,
+        deadline_secs: 240,
+        drm: None,
+        mode: TestMode::Install,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: Some(sys_root),
+        install_dev_root: Some(dev_root),
+        install_frame_summary_png: "frame-m2-install-summary.png",
+        install_frame_done_png: "frame-m2-install-done.png",
     })
 }
 
@@ -10263,6 +10842,10 @@ pub fn run_backup_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -10389,6 +10972,10 @@ pub fn run_keychain_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -10503,6 +11090,10 @@ pub fn run_net_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -10653,6 +11244,10 @@ pub fn run_cal_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -10759,6 +11354,10 @@ pub fn run_contacts_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -10869,6 +11468,10 @@ pub fn run_clip_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -10985,6 +11588,10 @@ pub fn run_font_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -11114,6 +11721,10 @@ pub fn run_shot_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -11254,6 +11865,10 @@ pub fn run_media_test() -> Result<(), String> {
         media_frame_png: "frame-m6f-media-live.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 
@@ -11400,6 +12015,10 @@ pub fn run_pdf_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: Some(pdf_path),
         pdf_frame_png: "frame-m6g-pdf-live.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })
 }
 

@@ -1,0 +1,157 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+     Running unittests src/lib.rs (target/debug/build/dracinstall/8fb0023a49db67bd/out/dracinstall-8fb0023a49db67bd)
+
+running 115 tests
+test apply::tests::alongside_partition_offset_counts_existing_entries ... ok
+test apply::tests::layout_alongside_uses_free_region_and_keeps_table ... ok
+test apply::tests::layout_bios_mbr_4gib ... ok
+test apply::tests::layout_json_round_trip ... ok
+test apply::tests::layout_rejects_region_too_small_after_alignment ... ok
+test apply::tests::layout_uefi_encrypted_btrfs ... ok
+test apply::tests::layout_uefi_ext4_8gib_exact_sectors ... ok
+test apply::tests::mount_order_parents_before_children ... ok
+test apply::tests::partition_device_names ... ok
+test apply::tests::type_guid_and_mbr_type_mapping ... ok
+test bootloader::tests::bios_grub_install_args_point_at_the_given_pc_tree ... ok
+test bootloader::tests::cfg_os_without_efi_evidence_is_skipped_not_guessed ... ok
+test bootloader::tests::cfg_plain_root_uses_boot_prefix_and_root_uuid ... ok
+test bootloader::tests::cfg_rejects_cmdline_with_newline_or_comment ... ok
+test bootloader::tests::cfg_rejects_missing_boot_uuid ... ok
+test bootloader::tests::cfg_rejects_unsafe_kernel_path ... ok
+test bootloader::tests::cfg_separate_boot_uses_bare_kernel_path_and_boot_uuid ... ok
+test bootloader::tests::cfg_windows_and_vendor_entries_chainload ... ok
+test bootloader::tests::find_kernel_picks_newest_and_matching_initrd ... ok
+test bootloader::tests::find_kernel_without_initrd_reports_kernel_only ... ok
+test bootloader::tests::find_kernel_without_kernel_is_an_error ... ok
+test apply::tests::mounted_check_distinguishes_loop1_from_loop10 ... ok
+test bootloader::tests::install_bios_refuses_missing_pc_modules ... ok
+test bootloader::tests::install_refuses_encrypted_root_without_initrd ... ok
+test bootloader::tests::install_dry_run_writes_nothing ... ok
+test bootloader::tests::install_refuses_plan_layout_firmware_mismatch ... ok
+test bootloader::tests::install_uefi_refuses_missing_efi_modules ... ok
+test bootloader::tests::read_first_sector_reads_only_512_bytes_of_a_4gib_image ... ok
+test bootloader::tests::read_first_sector_rejects_short_and_missing_files ... ok
+test bootloader::tests::stage_kernel_copies_the_newest_pair ... ok
+test bootloader::tests::stage_kernel_missing_dir_is_an_error ... ok
+test bootloader::tests::stage_kernel_without_initrd_is_an_error ... ok
+test bootloader::tests::stage_kernel_without_kernel_is_an_error ... ok
+test bootloader::tests::install_uefi_with_fake_mkimage_writes_efi_and_cfg ... ok
+test dualboot::tests::linux_vendor_detected_from_efi_listing ... ok
+test dualboot::tests::dracos_detected_from_root ... ok
+test dualboot::tests::mounted_esp_detection_roundtrip ... ok
+test dualboot::tests::mounted_root_detection_roundtrip ... ok
+test dualboot::tests::no_os_release_is_no_detection ... ok
+test dualboot::tests::os_release_ignores_malformed_lines ... ok
+test dualboot::tests::os_release_parses_quoted_and_comments ... ok
+test dualboot::tests::os_release_unescapes_double_quotes ... ok
+test dualboot::tests::os_release_without_boot_is_unknown_not_linux ... ok
+test dualboot::tests::windows_detected_from_efi_listing ... ok
+test fstab::tests::bad_inputs_rejected ... ok
+test fstab::tests::device_fallback_without_uuid ... ok
+test fstab::tests::efi_and_swap_lines ... ok
+test fstab::tests::full_fstab_renders_and_validates ... ok
+test fstab::tests::root_entry_defaults ... ok
+test fstab::tests::validation_catches_missing_root_and_duplicates ... ok
+test install::tests::cmdline_encrypted_root_names_mapper_and_luks_uuid ... ok
+test install::tests::cmdline_encrypted_root_without_luks_uuid_is_an_error ... ok
+test install::tests::cmdline_plain_root_falls_back_to_device_without_uuid ... ok
+test install::tests::cmdline_plain_root_uses_fs_uuid ... ok
+test install::tests::fstab_entries_use_mapper_for_encrypted_root ... ok
+test install::tests::install_dry_run_writes_nothing_but_reports_the_plan ... ok
+test install::tests::install_links_init_and_sh_when_binaries_present ... ok
+test install::tests::install_refuses_dry_run_layout ... ok
+test install::tests::install_refuses_existing_user_and_hand_edited_fstab ... ok
+test install::tests::install_with_fake_dracpkg_writes_config_and_users ... ok
+test install::tests::planned_groups_covers_all_editions ... ok
+test log::tests::copy_to_target_is_durable_and_exact ... ok
+test log::tests::log_appends_to_file ... ok
+test log::tests::render_and_parse_roundtrip ... ok
+test log::tests::timestamp_known_values ... ok
+test plan::tests::alongside_too_small_is_rejected ... ok
+test plan::tests::desktop_edition_groups_and_min_root ... ok
+test plan::tests::disk_name_rejects_partitions_and_paths ... ok
+test plan::tests::efi_without_efi_partition_is_rejected ... ok
+test plan::tests::encryption_needs_matching_passphrase ... ok
+test plan::tests::guided_defaults_validate ... ok
+test plan::tests::guided_layout_shape_bios_plain ... ok
+test plan::tests::guided_layout_shape_uefi_encrypted ... ok
+test plan::tests::hostname_rules ... ok
+test plan::tests::manual_layout_must_have_root_and_one_fill ... ok
+test plan::tests::reserved_username_and_bad_user_password ... ok
+test plan::tests::root_password_set_without_password_is_layout_valid_but_not_install_valid ... ok
+test plan::tests::small_disk_rejected ... ok
+test plan::tests::timezone_and_locale_rules ... ok
+test plan_json::tests::alongside_and_manual_layouts_parse ... ok
+test plan_json::tests::bad_plan_fields_are_rejected ... ok
+test plan_json::tests::desktop_edition_parses ... ok
+test plan_json::tests::full_plan_round_trips ... ok
+test plan_json::tests::minimal_plan_loads_with_defaults ... ok
+test probe::tests::list_and_probe_fixture ... ok
+test probe::tests::list_disks_skips_pseudo_devices ... ok
+test tui::tests::ctrl_c_quits_from_any_step ... ok
+test tui::tests::disk_enter_empty_refuses_with_message ... ok
+test tui::tests::disk_enter_with_disk_advances_and_esc_returns ... ok
+test tui::tests::disk_selection_clamps ... ok
+test tui::tests::edition_toggle_and_summary_lines ... ok
+test tui::tests::encryption_toggles_and_advances ... ok
+test tui::tests::esc_during_running_install_is_refused ... ok
+test tui::tests::every_step_draws_without_panic_and_shows_its_title ... ok
+test tui::tests::install_refused_returns_to_summary_with_message ... ok
+test tui::tests::install_refused_sets_last_error_for_the_exit_line ... ok
+test tui::tests::layout_cycles_and_advances ... ok
+test tui::tests::layout_fs_defaults_to_ext4 ... ok
+test tui::tests::layout_fs_xfs_in_summary_and_plan ... ok
+test tui::tests::layout_step_draws_both_lists ... ok
+test tui::tests::layout_tab_moves_focus_and_selects_btrfs ... ok
+test tui::tests::progress_events_drive_phases_and_done_moves_to_done_step ... ok
+test tui::tests::progress_failure_shows_error_and_esc_returns_to_summary ... ok
+test tui::tests::q_does_not_quit_mid_flow ... ok
+test tui::tests::summary_enter_requests_install_only_for_erase ... ok
+test tui::tests::summary_to_progress_and_back ... ok
+test tui::tests::to_plan_builds_erase_plan_from_state ... ok
+test tui::tests::to_plan_refuses_alongside_and_short_password ... ok
+test tui::tests::user_backspace_edits_active_field ... ok
+test tui::tests::user_requires_both_fields_then_advances ... ok
+test tui::tests::welcome_draw_shows_intro_and_no_disk_written_warning ... ok
+test tui::tests::welcome_enter_advances_to_disk ... ok
+test tui::tests::welcome_q_and_esc_quit ... ok
+test tui::tests::welcome_unknown_key_ignored ... ok
+test install::tests::install_with_root_password_sets_it ... ok
+
+test result: ok. 115 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running unittests src/main.rs (target/debug/build/dracinstall/43c70458acf71433/out/dracinstall-43c70458acf71433)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli_help.rs (target/debug/build/dracinstall/567af848d6dc324d/out/cli_help-567af848d6dc324d)
+
+running 4 tests
+test bootloader_help_exits_zero_and_shows_plan_flag ... ok
+test bare_bootloader_still_refuses_with_exit_two ... ok
+test bootloader_short_help_flag_also_exits_zero ... ok
+test top_level_help_exits_zero_and_lists_bootloader ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/fuzz_parsers.rs (target/debug/build/dracinstall/61903b3197f1aa5a/out/fuzz_parsers-61903b3197f1aa5a)
+
+running 6 tests
+test fuzz_grub_cfg_never_panics_and_never_injects ... ok
+test fuzz_layout_json_never_panics ... ok
+test fuzz_fstab_inputs_never_panics ... ok
+test fuzz_log_lines_never_panics ... ok
+test fuzz_os_release_never_panics ... ok
+test fuzz_plan_json_never_panics ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+   Doc-tests dracinstall
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P14M2-ENGINE-EXIT=0

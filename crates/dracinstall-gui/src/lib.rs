@@ -1,5 +1,5 @@
-//! `dracinstall-gui` — the dracOS graphical installer, skeleton
-//! (Phase 14 M1).
+//! `dracinstall-gui` — the dracOS graphical installer
+//! (Phase 14 M1 skeleton + M2 user step and live client).
 //!
 //! Offscreen render first (design D4, the greeter/lock/settings
 //! pattern): the installer window is drawn into an owned CPU
@@ -17,15 +17,20 @@
 //! or via [`Installer::feed_event`] for scripted tests) to a
 //! phase, a capped detail log, and done/failed.
 //!
-//! Deliberate omissions (M1 scope): the live xdg-shell client
-//! is M2 (`--live` refuses until then); Alongside/Manual
-//! layouts stay CLI-only (design D10 — erase/guided only);
-//! the user/password fields are collected by a later step, so
-//! [`Installer::set_user_password`] fills the plan's user
-//! password for now (the selftest sets a fixture value, the
-//! summary still validates everything else); the LUKS
-//! passphrase lives only in a [`ZeroizingPassphrase`] — never
-//! logged, never rendered, zeroed on drop.
+//! Deliberate omissions (M2 scope): Alongside/Manual layouts
+//! stay CLI-only (design D10 — erase/guided only); the user
+//! password and the LUKS passphrase live only in a
+//! [`ZeroizingPassphrase`] — never logged, never rendered,
+//! zeroed on drop. The engine's [`validate`] has no user
+//! password *confirmation* field, so a password/confirm
+//! mismatch is checked GUI-side in [`Installer::build_plan`]
+//! (the engine and the TUI are untouched). Timezone/locale/
+//! keyboard are Phase 9 debt carried forward: the engine
+//! validates them and ships working defaults (UTC,
+//! `en_GB.UTF-8`, `us`), so the plan is valid without GUI
+//! fields for them, and the M2 User-step contract fixes the
+//! Tab cycle to the three user fields — adding three more
+//! fields would break the compositor test's key sequence.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -64,14 +69,15 @@ pub const PROGRESS_Y: u32 = 170;
 /// Install progress bar height.
 pub const PROGRESS_H: u32 = 16;
 
-/// One installer step, in walk order. The first six are the
-/// numbered steps ("Step N of 6"); Done/Failed are terminal.
+/// One installer step, in walk order. The first seven are the
+/// numbered steps ("Step N of 7"); Done/Failed are terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     Welcome,
     Edition,
     Disk,
     Layout,
+    User,
     Summary,
     Installing,
     Done,
@@ -79,7 +85,7 @@ pub enum Step {
 }
 
 impl Step {
-    /// 1-based number for the "Step N of 6" indicator, or
+    /// 1-based number for the "Step N of 7" indicator, or
     /// `None` for the terminal steps.
     pub fn number(self) -> Option<usize> {
         match self {
@@ -87,8 +93,9 @@ impl Step {
             Step::Edition => Some(2),
             Step::Disk => Some(3),
             Step::Layout => Some(4),
-            Step::Summary => Some(5),
-            Step::Installing => Some(6),
+            Step::User => Some(5),
+            Step::Summary => Some(6),
+            Step::Installing => Some(7),
             Step::Done | Step::Failed => None,
         }
     }
@@ -99,6 +106,7 @@ impl Step {
             Step::Edition => "Choose an edition",
             Step::Disk => "Choose a disk",
             Step::Layout => "Layout and hostname",
+            Step::User => "Create your user account",
             Step::Summary => "Summary",
             Step::Installing => "Installing",
             Step::Done => "Installation complete",
@@ -111,7 +119,8 @@ impl Step {
             Step::Welcome => Some(Step::Edition),
             Step::Edition => Some(Step::Disk),
             Step::Disk => Some(Step::Layout),
-            Step::Layout => Some(Step::Summary),
+            Step::Layout => Some(Step::User),
+            Step::User => Some(Step::Summary),
             Step::Summary => Some(Step::Installing),
             Step::Installing | Step::Done | Step::Failed => None,
         }
@@ -123,7 +132,8 @@ impl Step {
             Step::Edition => Some(Step::Welcome),
             Step::Disk => Some(Step::Edition),
             Step::Layout => Some(Step::Disk),
-            Step::Summary => Some(Step::Layout),
+            Step::User => Some(Step::Layout),
+            Step::Summary => Some(Step::User),
             Step::Installing => None,
             Step::Done => None,
             Step::Failed => Some(Step::Summary),
@@ -369,6 +379,21 @@ const LAYOUT_FIELDS: [LayoutField; 5] = [
     LayoutField::PassphraseConfirm,
 ];
 
+/// Which User-step field has keyboard focus. Tab cycles
+/// Username → Password → Confirm (wrap).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserField {
+    Username,
+    Password,
+    PasswordConfirm,
+}
+
+const USER_FIELDS: [UserField; 3] = [
+    UserField::Username,
+    UserField::Password,
+    UserField::PasswordConfirm,
+];
+
 /// The installer state machine.
 pub struct Installer {
     pub theme: Theme,
@@ -388,10 +413,21 @@ pub struct Installer {
     /// True when the machine boots via UEFI (an EFI system
     /// partition is then required by the plan).
     pub efi: bool,
-    /// First user's password. The M1 skeleton has no
-    /// user/password step yet, so the caller (selftest) fills
-    /// this; the summary still validates everything else.
-    pub user_password: String,
+    /// Login name of the first user (default `"drac"` — the
+    /// engine's own default; shown in plain text on the User
+    /// step).
+    pub username: String,
+    /// First user's password, in a zeroizing guard — never
+    /// logged, never rendered (asterisks only). Filled from the
+    /// User step; [`Installer::set_user_password`] is the
+    /// setter for tests and the selftest.
+    pub user_password: ZeroizingPassphrase,
+    /// Confirmation of the first user's password, same guard.
+    /// Checked GUI-side in [`Installer::build_plan`]: the
+    /// engine's [`InstallPlan`] has no confirm field.
+    pub user_password_confirm: ZeroizingPassphrase,
+    /// Which User-step field has keyboard focus.
+    pub user_field: UserField,
     pub status: String,
     /// Phase the engine is currently in (`Started`, not yet
     /// `Finished`), if any.
@@ -423,7 +459,10 @@ impl Installer {
             passphrase_confirm: ZeroizingPassphrase::new(),
             layout_field: LayoutField::Filesystem,
             efi: true,
-            user_password: String::new(),
+            username: "drac".to_string(),
+            user_password: ZeroizingPassphrase::new(),
+            user_password_confirm: ZeroizingPassphrase::new(),
+            user_field: UserField::Username,
             status: String::new(),
             current_phase: None,
             finished_phases: Vec::new(),
@@ -468,11 +507,27 @@ impl Installer {
         }
     }
 
-    /// The first user's password (M1: filled by the caller
-    /// until the user step lands; the plan's password policy
-    /// still applies at validation time).
+    /// The first user's password (fills the zeroizing guard;
+    /// the password itself is never logged or rendered).
     pub fn set_user_password(&mut self, password: &str) {
-        self.user_password = password.to_string();
+        self.user_password.set(password);
+    }
+
+    /// Confirmation of the first user's password (same guard).
+    pub fn set_user_password_confirm(&mut self, password: &str) {
+        self.user_password_confirm.set(password);
+    }
+
+    /// The first user's password as plain text, for the plan
+    /// only — never logged, never rendered. The bytes live in
+    /// the zeroizing guard and are copied out here for the
+    /// engine, which needs a `String`.
+    pub fn user_password_text(&self) -> String {
+        String::from_utf8_lossy(self.user_password.as_bytes()).into_owned()
+    }
+
+    fn user_password_confirm_text(&self) -> String {
+        String::from_utf8_lossy(self.user_password_confirm.as_bytes()).into_owned()
     }
 
     pub fn set_passphrase(&mut self, text: &str) {
@@ -485,7 +540,10 @@ impl Installer {
 
     /// Assemble the real install plan from the GUI state and
     /// run the engine's validation on it. `Err` is the full
-    /// list of problems (a missing disk is one of them).
+    /// list of problems (a missing disk is one of them). The
+    /// user password/confirm mismatch is checked here,
+    /// GUI-side: the engine's plan has no confirm field, so
+    /// [`validate`] cannot see it.
     pub fn build_plan(&self) -> Result<InstallPlan, Vec<String>> {
         let Some(disk) = self.selected_disk() else {
             return Err(vec!["no target disk selected".to_string()]);
@@ -501,8 +559,20 @@ impl Installer {
             plan.encryption_passphrase = Some(pw);
             plan.encryption_passphrase_confirm = Some(confirm);
         }
-        plan.user_password = self.user_password.clone();
-        validate(&plan).map(|()| plan)
+        plan.username = self.username.clone();
+        plan.user_password = self.user_password_text();
+        let mut errs = match validate(&plan) {
+            Ok(()) => Vec::new(),
+            Err(errs) => errs,
+        };
+        if self.user_password_text() != self.user_password_confirm_text() {
+            errs.push("user passwords do not match".to_string());
+        }
+        if errs.is_empty() {
+            Ok(plan)
+        } else {
+            Err(errs)
+        }
     }
 
     /// Re-run [`Installer::build_plan`] and remember its
@@ -590,6 +660,9 @@ impl Installer {
                 let _ = self.start_install();
             }
             Step::Layout => {
+                self.step = Step::User;
+            }
+            Step::User => {
                 self.step = Step::Summary;
                 self.refresh_summary();
             }
@@ -612,6 +685,9 @@ impl Installer {
     fn go_back(&mut self) {
         // On Layout, Back deletes a character of the focused
         // text field when it is non-empty (see InstallerKey).
+        // The User step behaves the same way: Back deletes a
+        // character of the focused field when it is non-empty,
+        // and goes back a step once the field is empty.
         if self.step == Step::Layout {
             match self.layout_field {
                 LayoutField::Hostname if !self.hostname.is_empty() => {
@@ -624,6 +700,23 @@ impl Installer {
                 }
                 LayoutField::PassphraseConfirm if !self.passphrase_confirm.is_empty() => {
                     self.passphrase_confirm.pop();
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if self.step == Step::User {
+            match self.user_field {
+                UserField::Username if !self.username.is_empty() => {
+                    self.username.pop();
+                    return;
+                }
+                UserField::Password if !self.user_password.is_empty() => {
+                    self.user_password.pop();
+                    return;
+                }
+                UserField::PasswordConfirm if !self.user_password_confirm.is_empty() => {
+                    self.user_password_confirm.pop();
                     return;
                 }
                 _ => {}
@@ -709,6 +802,31 @@ impl Installer {
                 InstallerKey::Enter => self.go_next(),
                 InstallerKey::Back => self.go_back(),
             },
+            Step::User => match key {
+                InstallerKey::Tab => {
+                    let idx = USER_FIELDS
+                        .iter()
+                        .position(|f| *f == self.user_field)
+                        .unwrap_or(0);
+                    self.user_field = USER_FIELDS[(idx + 1) % USER_FIELDS.len()];
+                }
+                InstallerKey::Char(c) => match self.user_field {
+                    UserField::Username => {
+                        // The engine's validate_name allows
+                        // [a-z0-9_-] only (lowercase first); anything
+                        // else is rejected at the key, like the
+                        // hostname field rejects '_' on Layout.
+                        if validate_username_char(c) {
+                            self.username.push(c);
+                        }
+                    }
+                    UserField::Password => self.user_password.push(c),
+                    UserField::PasswordConfirm => self.user_password_confirm.push(c),
+                },
+                InstallerKey::Enter => self.go_next(),
+                InstallerKey::Back => self.go_back(),
+                _ => {}
+            },
             Step::Installing | Step::Done => {}
             Step::Welcome | Step::Summary | Step::Failed => match key {
                 InstallerKey::Enter => self.go_next(),
@@ -727,7 +845,8 @@ impl Installer {
                 "Tab next field · ↑↓/←→ change · type to edit · Enter continue · Esc back"
                     .to_string()
             }
-            Step::Summary => "Enter install · Esc back to Layout".to_string(),
+            Step::User => "Tab next field · type to edit · Enter continue · Esc back".to_string(),
+            Step::Summary => "Enter install · Esc back to User".to_string(),
             Step::Installing => "Installing — do not power off".to_string(),
             Step::Done => "Installation complete — reboot to start dracOS".to_string(),
             Step::Failed => "Esc back to Summary to try again".to_string(),
@@ -735,8 +854,8 @@ impl Installer {
     }
 
     /// The Summary frame's plan lines (edition, disk, layout,
-    /// filesystem, hostname, encryption). Validation errors
-    /// are separate ([`Installer::validation_errors`]).
+    /// filesystem, hostname, user, encryption). Validation
+    /// errors are separate ([`Installer::validation_errors`]).
     pub fn summary_lines(&self) -> Vec<String> {
         let disk = self
             .selected_disk()
@@ -754,12 +873,17 @@ impl Installer {
             "Layout: erase disk (guided)".to_string(),
             format!("Root filesystem: {}", self.filesystem().name()),
             format!("Hostname: {}", self.hostname),
+            format!("User: {}", self.username),
             format!(
                 "Encryption: {}",
                 if self.luks { "on (LUKS2)" } else { "off" }
             ),
         ]
     }
+}
+
+fn validate_username_char(c: char) -> bool {
+    c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-'
 }
 
 fn validate_hostname_char(c: char) -> bool {
@@ -1008,10 +1132,10 @@ pub fn render_sized(installer: &Installer, font: &fontdue::Font, width: u32, hei
         text,
     );
 
-    // Step indicator, right-aligned ("Step N of 6" or the
+    // Step indicator, right-aligned ("Step N of 7" or the
     // terminal title).
     let indicator = match installer.step.number() {
-        Some(n) => format!("Step {n} of 6 — {}", installer.step.title()),
+        Some(n) => format!("Step {n} of 7 — {}", installer.step.title()),
         None => installer.step.title().to_string(),
     };
     draw_text(
@@ -1206,6 +1330,64 @@ pub fn render_sized(installer: &Installer, font: &fontdue::Font, width: u32, hei
                 muted,
             );
         }
+        Step::User => {
+            // The username is shown in plain text; the two
+            // password fields show asterisks only — the secret
+            // is never rendered (design D5).
+            let rows: Vec<(UserField, String, String)> = vec![
+                (
+                    UserField::Username,
+                    "Username".to_string(),
+                    if installer.user_field == UserField::Username {
+                        format!("{}|", installer.username)
+                    } else {
+                        installer.username.clone()
+                    },
+                ),
+                (
+                    UserField::Password,
+                    "Password".to_string(),
+                    if installer.user_password.is_empty() {
+                        "(not set)".to_string()
+                    } else {
+                        installer.user_password.masked()
+                    },
+                ),
+                (
+                    UserField::PasswordConfirm,
+                    "Confirm password".to_string(),
+                    if installer.user_password_confirm.is_empty() {
+                        "(not set)".to_string()
+                    } else {
+                        installer.user_password_confirm.masked()
+                    },
+                ),
+            ];
+            for (i, (fld, label, value)) in rows.iter().enumerate() {
+                let y0 = LIST_Y0 + i as u32 * ROW_H;
+                draw_row(
+                    &mut frame,
+                    font,
+                    y0,
+                    *fld == installer.user_field,
+                    label,
+                    value,
+                    field,
+                    accent,
+                    text,
+                    muted,
+                );
+            }
+            draw_text(
+                &mut frame,
+                font,
+                "The first user administers the system via dracdo; root login stays locked.",
+                16.0,
+                CONTENT_X as i32,
+                (LIST_Y0 + 3 * ROW_H + 24) as i32,
+                muted,
+            );
+        }
         Step::Summary => {
             for (i, line) in installer.summary_lines().iter().enumerate() {
                 draw_text(
@@ -1218,7 +1400,7 @@ pub fn render_sized(installer: &Installer, font: &fontdue::Font, width: u32, hei
                     text,
                 );
             }
-            let err_y0 = LIST_Y0 + 6 * ROW_H + 16;
+            let err_y0 = LIST_Y0 + 7 * ROW_H + 16;
             if installer.validation_errors.is_empty() {
                 draw_text(
                     &mut frame,
@@ -1467,6 +1649,7 @@ mod tests {
         let mut inst = Installer::new(theme());
         inst.load_disks_into(&sys, &dev);
         inst.set_user_password("correct-horse");
+        inst.set_user_password_confirm("correct-horse");
         // Select vda (8 GiB): the sorted list is [sda, vda].
         inst.disk_sel = 1;
         inst
@@ -1532,6 +1715,19 @@ mod tests {
     fn step_machine_back_from_summary_to_layout() {
         let mut inst = installer_with_disks();
         walk_to(&mut inst, Step::Summary);
+        inst.apply_key(InstallerKey::Back);
+        assert_eq!(inst.step, Step::User);
+        // Back on User with a non-empty username deletes a
+        // character first (the Layout-step rule, kept
+        // consistent); four more Backs clear "drac" and the
+        // next one steps back to Layout.
+        inst.apply_key(InstallerKey::Back);
+        assert_eq!(inst.username, "dra");
+        assert_eq!(inst.step, Step::User);
+        for _ in 0..3 {
+            inst.apply_key(InstallerKey::Back);
+        }
+        assert_eq!(inst.username, "");
         inst.apply_key(InstallerKey::Back);
         assert_eq!(inst.step, Step::Layout);
         inst.apply_key(InstallerKey::Back);
@@ -1705,6 +1901,232 @@ mod tests {
     }
 
     #[test]
+    fn user_step_defaults() {
+        let inst = Installer::new(theme());
+        assert_eq!(inst.username, "drac");
+        assert!(inst.user_password.is_empty());
+        assert!(inst.user_password_confirm.is_empty());
+        assert_eq!(inst.user_field, UserField::Username);
+        assert_eq!(inst.step, Step::Welcome);
+    }
+
+    #[test]
+    fn step_order_user_between_layout_and_summary() {
+        assert_eq!(Step::Layout.next(), Some(Step::User));
+        assert_eq!(Step::User.next(), Some(Step::Summary));
+        assert_eq!(Step::Summary.next(), Some(Step::Installing));
+        assert_eq!(Step::User.prev(), Some(Step::Layout));
+        assert_eq!(Step::Summary.prev(), Some(Step::User));
+        assert_eq!(Step::Welcome.number(), Some(1));
+        assert_eq!(Step::Edition.number(), Some(2));
+        assert_eq!(Step::Disk.number(), Some(3));
+        assert_eq!(Step::Layout.number(), Some(4));
+        assert_eq!(Step::User.number(), Some(5));
+        assert_eq!(Step::Summary.number(), Some(6));
+        assert_eq!(Step::Installing.number(), Some(7));
+        assert_eq!(Step::User.title(), "Create your user account");
+    }
+
+    #[test]
+    fn user_step_walk_forward_and_back() {
+        let mut inst = installer_with_disks();
+        walk_to(&mut inst, Step::Layout);
+        inst.apply_key(InstallerKey::Enter);
+        assert_eq!(inst.step, Step::User);
+        inst.apply_key(InstallerKey::Enter);
+        assert_eq!(inst.step, Step::Summary);
+        assert!(inst.validation_errors.is_empty());
+    }
+
+    #[test]
+    fn tab_cycles_user_fields_and_wraps() {
+        let mut inst = installer_with_disks();
+        walk_to(&mut inst, Step::User);
+        assert_eq!(inst.user_field, UserField::Username);
+        for expected in [
+            UserField::Password,
+            UserField::PasswordConfirm,
+            UserField::Username,
+            UserField::Password,
+        ] {
+            inst.apply_key(InstallerKey::Tab);
+            assert_eq!(inst.user_field, expected);
+        }
+    }
+
+    #[test]
+    fn typing_username_appends_and_filters_invalid_chars() {
+        let mut inst = installer_with_disks();
+        walk_to(&mut inst, Step::User);
+        inst.apply_key(InstallerKey::Char('x'));
+        assert_eq!(inst.username, "dracx");
+        // Uppercase is not a valid username character: rejected
+        // at the key, like '_' on the hostname field.
+        inst.apply_key(InstallerKey::Char('A'));
+        assert_eq!(inst.username, "dracx");
+        inst.apply_key(InstallerKey::Char('_'));
+        inst.apply_key(InstallerKey::Char('2'));
+        assert_eq!(inst.username, "dracx_2");
+        inst.apply_key(InstallerKey::Back);
+        assert_eq!(inst.username, "dracx_");
+    }
+
+    #[test]
+    fn typing_password_and_confirm_are_masked() {
+        let mut inst = installer_with_disks();
+        // Start from a blank password pair so the mask length
+        // is exactly what this test types.
+        inst.set_user_password("");
+        inst.set_user_password_confirm("");
+        walk_to(&mut inst, Step::User);
+        inst.apply_key(InstallerKey::Tab); // Username -> Password
+        assert_eq!(inst.user_field, UserField::Password);
+        for c in "correct-horse".chars() {
+            inst.apply_key(InstallerKey::Char(c));
+        }
+        assert_eq!(inst.user_password.masked(), "*************");
+        assert!(!inst.user_password.masked().contains("correct"));
+        inst.apply_key(InstallerKey::Tab); // Password -> Confirm
+        for c in "correct-horse".chars() {
+            inst.apply_key(InstallerKey::Char(c));
+        }
+        assert_eq!(inst.user_password_confirm.masked(), "*************");
+        // Backspace deletes one character of the confirm field.
+        inst.apply_key(InstallerKey::Back);
+        assert_eq!(inst.user_password_confirm.masked(), "************");
+    }
+
+    #[test]
+    fn build_plan_sets_username_and_password_from_user_step() {
+        let mut inst = installer_with_disks();
+        walk_to(&mut inst, Step::User);
+        // Clear the default "drac" and type a new username.
+        for _ in 0..4 {
+            inst.apply_key(InstallerKey::Back);
+        }
+        assert_eq!(inst.username, "");
+        for c in "mahtab".chars() {
+            inst.apply_key(InstallerKey::Char(c));
+        }
+        let plan = inst.build_plan().expect("user-step plan must validate");
+        assert_eq!(plan.username, "mahtab");
+        assert_eq!(plan.user_password, "correct-horse");
+    }
+
+    #[test]
+    fn build_plan_rejects_bad_username() {
+        let mut inst = installer_with_disks();
+        inst.username = "Drac".to_string();
+        let errs = inst.build_plan().unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.contains("username")),
+            "expected a username complaint, got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn build_plan_rejects_reserved_username() {
+        let mut inst = installer_with_disks();
+        inst.username = "root".to_string();
+        let errs = inst.build_plan().unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.contains("reserved")),
+            "expected a reserved-name complaint, got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn build_plan_rejects_short_user_password() {
+        let mut inst = installer_with_disks();
+        inst.set_user_password("short");
+        inst.set_user_password_confirm("short");
+        let errs = inst.build_plan().unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.contains("at least 8 characters")),
+            "expected a password-policy complaint, got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn build_plan_rejects_user_password_mismatch() {
+        let mut inst = installer_with_disks();
+        inst.set_user_password("correct-horse");
+        inst.set_user_password_confirm("correct-moose");
+        let errs = inst.build_plan().unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.contains("do not match")),
+            "expected a mismatch complaint, got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn back_nav_user_to_layout_with_empty_username() {
+        let mut inst = installer_with_disks();
+        walk_to(&mut inst, Step::User);
+        inst.username = String::new();
+        inst.apply_key(InstallerKey::Back);
+        assert_eq!(inst.step, Step::Layout);
+    }
+
+    #[test]
+    fn fake_install_scripted_events_reach_done() {
+        // The exact scripted stream the live client's
+        // DRACINSTALL_GUI_FAKE_INSTALL path feeds (design M2):
+        // Started "apply_layout" -> Detail lines -> Finished ->
+        // Done. No disk is touched anywhere in this path.
+        let mut inst = installer_with_disks();
+        inst.step = Step::Installing;
+        inst.feed_event(ProgressEvent::Started("apply_layout"));
+        inst.feed_event(ProgressEvent::Detail(
+            "Writing partition table on /dev/vda".to_string(),
+        ));
+        inst.feed_event(ProgressEvent::Detail("Formatting root ext4".to_string()));
+        inst.feed_event(ProgressEvent::Finished("apply_layout"));
+        assert_eq!(inst.finished_phases, vec!["apply_layout".to_string()]);
+        assert_eq!(inst.current_phase, None);
+        inst.feed_event(ProgressEvent::Started("packages"));
+        inst.feed_event(ProgressEvent::Detail("Installing drac-core".to_string()));
+        inst.feed_event(ProgressEvent::Finished("packages"));
+        inst.feed_event(ProgressEvent::Done);
+        assert_eq!(inst.step, Step::Done);
+        assert_eq!(inst.progress_fraction(), 1.0);
+    }
+
+    #[test]
+    fn user_step_render_shows_username_and_masked_password() {
+        let font = test_font();
+        let mut inst = installer_with_disks();
+        walk_to(&mut inst, Step::User);
+        let frame = render(&inst, &font);
+        let p = &inst.theme.palette;
+        let bg = p.background.to_argb();
+        // Username row (row 0) and both password rows (rows 1-2)
+        // are drawn: non-background pixels in each row band.
+        for row in 0..3u32 {
+            let y0 = LIST_Y0 + row * ROW_H;
+            assert!(
+                frame.count_not_in(bg, CONTENT_X, y0, 1256, y0 + ROW_H) > 0,
+                "user step row {row} is blank"
+            );
+        }
+        // The model proves the secret never reaches the frame:
+        // the rendered value is asterisks only.
+        assert_eq!(inst.user_password.masked(), "*************");
+        assert!(!inst.user_password.masked().contains("correct"));
+    }
+
+    #[test]
+    fn summary_lines_include_user() {
+        let inst = installer_with_disks();
+        let lines = inst.summary_lines();
+        assert_eq!(lines.len(), 7);
+        assert!(
+            lines.iter().any(|l| l == "User: drac"),
+            "expected a 'User: drac' summary line, got {lines:?}"
+        );
+    }
+
+    #[test]
     fn feed_event_started_sets_phase() {
         let mut inst = installer_with_disks();
         inst.step = Step::Installing;
@@ -1831,6 +2253,7 @@ mod tests {
             Step::Edition,
             Step::Disk,
             Step::Layout,
+            Step::User,
             Step::Summary,
             Step::Installing,
             Step::Done,
@@ -1879,7 +2302,7 @@ mod tests {
         let bg = p.background.to_argb();
         // The "Cannot install:" block is drawn below the plan
         // lines — something non-background must be there.
-        assert!(frame.count_not_in(bg, CONTENT_X, LIST_Y0 + 6 * ROW_H, 1256, 560) > 0);
+        assert!(frame.count_not_in(bg, CONTENT_X, LIST_Y0 + 7 * ROW_H, 1256, 560) > 0);
     }
 
     #[test]

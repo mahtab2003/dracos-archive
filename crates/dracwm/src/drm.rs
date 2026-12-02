@@ -785,6 +785,10 @@ pub fn run_drm_session_test() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })?;
     println!("DRM-SESSION-TEST-OK");
     Ok(())
@@ -867,6 +871,10 @@ pub fn run_greeter_test_drm() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })?;
     println!("DRM-GREETER-TEST-OK");
     Ok(())
@@ -943,6 +951,10 @@ pub fn run_lock_test_drm() -> Result<(), String> {
         media_frame_png: "frame-unused-media.png",
         pdf_file_path: None,
         pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
     })?;
     println!("DRM-LOCK-TEST-OK");
     Ok(())

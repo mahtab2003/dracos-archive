@@ -1,0 +1,110 @@
+   Compiling dracinstall-gui v0.1.0 (/home/ubuntu/dracos/crates/dracinstall-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 33.64s
+     Running unittests src/lib.rs (target/debug/build/dracinstall-gui/7ef9dd660c944bea/out/dracinstall_gui-7ef9dd660c944bea)
+
+running 42 tests
+test tests::back_nav_user_to_layout_with_empty_username ... ok
+test tests::build_plan_rejects_bad_hostname ... ok
+test tests::build_plan_rejects_bad_username ... ok
+test tests::build_plan_rejects_reserved_username ... ok
+test tests::build_plan_rejects_short_user_password ... ok
+test tests::build_plan_rejects_too_small_root ... ok
+test tests::build_plan_rejects_user_password_mismatch ... ok
+test tests::build_plan_sets_username_and_password_from_user_step ... ok
+test tests::disk_enter_with_no_disks_stays_and_reports ... ok
+test tests::disk_list_parses_fixture_blank_vs_seeded ... ok
+test tests::edition_keys_move_and_clamp ... ok
+test tests::edition_list_is_three_with_desktop_default_and_min_sizes ... ok
+test tests::build_plan_validates_green_for_fixture ... ok
+test tests::failed_back_returns_to_summary ... ok
+test tests::fake_install_scripted_events_reach_done ... ok
+test tests::feed_event_detail_appends_and_caps ... ok
+test tests::feed_event_done_moves_to_done ... ok
+test tests::feed_event_finished_marks_phase_done ... ok
+test tests::feed_event_failed_moves_to_failed_with_reason_verbatim ... ok
+test tests::filesystem_choice_cycles_ext4_btrfs_xfs ... ok
+test tests::feed_event_started_sets_phase ... ok
+test tests::hostname_field_accepts_chars_and_back_deletes ... ok
+test tests::luks_mismatched_confirmation_is_rejected ... ok
+test tests::luks_toggle_and_passphrase_are_masked ... ok
+test tests::passphrase_zeroize_clears_bytes_in_place ... ok
+test tests::passphrase_buffer_zeroed_on_drop ... ok
+test tests::render_installing_shows_progress_bar_and_detail ... ok
+test tests::render_selected_edition_and_disk_rows_are_ticked ... ok
+test tests::render_summary_shows_validation_error ... ok
+test tests::start_install_blocked_by_validation_errors ... ok
+test tests::step_machine_back_from_summary_to_layout ... ok
+test tests::step_machine_walks_forward_through_all_steps ... ok
+test tests::step_order_user_between_layout_and_summary ... ok
+test tests::summary_lines_include_user ... ok
+test tests::tab_cycles_layout_fields ... ok
+test tests::tab_cycles_user_fields_and_wraps ... ok
+test tests::typing_password_and_confirm_are_masked ... ok
+test tests::typing_username_appends_and_filters_invalid_chars ... ok
+test tests::user_step_defaults ... ok
+test tests::render_smoke_per_step ... ok
+test tests::user_step_walk_forward_and_back ... ok
+test tests::user_step_render_shows_username_and_masked_password ... ok
+
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.31s
+
+     Running unittests src/main.rs (target/debug/build/dracinstall-gui/7f01201d4d465489/out/dracinstall_gui-7f01201d4d465489)
+
+running 5 tests
+test live::tests::fake_install_events_end_in_done ... ok
+test live::tests::key_map_arrows_and_enter_tab ... ok
+test live::tests::key_map_backspace_and_escape_are_back ... ok
+test live::tests::key_map_printable_chars ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracinstall_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P14M2-TEST-INSTALLGUI-EXIT=0
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 10s
+     Running unittests src/lib.rs (target/debug/build/dracwm/6d6fd88194b7db94/out/dracwm-6d6fd88194b7db94)
+
+running 14 tests
+test session::tests::last_input_path_spelling_is_pinned ... ok
+test tests::centered_rect_clamps_to_area ... ok
+test tests::centered_rect_is_centred ... ok
+test tests::missing_accent_bar_rejected ... ok
+test tests::pixel_at_reads_the_right_pixel ... ok
+test tests::tile_layout_single_window_fills_area ... ok
+test tests::tile_layout_three_windows_cover_area_without_gaps ... ok
+test tests::tile_layout_two_windows_split_evenly ... ok
+test tests::tile_layout_zero_windows_is_empty ... ok
+test tests::valid_frame_passes ... ok
+test tests::work_area_excludes_accent_bar ... ok
+test tests::wrong_size_rejected ... ok
+test tests::zero_size_rejected ... ok
+test session::tests::touch_last_input_writes_unix_time ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+
+     Running unittests src/main.rs (target/debug/build/dracwm/cad7c927f14be4b3/out/dracwm-cad7c927f14be4b3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/test-client.rs (target/debug/build/dracwm/18c3f4be5287b4cd/out/dracwm_test_client-18c3f4be5287b4cd)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracwm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P14M2-TEST-WM-EXIT=0
+P14M2-FMT-EXIT=0
