@@ -1708,6 +1708,34 @@ mod tests {
     }
 
     #[test]
+    fn live_installer_desktop_entry_parses() {
+        // The Phase 14 M3 launcher entry, read from the repo tree
+        // (cargo runs this crate's tests with cwd = crates/dracdesk):
+        // it must parse as the "Install dracOS" app, launch the live
+        // installer, and carry no Icon= — dracicons has no installer
+        // glyph and no keyword matches the name, so the shell draws
+        // the letter tile (icon_for_app returns None).
+        let path = PathBuf::from("../../etc/dracos/applications/dracinstall-gui.desktop");
+        let content = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+        let app = parse_desktop(&content, &path).expect("installer entry must parse");
+        assert_eq!(app.name, "Install dracOS");
+        assert_eq!(app.exec, "/usr/bin/dracinstall-gui --live");
+        assert_eq!(app.icon, None);
+        assert_eq!(icon_for_app(&app), None);
+        let list = list_apps(&PathBuf::from("../../etc/dracos/applications"));
+        assert!(list.dir_error.is_none());
+        assert!(list.skipped.is_empty(), "skipped: {:?}", list.skipped);
+        assert!(
+            list.apps
+                .iter()
+                .any(|a| a.name == "Install dracOS" && a.exec == "/usr/bin/dracinstall-gui --live"),
+            "installer entry missing from the applications dir: {:?}",
+            list.apps.iter().map(|a| &a.name).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn list_apps_sorts_and_skips() {
         let dir = std::env::temp_dir().join("dracdesk-test-apps");
         let _ = fs::remove_dir_all(&dir);

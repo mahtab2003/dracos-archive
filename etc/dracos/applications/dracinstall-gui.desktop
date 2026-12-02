@@ -1,0 +1,10 @@
+# dracOS live desktop: the GUI installer launcher (Phase 14 M3).
+# dracdesk reads Name= and Exec= (required) and Icon= (optional).
+# No Icon= here on purpose: dracicons has no installer glyph, and no
+# keyword in dracdesk::icon_for_app matches "Install dracOS", so the
+# shell draws the letter tile ("I"). Type= is the freedesktop
+# convention; the dracdesk parser does not require it.
+[Desktop Entry]
+Name=Install dracOS
+Exec=/usr/bin/dracinstall-gui --live
+Type=Application

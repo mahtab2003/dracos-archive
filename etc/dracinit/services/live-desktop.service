@@ -1,0 +1,21 @@
+[Unit]
+Description=dracOS live desktop session (dracwm + dracdesk + installer)
+After=core.target
+
+[Service]
+Type=simple
+# Runs as root on the live media, like the TUI installer (Phase 14
+# decisions D6/D8): the compositor needs DRM master, and the installer
+# runs the real install engine as root. No User= line on purpose.
+# StandardOutput=console follows the live units' convention
+# (installer-tty1.service), not journal: the live session has no
+# persistent journal, and the console is what the guest driver reads
+# over serial. Restart=always so a compositor crash returns to the
+# desktop instead of dropping the live session to a dead screen.
+ExecStart=/usr/bin/dracwm --live-desktop
+Restart=always
+RestartSec=1
+StandardOutput=console
+
+[Install]
+WantedBy=live.target

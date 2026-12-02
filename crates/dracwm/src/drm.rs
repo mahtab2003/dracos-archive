@@ -65,7 +65,10 @@ use smithay::backend::session::{libseat::LibSeatSession, Session};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
 use smithay::utils::{DeviceFd, Physical, Rectangle, Size, Transform};
 
-use crate::session::{run_session, DracWm, SessionConfig, TestMode};
+use crate::session::{
+    install_live_shutdown_handler, run_session, DracWm, SessionConfig, TestMode,
+    LIVE_DESKTOP_APPS_DIR, LIVE_DESKTOP_FRAME,
+};
 use crate::{frame_is_valid, pixel_at, ACCENT_BAR_HEIGHT, COLOR_BACKGROUND, COLOR_EMBER};
 
 /// Default DRM device node (the VPS's bochs VGA is `/dev/dri/card0`).
@@ -958,4 +961,134 @@ pub fn run_lock_test_drm() -> Result<(), String> {
     })?;
     println!("DRM-LOCK-TEST-OK");
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Phase 14 M3: the persistent live desktop (`dracwm --live-desktop`).
+// ---------------------------------------------------------------------------
+
+/// Run the live desktop: the DRM session with `TestMode::LiveDesktop`
+/// — dracdesk (layer shell) + dracinstall-gui (xdg toplevel) as the
+/// two clients, `LIVE-DESKTOP-READY` once both are mapped and the
+/// first frame has flipped to scanout, then the event loop until
+/// SIGTERM/SIGINT. No deadline, no scripted exit: the mode ends only
+/// on signal (clean shutdown, exit 0) or on a real failure (the desk
+/// shell dying, a DRM error — non-zero exit, one clear line).
+///
+/// Honest failure: with no DRM device, `build_drm_backend()` returns
+/// the open error and this function returns it unchanged — the
+/// process exits non-zero with `LIVE-DESKTOP-FAIL: <reason>` and
+/// never starts a session. There is no headless fallback: a live
+/// Desktop medium without a display is not a desktop.
+pub fn run_live_desktop() -> Result<(), String> {
+    // Install the signal handler before the backend is built so a
+    // SIGTERM during startup still ends the run cleanly.
+    install_live_shutdown_handler();
+    let (backend, notifier, output, width, height) = build_drm_backend()?;
+    println!("LIVE-DESKTOP-START {width}x{height}");
+    run_session(SessionConfig {
+        width,
+        height,
+        output,
+        frame1_png: LIVE_DESKTOP_FRAME,
+        frame2_png: "frame-unused-live-desktop-2.png",
+        lock_frame_png: "frame-unused-live-desktop-lock.png",
+        // Unused in this mode: the live clients get the decade
+        // bound (LIVE_DESKTOP_EXIT_AFTER_SECS), not this value.
+        client_exit_after: 0,
+        // No deadline: the session runs until SIGTERM/SIGINT.
+        deadline_secs: u64::MAX,
+        drm: Some((backend, notifier)),
+        mode: TestMode::LiveDesktop,
+        handoff_dir: None,
+        desk_apps_dir: Some(std::path::PathBuf::from(LIVE_DESKTOP_APPS_DIR)),
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
+        install_sys_root: None,
+        install_dev_root: None,
+        install_frame_summary_png: "frame-unused-install-summary.png",
+        install_frame_done_png: "frame-unused-install-done.png",
+    })?;
+    println!("LIVE-DESKTOP-OK");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backend_construction_fails_honestly_without_a_drm_device() {
+        // The honest-failure path for --live-desktop: with no DRM
+        // device at all, build_drm_backend() must return a clear
+        // one-line error (not panic, not hang). The device path is
+        // pointed at a node that cannot exist, via the existing
+        // DRACWM_DRM_DEVICE override — no production code changes
+        // for this test, and no other test reads that variable.
+        // SAFETY: tests in this module are the only readers of the
+        // variable; the old value is restored afterwards.
+        let old = std::env::var("DRACWM_DRM_DEVICE").ok();
+        std::env::set_var(
+            "DRACWM_DRM_DEVICE",
+            "/dev/dri/card-does-not-exist-dracwm-test",
+        );
+        let result = build_drm_backend();
+        match old {
+            Some(v) => std::env::set_var("DRACWM_DRM_DEVICE", v),
+            None => std::env::remove_var("DRACWM_DRM_DEVICE"),
+        }
+        let err = match result {
+            Ok(_) => panic!("backend must fail without a DRM device"),
+            Err(e) => e,
+        };
+        assert!(
+            err.contains("card-does-not-exist-dracwm-test"),
+            "error must name the missing device, got: {err}"
+        );
+        assert!(!err.contains('\n'), "error must be one line, got: {err}");
+    }
 }

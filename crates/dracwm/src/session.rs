@@ -37,7 +37,10 @@
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Input-activity feed for dracinit's idle lock (M5 step 3): the
@@ -58,6 +61,58 @@ pub fn touch_last_input(path: &Path) {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::write(path, format!("{now}\n"));
+}
+
+// ---------------------------------------------------------------------------
+// Phase 14 M3: the live desktop (`dracwm --live-desktop`).
+// ---------------------------------------------------------------------------
+
+/// PNG evidence file for the live desktop: the composited desktop +
+/// installer frame, written when the session becomes ready and
+/// refreshed every [`LIVE_DESKTOP_FRAME_SECS`] while it runs, so a
+/// guest driver can prove the desktop over serial.
+pub const LIVE_DESKTOP_FRAME: &str = "frame-live-desktop.png";
+/// Seconds between live-desktop frame refreshes (LiveRunning phase).
+pub const LIVE_DESKTOP_FRAME_SECS: u64 = 30;
+/// Applications directory the live desk shell reads on the live
+/// media (the installer launcher entry lives there).
+pub const LIVE_DESKTOP_APPS_DIR: &str = "/usr/share/dracos/applications";
+/// The live clients' `--exit-after` bound, in seconds (10 years).
+/// Both live clients exit on their own `--exit-after` timeout (their
+/// defaults are 600 s / 120 s, both test-harness bounds), so the
+/// live desktop passes a decade: the session ends by signal, never
+/// by a client timing out mid-install.
+pub const LIVE_DESKTOP_EXIT_AFTER_SECS: u64 = 315_360_000;
+
+/// Shutdown flag for the live desktop: SIGTERM/SIGINT set it, the
+/// tick checks it every 100 ms and ends the run cleanly (children
+/// reaped, exit 0). A plain `AtomicBool` store is async-signal-safe;
+/// nothing else runs in the handler.
+static LIVE_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn live_shutdown_handler(_sig: libc::c_int) {
+    LIVE_SHUTDOWN.store(true, Ordering::SeqCst);
+}
+
+/// Install the SIGTERM/SIGINT handler for `--live-desktop`. Called
+/// before the DRM backend is built so a signal during startup still
+/// ends the run cleanly instead of leaving a half-built session.
+pub fn install_live_shutdown_handler() {
+    unsafe {
+        libc::signal(
+            libc::SIGTERM,
+            live_shutdown_handler as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            live_shutdown_handler as *const () as libc::sighandler_t,
+        );
+    }
+}
+
+/// True once SIGTERM/SIGINT arrived since the handler was installed.
+pub fn live_shutdown_requested() -> bool {
+    LIVE_SHUTDOWN.load(Ordering::SeqCst)
 }
 
 use smithay::backend::drm::{DrmDeviceNotifier, DrmEvent};
@@ -452,7 +507,10 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 /// (`Install`: one toplevel window, keyboard drive Welcome →
 /// Edition → Disk → Layout → User → Summary, Enter starts the
 /// scripted fake install to Done — no real install, no disk
-/// write; no Escape-close, the test ends on the Done frame).
+/// write; no Escape-close, the test ends on the Done frame), or
+/// the Phase 14 M3 live desktop (`LiveDesktop`: persistent, not a
+/// bounded test — dracdesk layer shell + dracinstall-gui toplevel,
+/// runs until SIGTERM/SIGINT; see `LIVE_DESKTOP_FRAME`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
@@ -481,6 +539,7 @@ pub enum TestMode {
     Media,
     Pdf,
     Install,
+    LiveDesktop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1070,6 +1129,18 @@ enum TestPhase {
     /// ends here and the run loop kills the client afterwards,
     /// like every other mode's end.
     RenderInstallDoneFrame,
+    /// LiveDesktop mode only (Phase 14 M3): wait for BOTH desk
+    /// layer surfaces (panel + launcher) AND the installer
+    /// toplevel to map.
+    WaitLiveDesktopMap,
+    /// LiveDesktop mode only: let the clients' last paints reach
+    /// the compositor before rendering (same lag rule as
+    /// WaitSettle).
+    WaitLiveDesktopSettle,
+    /// LiveDesktop mode only: the desktop is up — re-render the
+    /// frame every [`LIVE_DESKTOP_FRAME_SECS`] and run until
+    /// SIGTERM/SIGINT (checked at the top of every tick).
+    LiveRunning,
     Done,
 }
 
@@ -1293,6 +1364,14 @@ struct TestState {
     /// Install mode: PNG filename for the composited installer
     /// Done frame.
     install_frame_done_png: &'static str,
+    /// LiveDesktop mode only: true once the run loop observed the
+    /// primary (dracdesk) child exit — the desktop is gone, so the
+    /// tick fails the run. (The installer child exiting is not
+    /// fatal: its window just unmaps and the shell keeps running.)
+    live_desk_exited: bool,
+    /// LiveDesktop mode only: when the last live frame was rendered
+    /// (READY frame, then every [`LIVE_DESKTOP_FRAME_SECS`]).
+    live_last_frame: Instant,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -4198,6 +4277,33 @@ impl DracWm {
         Ok(())
     }
 
+    /// Validate the composited live-desktop frame (Phase 14 M3):
+    /// the ember bar (compositor chrome) plus a non-trivial amount
+    /// of non-background content — the desk panel/launcher and the
+    /// installer window must actually have painted. The exact
+    /// pixels are the desk/installer tests' job (`--desk-test`,
+    /// `--install-test`); this gate is "a desktop is up", not "the
+    /// desktop is pixel-perfect".
+    fn validate_live_desktop_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("live desktop: ember bar pixel wrong".to_string());
+        }
+        let mut content_px = 0usize;
+        for px in rgba.chunks_exact(4) {
+            if px != COLOR_BACKGROUND {
+                content_px += 1;
+            }
+        }
+        let total = (self.width as usize) * (self.height as usize);
+        if content_px * 1000 < total {
+            return Err(format!(
+                "live desktop: frame is nearly blank ({content_px}/{total} non-background pixels)"
+            ));
+        }
+        Ok(())
+    }
+
     /// Validate the composited installer Done frame. Geometry is
     /// the offscreen render +8 px: the completion line sits at
     /// LIST_Y0 120+8 with baseline 142+8; footer baseline 700+8.
@@ -4271,6 +4377,16 @@ impl DracWm {
     /// scanout, and the test waits for the page-flip event (WaitFlip)
     /// before proceeding.
     fn tick(&mut self, mut drm: Option<&mut DrmBackend>) {
+        // LiveDesktop only: SIGTERM/SIGINT ends the run cleanly
+        // from any phase (including before READY) — the run loop
+        // reaps both children and the process exits 0.
+        if self.test.mode == TestMode::LiveDesktop && live_shutdown_requested() && !self.test.done {
+            println!("LIVE-DESKTOP-SHUTDOWN (signal)");
+            self.test.phase = TestPhase::Done;
+            self.test.outcome = Some(TestOutcome::Ok);
+            self.test.done = true;
+            return;
+        }
         let lines = {
             let mut guard = self.test.lines.lock().unwrap();
             std::mem::take(&mut *guard)
@@ -4434,6 +4550,9 @@ impl DracWm {
                             // RenderInstallDoneFrame validate);
                             // same rule as Fm.
                             TestMode::Install => self.validate_install_summary_frame(&rgba),
+                            // LiveDesktop enters RenderFirst once,
+                            // after both clients mapped + settled.
+                            TestMode::LiveDesktop => self.validate_live_desktop_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -4693,6 +4812,25 @@ impl DracWm {
                                                 .to_string(),
                                         );
                                     }
+                                    TestMode::LiveDesktop => {
+                                        if drm.is_some() {
+                                            // The frame is queued for
+                                            // scanout; prove the flip
+                                            // landed before declaring
+                                            // the desktop ready.
+                                            self.test.phase = TestPhase::WaitFlip;
+                                            self.test.after_flip = TestPhase::LiveRunning;
+                                        } else {
+                                            // No DRM backend (never the
+                                            // live-media path): no flip
+                                            // to wait for — the
+                                            // composited frame is the
+                                            // proof.
+                                            println!("LIVE-DESKTOP-READY");
+                                            self.test.live_last_frame = Instant::now();
+                                            self.test.phase = TestPhase::LiveRunning;
+                                        }
+                                    }
                                 }
                                 self.test.phase_started = Instant::now();
                             }
@@ -4714,6 +4852,12 @@ impl DracWm {
                     }
                     self.test.phase = self.test.after_flip;
                     self.test.phase_started = Instant::now();
+                    if self.test.phase == TestPhase::LiveRunning {
+                        // Both clients mapped AND the first frame
+                        // flipped to scanout: the desktop is live.
+                        println!("LIVE-DESKTOP-READY");
+                        self.test.live_last_frame = Instant::now();
+                    }
                     if self.test.phase == TestPhase::Done {
                         self.test.outcome = Some(TestOutcome::Ok);
                         self.test.done = true;
@@ -7784,6 +7928,56 @@ impl DracWm {
                     ));
                 }
             }
+            TestPhase::WaitLiveDesktopMap => {
+                // dracdesk maps 2 layer surfaces (panel + launcher);
+                // the installer maps 1 toplevel window. Counts only —
+                // the frame validation after the settle is what proves
+                // the content painted.
+                if self.layer_mapped.len() == 2 && self.space.elements().count() == 1 {
+                    println!("LIVE-DESKTOP: desk layers + installer window mapped");
+                    self.test.phase = TestPhase::WaitLiveDesktopSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for live desktop (layers={} windows={})",
+                        self.layer_mapped.len(),
+                        self.space.elements().count()
+                    ));
+                }
+            }
+            TestPhase::WaitLiveDesktopSettle => {
+                // Same lag rule as WaitSettle: the clients' paint +
+                // flush lag the map, so render on the map alone and
+                // the frame shows a half-painted desktop.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("LIVE-DESKTOP: settled, rendering first frame");
+                    self.test.phase = TestPhase::RenderFirst;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::LiveRunning => {
+                // The desk shell IS the session: if it died, the
+                // desktop is gone and the run ends as a failure.
+                // (The installer closing is not fatal — its window
+                // just unmaps and the shell keeps running.)
+                if self.test.live_desk_exited {
+                    self.fail("live desktop: dracdesk exited".to_string());
+                } else if self.test.live_last_frame.elapsed()
+                    > Duration::from_secs(LIVE_DESKTOP_FRAME_SECS)
+                {
+                    let rendered = match drm.as_deref_mut() {
+                        Some(d) => d.render_frame(self, LIVE_DESKTOP_FRAME),
+                        None => self.render_and_save(LIVE_DESKTOP_FRAME),
+                    };
+                    match rendered {
+                        Ok(_) => {
+                            println!("LIVE-DESKTOP-FRAME refreshed ({LIVE_DESKTOP_FRAME})");
+                            self.test.live_last_frame = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("live desktop frame refresh: {e}")),
+                    }
+                }
+            }
             TestPhase::Done => {}
         }
 
@@ -8078,6 +8272,7 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Media => TestPhase::WaitMediaMap,
                 TestMode::Pdf => TestPhase::WaitPdfMap,
                 TestMode::Install => TestPhase::WaitInstallMap,
+                TestMode::LiveDesktop => TestPhase::WaitLiveDesktopMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
@@ -8107,7 +8302,8 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 | TestMode::Shot
                 | TestMode::Media
                 | TestMode::Pdf
-                | TestMode::Install => Vec::new(),
+                | TestMode::Install
+                | TestMode::LiveDesktop => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -8258,6 +8454,8 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             install_key_index: 0,
             install_frame_summary_png: config.install_frame_summary_png,
             install_frame_done_png: config.install_frame_done_png,
+            live_desk_exited: false,
+            live_last_frame: Instant::now(),
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -8725,6 +8923,28 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 config.client_exit_after.to_string(),
             ],
         ),
+        TestMode::LiveDesktop => {
+            // The desk shell is the primary client; the installer is
+            // spawned separately below (second Child). No --fixture:
+            // the live media reads the real applications dir. The
+            // --exit-after bound is the decade constant, not
+            // client_exit_after (unused in this mode) — the session
+            // ends by signal, never by a client timeout.
+            let apps_dir = config
+                .desk_apps_dir
+                .clone()
+                .ok_or("live desktop has no apps directory configured")?;
+            (
+                exe.with_file_name("dracdesk"),
+                vec![
+                    "--live".to_string(),
+                    "--apps-dir".to_string(),
+                    apps_dir.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    LIVE_DESKTOP_EXIT_AFTER_SECS.to_string(),
+                ],
+            )
+        }
     };
     // Install mode only (Phase 14 M2): the fake-install hook +
     // the fixture sysfs/dev roots, as child env — the live client
@@ -8780,6 +9000,52 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
         });
     }
 
+    // LiveDesktop mode only (Phase 14 M3): the installer is a second
+    // client — the primary above is the desk shell. Same env
+    // (WAYLAND_DISPLAY=dracwm-0, no fake-install hook: the live media
+    // runs the real engine path), same stdout capture into the shared
+    // lines vec. Spawned here, not mid-run, so both clients map
+    // together and WaitLiveDesktopMap can wait on both.
+    let mut install_child: Option<Child> = None;
+    if config.mode == TestMode::LiveDesktop {
+        let install_exe = exe.with_file_name("dracinstall-gui");
+        let install_args = vec![
+            "--live".to_string(),
+            "--exit-after".to_string(),
+            LIVE_DESKTOP_EXIT_AFTER_SECS.to_string(),
+        ];
+        match Command::new(&install_exe)
+            .args(&install_args)
+            .env("WAYLAND_DISPLAY", "dracwm-0")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+        {
+            Ok(mut install) => {
+                if let Some(stdout) = install.stdout.take() {
+                    let lines = Arc::clone(&lines);
+                    std::thread::spawn(move || {
+                        let reader = BufReader::new(stdout);
+                        for line in reader.lines() {
+                            match line {
+                                Ok(l) => {
+                                    println!("CLIENT: {l}");
+                                    lines.lock().unwrap().push(l);
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    });
+                }
+                install_child = Some(install);
+                println!("SESSION-TEST: dracinstall-gui child spawned");
+            }
+            Err(e) => {
+                return Err(format!("spawning dracinstall-gui {install_exe:?}: {e}"));
+            }
+        }
+    }
+
     // Lock mode: the draclock child is spawned mid-run, when the tick
     // sets lock_spawn_requested (after the session frame validated).
     // The tick cannot own the Child handle, so the run loop spawns it
@@ -8808,9 +9074,17 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
         // the child and caches the status, so the final wait() below
         // stays safe (it returns the cached status, never waitpid on
         // a reaped pid).
-        let _ = child.try_wait();
+        let client_exited = child.try_wait().map(|s| s.is_some()).unwrap_or(false);
         if let Some(lock) = lock_child.as_mut() {
             let _ = lock.try_wait();
+        }
+        if let Some(install) = install_child.as_mut() {
+            let _ = install.try_wait();
+        }
+        // LiveDesktop only: a dead desk shell ends the run (the tick
+        // fails on this flag); the installer exiting is not fatal.
+        if client_exited && loop_data.state.test.mode == TestMode::LiveDesktop {
+            loop_data.state.test.live_desk_exited = true;
         }
         if loop_data.state.test.lock_spawn_requested && !loop_data.state.test.lock_client_spawned {
             loop_data.state.test.lock_client_spawned = true;
@@ -8861,6 +9135,10 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
     if let Some(mut lock) = lock_child {
         let _ = lock.kill();
         let _ = lock.wait();
+    }
+    if let Some(mut install) = install_child {
+        let _ = install.kill();
+        let _ = install.wait();
     }
 
     match loop_data.state.test.outcome {
@@ -12055,5 +12333,30 @@ mod tests {
         // idle lock silently, so the spelling is pinned literally
         // in both crates' tests.
         assert_eq!(LAST_INPUT_PATH, "/run/dracwm/last-input");
+    }
+
+    #[test]
+    fn live_desktop_contract_constants_are_pinned() {
+        // The guest driver + the dracinit unit + this doc all name
+        // the same frame file, apps dir and refresh cadence; a drift
+        // breaks the live-media proof silently, so they are pinned.
+        assert_eq!(LIVE_DESKTOP_FRAME, "frame-live-desktop.png");
+        assert_eq!(LIVE_DESKTOP_FRAME_SECS, 30);
+        assert_eq!(LIVE_DESKTOP_APPS_DIR, "/usr/share/dracos/applications");
+        // Ten years in seconds: the live clients' --exit-after bound.
+        assert_eq!(LIVE_DESKTOP_EXIT_AFTER_SECS, 315_360_000);
+    }
+
+    #[test]
+    fn live_shutdown_handler_sets_the_flag() {
+        // Installing the handler is idempotent, and raising SIGTERM
+        // to this process must set the flag the tick polls — the
+        // signal path for --live-desktop shutdown. The flag is
+        // never cleared, so no other test may assert it is false.
+        install_live_shutdown_handler();
+        unsafe {
+            libc::raise(libc::SIGTERM);
+        }
+        assert!(live_shutdown_requested());
     }
 }

@@ -1,0 +1,28 @@
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+   Compiling dracdesk v0.1.0 (/home/ubuntu/dracos/crates/dracdesk)
+warning: direct cast of function item into an integer
+   --> crates/dracwm/src/session.rs:102:59
+    |
+102 | ... live_shutdown_handler as libc::sighandler_t);
+    |                           ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(function_casts_as_integer)]` on by default
+help: first cast to a pointer `as *const ()`
+    |
+102 |         libc::signal(libc::SIGTERM, live_shutdown_handler as *const () as libc::sighandler_t);
+    |                                                           ++++++++++++
+
+warning: direct cast of function item into an integer
+   --> crates/dracwm/src/session.rs:103:58
+    |
+103 | ... live_shutdown_handler as libc::sighandler_t);
+    |                           ^^^^^^^^^^^^^^^^^^^^^
+    |
+help: first cast to a pointer `as *const ()`
+    |
+103 |         libc::signal(libc::SIGINT, live_shutdown_handler as *const () as libc::sighandler_t);
+    |                                                          ++++++++++++
+
+warning: `dracwm` (lib) generated 2 warnings (run `cargo fix --lib -p dracwm` to apply 2 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 58s
+BUILD-EXIT=0

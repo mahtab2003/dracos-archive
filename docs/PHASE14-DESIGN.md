@@ -70,6 +70,26 @@ media: edition picker, GUI install path = TUI engine". Phase 13 DONE
 | M4 | Guest proof: GUI install of the Desktop edition end-to-end in QEMU (erase install, ext4, disk boot to greeter → desktop, installed GUI apps present) + corrupt-index refusal through the GUI + LUKS Desktop install | guest run checks, disk-boot proof, frames |
 | M5 | Gate: fmt, workspace host suite, sysroot build + verify (GUI installer in the sysroot set), headless compositor + installer run in the QEMU guest + PNG, break-it (kill installer mid-install + re-run same plan, corrupt index, full disk, bad passphrase file, killed compositor mid-install), security review, PHASE14-REPORT.md + commit | gate log, report, commit |
 
+**M3 live-desktop mode (`dracwm --live-desktop`, step 1).** The
+persistent compositor mode the live media boots into: it builds the
+DRM backend with the existing `build_drm_backend()` (QEMU virtio-gpu
+path), spawns `dracdesk --live --apps-dir
+/usr/share/dracos/applications` (layer shell) and `dracinstall-gui
+--live` (xdg toplevel, real engine path — no fake-install hook) as
+Wayland clients with `WAYLAND_DISPLAY=dracwm-0`, prints
+`LIVE-DESKTOP-READY` once both clients are mapped and the first
+frame has flipped to scanout, writes `frame-live-desktop.png` at
+READY and refreshes it every 30 s while the session runs, then runs
+the event loop until SIGTERM/SIGINT. On a signal it reaps both
+children and exits 0; if the desk shell dies the run fails instead
+(the installer closing is not fatal — its window just unmaps). With
+no DRM device the mode fails honestly: non-zero exit with one clear
+`LIVE-DESKTOP-FAIL` line and no session started. `dracinit` starts
+it on the live media via `etc/dracinit/services/live-desktop.service`
+(`ExecStart=/usr/bin/dracwm --live-desktop`, `Restart=always`);
+wiring it into `live.target` and the GUI stack in the live rootfs is
+the build-script step (M3 step 2).
+
 ## 3. M1 recipe (this run)
 
 1. **Design:** this doc, `docs/PHASE14-DESIGN.md`.

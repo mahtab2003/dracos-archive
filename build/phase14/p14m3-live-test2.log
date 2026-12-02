@@ -1,0 +1,44 @@
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 52s
+     Running unittests src/lib.rs (target/debug/build/dracwm/6d6fd88194b7db94/out/dracwm-6d6fd88194b7db94)
+
+running 17 tests
+test session::tests::last_input_path_spelling_is_pinned ... ok
+test session::tests::live_desktop_contract_constants_are_pinned ... ok
+test session::tests::live_shutdown_handler_sets_the_flag ... ok
+test drm::tests::backend_construction_fails_honestly_without_a_drm_device ... ok
+test tests::centered_rect_clamps_to_area ... ok
+test tests::centered_rect_is_centred ... ok
+test tests::missing_accent_bar_rejected ... ok
+test tests::pixel_at_reads_the_right_pixel ... ok
+test tests::tile_layout_single_window_fills_area ... ok
+test tests::tile_layout_three_windows_cover_area_without_gaps ... ok
+test tests::tile_layout_two_windows_split_evenly ... ok
+test tests::tile_layout_zero_windows_is_empty ... ok
+test tests::valid_frame_passes ... ok
+test tests::work_area_excludes_accent_bar ... ok
+test tests::wrong_size_rejected ... ok
+test tests::zero_size_rejected ... ok
+test session::tests::touch_last_input_writes_unix_time ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+
+     Running unittests src/main.rs (target/debug/build/dracwm/cad7c927f14be4b3/out/dracwm-cad7c927f14be4b3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/test-client.rs (target/debug/build/dracwm/18c3f4be5287b4cd/out/dracwm_test_client-18c3f4be5287b4cd)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracwm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+DRACWM-TEST-EXIT=0

@@ -1,0 +1,20 @@
+P14M3-VERIFY-START 2026-12-02T07:36:24Z
+P14M3-BUILD-EXIT=0
+P14M3-BUILD-WARNINGS=0
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 50.16s
+P14M3-FMT-EXIT=0
+P14M3-TEST-EXIT=0
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.91s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+P14M3-HONEST-EXIT=0
+DRM-DEVICE=/dev/dri/card0
+DRM-SESSION libseat open failed (FailedToOpenDevice(Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" })); trying direct open
+LIVE-DESKTOP-FAIL: direct open of /dev/dri/card0: No such file or directory (os error 2)
+LIVE-DESKTOP-HIDDEN-DRI-EXIT=1
+P14M3-VERIFY-EXIT=0
