@@ -261,7 +261,9 @@ name = "dracdesk"
 version = "0.1.0"
 dependencies = [
  "dracicons",
+ "dracnotify",
  "dractheme",
+ "dractime",
  "fontdue",
  "image",
  "libc",
@@ -445,6 +447,7 @@ version = "0.1.0"
 dependencies = [
  "draclog",
  "dractheme",
+ "dractime",
  "fontdue",
  "image",
  "libc",
@@ -478,6 +481,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dracnotify"
+version = "0.1.0"
+
+[[package]]
 name = "dracpam"
 version = "0.1.0"
 dependencies = [
@@ -506,8 +513,10 @@ version = "0.1.0"
 dependencies = [
  "dracaccount",
  "dracnet",
+ "dracpkg",
  "dracsettings-tui",
  "dractheme",
+ "dracupdate-gui",
  "fontdue",
  "image",
 ]
@@ -576,6 +585,10 @@ dependencies = [
  "serde",
  "toml",
 ]
+
+[[package]]
+name = "dractime"
+version = "0.1.0"
 
 [[package]]
 name = "dractui"

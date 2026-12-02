@@ -875,6 +875,208 @@ move from in-memory to the daemon's on-disk store) +
 local time via tzdata (closes Phase 12 D5: the panel clock
 and the log viewer stop reading UTC only).
 
+### M5 step 1b (this run)
+
+Three parts, one run. Common rules: no new crates.io deps
+(std only for the two new crates); every new behaviour is
+lib-tested on the VPS host against REAL data (real TZif
+files pulled from the host's `/usr/share/zoneinfo`, a real
+repo index + installed DB fixture for Updates, a real
+daemon socket for the notification protocol).
+
+#### 1b-A. `dracsettings-gui` pages completed
+
+- `Page::is_stub`: Updates + About become real; only
+  Sound/Bluetooth/Printers stay stubs, with reasons naming
+  the missing stack ("No audio stack in-tree yet." /
+  "No Bluetooth stack in-tree yet." / "No printer stack
+  in-tree yet.").
+- `SettingsState` gains `updates: Result<UpdateSummary,
+  String>` and `about: SystemInfo`.
+  - `UpdateSummary { rows: Vec<UpdateRow>,
+    installed_count: usize }` — built by running a
+    `dracupdate_gui::UpdateManager::load` on the cached
+    index path `<state_dir>/indexes/<channel>-<arch>/
+    index.json` with the install root; the path layout
+    mirrors `dracpkg::ClientConfig::cache_dir` but needs no
+    repo pubkey (state dir from `$DRACPKG_STATE` or
+    `/var/lib/dracpkg`; channel from `$DRACPKG_CHANNEL` or
+    `"stable"`; arch from `$DRACPKG_ARCH` or the host
+    default). A missing/corrupt index or installed DB is a
+    shown error, never a crash.
+  - `SystemInfo { dracos_version, kernel, repo_base,
+    channel, arch }` — kernel from `<root>/proc/version`
+    (`"Linux version X …"` → `X`); dracOS version is the
+    `DRACOS_VERSION` const (`"0.1.0"`, tracks the workspace
+    `Cargo.toml` version); repo base from `$DRACPKG_REPO`
+    or `dracpkg::client::DEFAULT_REPO_BASE`; channel/arch as above.
+- New row fns `updates_rows` / `about_rows` + footer notes
+  for both pages ("Updates are applied from the Update
+  Manager…" / "Read-only view…"). `SettingsState::fixture`
+  gains canned updates (1 update + 1 up to date) + about
+  rows. The selftest renders all 8 pages as before;
+  Updates/About now validate as real pages.
+- Lib tests ≥ 12 total on the new code: stub flags +
+  reasons; updates rows on the fixture; about parse of a
+  fake `/proc/version` (incl. a missing file → error row);
+  `gather` on a temp root with a real index + installed DB
+  (reuse the update fixture: hello-drac 0.1.0 installed,
+  index offers 0.2.0 → exactly 1 row); missing index →
+  `updates` is `Err`, render still draws the error row.
+- **Row truncation (found by visual inspection):** the
+  Updates error row ran off the frame edge (a missing-index
+  message is longer than the content width) — `draw_rows`
+  now truncates every row to the content width with
+  `truncate_end` (the `dracupdate-gui` helper, copied), and
+  a lib test pins it (truncated row ends with "…" and no
+  glyph pixels land in the 24 px right margin).
+
+#### 1b-B. `dracnotify` — notification daemon protocol + persistence
+
+New crate `dracnotify` (lib + `dracnotifyd` binary).
+Closes Phase 12 D8: the centre stops being in-memory-only.
+
+- **Record:** `Notification { id, app, title, body,
+  received_at }` — the same fields as `dracdesk`'s
+  `Notification`, so the centre maps 1:1.
+- **Store:** `NotificationStore { path }`, append-only
+  line file `notifications.log`: one record per line,
+  tab-separated fields with backslash escaping (`\` →
+  `\\`, tab → `\t`, newline → `\n`, CR → `\r`); `load()`
+  parses (a malformed line is skipped + counted, never
+  fatal); `append()` / `dismiss(id)` / `clear()` rewrite
+  via a temp file + rename; cap 100 records (oldest
+  evicted on append — the daemon never grows the file
+  unboundedly). Default store path
+  `/var/lib/dracos/notifications/notifications.log`
+  (overridable per call — tests use temp dirs).
+- **Protocol:** line-based over a Unix stream socket
+  (std `UnixListener`/`UnixStream` — no new dep, no peer
+  credential needed: posting a notification is not
+  privileged, the same trust model as the in-memory
+  centre). One command per line, replies one line unless
+  noted; max line 64 KiB, anything longer is rejected:
+  `POST <app>\t<title>\t<body>` → `OK <id>` ·
+  `LIST` → `OK <n>` + `n` record lines + `END` ·
+  `DISMISS <id>` → `OK` / `ERR no such notification` ·
+  `CLEAR` → `OK` · `PING` → `PONG`. Unknown commands →
+  `ERR unknown command`. Pure `encode_*` / `decode_*`
+  fns (unit-tested) + a `Client` (connect, send one
+  command, read the reply) + `run_daemon(socket_path,
+  store_path)` (single-threaded accept loop; each
+  connection handled inline — commands are tiny). A
+  connection carries exactly one command: `Client::call`
+  consumes the client, so a second call on the same
+  connection is a compile error, not a runtime EPIPE
+  (caught live by the first daemon test run).
+- **Binary `dracnotifyd`:** `--socket PATH --store PATH`
+  (defaults `/run/dracnotify.sock` and the store path
+  above); prints `DRACNOTIFYD-READY` on stdout once
+  listening; no config to reload, so no SIGHUP handling.
+- **`dracdesk` integration:** `NotificationCentre`
+  gains `save_to_store(&Path)` / `load_from_store(&Path)`
+  (via the `dracnotify` store; the centre's own cap of 20
+  still applies on load) + `default_store_path()`. The
+  shell loads the store at start and saves after every
+  add/dismiss/clear — the wiring is the two methods plus
+  the call sites in `DeskState`; the daemon socket client
+  is used by later milestones, not by the shell yet.
+- **Tests:** lib ≥ 14 — store round-trip incl. a body
+  with tab + newline (escaping proof); malformed line
+  skipped + counted; cap evicts the oldest; dismiss of an
+  unknown id is `false`; protocol encode/decode incl. the
+  over-long line rejection; daemon integration test (spawn
+  the daemon on a temp socket + temp store, POST via the
+  client, LIST back, DISMISS, PING; then restart the
+  daemon on the same store file and LIST again — the
+  persistence proof).
+
+#### 1b-C. `dractime` — local time via tzdata
+
+New crate `dractime` (std only, no chrono — the same
+hand-rolled stance as `dracdesk`'s civil conversion).
+Closes Phase 12 D5: the clock and the log viewer stop
+reading UTC only — they read local time whenever a zone
+is configured, and UTC otherwise.
+
+- **TZif parser:** `Zone::from_bytes` / `from_file` —
+  TZif v1 + v2/v3/v4 (32-bit and 64-bit transition times,
+  local-time-type records with `gmtoff`/`isdst`/abbr,
+  abbreviation table); `offset_at(secs) -> (i32, &str)`
+  via binary search on the transition list (before the
+  first transition the first non-DST type applies, the
+  tzcode rule); malformed files are rejected with a
+  reason, never a panic. `Zone::utc()` is the empty zone
+  (offset 0, abbrev "UTC").
+- **Civil time:** `civil_from_epoch(secs)` (the Howard
+  Hinnant algorithm, as in `dracdesk`) + `local_civil
+  (secs, zone) -> LocalTime { year, month, day, hour,
+  minute, second, offset_secs, abbrev }` +
+  `clock_hhmm(secs, zone)` + `hhmmss_local(epoch, zone)`
+  + `rfc3339_to_epoch(s) -> Option<u64>` (parses the
+  `draclog` shape `…T…Z` and numeric offsets).
+- **Zone resolution:** `resolve_zone() ->
+  ResolvedZone { name: Option<String>, zone: Zone }` —
+  `$DRACOS_TZ` first (a zone name, looked up under the
+  zoneinfo dir from `$DRACOS_ZONEINFO` or
+  `/usr/share/zoneinfo`), then `/etc/localtime` (a
+  symlink under zoneinfo → its name; a regular file →
+  parsed directly), then `/etc/timezone` (a name), else
+  UTC. `clock_local_now() -> (String, String)` returns
+  the `HH:MM` clock plus the zone label (`"UTC"` or the
+  zone name) for the panel.
+- **Fixtures:** real TZif files pulled from the VPS host
+  into `crates/dractime/tests/fixtures/zoneinfo/` —
+  `Asia/Karachi` (379 B), `Europe/London` (3,664 B),
+  `Etc/UTC` (114 B).
+- **Wiring:** `dracdesk::DeskState::new` takes its clock
+  from `clock_local_now()` (the old `clock_utc_now()`
+  stays as the UTC primitive for tests); `draclog-gui`
+  `LogViewer` gains a `zone: Zone` (resolved once in
+  `open()`, default UTC) and renders `time_of_day_local
+  (ts, zone)` with fallback to the UTC substring when a
+  timestamp does not parse.
+- **Tests:** lib ≥ 14 — Karachi is +05:00 at epoch
+  1700000000 → 03:13:20 on 2023-11-15; London is +00:00
+  (GMT) in January and +01:00 (BST) in July 2026; UTC is
+  offset 0; civil known epochs (0 → 1970-01-01 00:00:00);
+  rfc3339 parse incl. a `+05:00` offset form and a
+  malformed input → `None`; resolve via env vars against
+  the fixture dir; malformed TZif rejected; `dracdesk`
+  clock test with `DRACOS_TZ=Asia/Karachi` reads 03:13
+  at the fixture epoch; `draclog-gui` renders 19:52:00
+  for a 14:52:00Z record under a Karachi zone.
+- **Guest note (debt):** no sysroot ships zoneinfo yet
+  (checked: all four arches lack
+  `/usr/share/zoneinfo`), so a guest clock stays UTC
+  until tzdata ships — M7 gate work: a tzdata `.drac`
+  package (or zoneinfo bundled into the rootfs) + the
+  installer collecting the timezone (Phase 9 debt). The
+  code path itself is proven on the host with real TZif
+  data.
+
+#### 1b common
+
+- **Build:** `cargo build -p dracnotify -p dractime -p
+  dracsettings-gui -p dracdesk -p draclog-gui` on the VPS
+  in a named screen session; `-j2` max.
+- **Tests:** the three new/changed suites above
+  (`dracnotify` ≥ 14, `dractime` ≥ 14, settings new
+  tests) + `dracdesk` + `draclog-gui` lib suites green.
+- **fmt:** clean on all five crates.
+- **Selftests + frames:** `SETTINGS-SELFTEST-OK` (all 8
+  pages, Updates + About now real) + `DESK-SELFTEST-OK`
+  + `LOG-SELFTEST-OK` after explicit `cargo build`;
+  settings Updates + About PNGs pixel-verified +
+  visually inspected (local md5s = VPS files).
+- **Regression:** the dracdesk + draclog-gui + settings
+  live/offscreen paths they touch; full workspace suite
+  re-runs at the M7 gate.
+- **STATUS.md + commit:** prepend the M5 step-1b entry
+  (real numbers, commit hash); local commit, no remote,
+  no push. Sync the tree to the VPS at the end of the
+  run's work.
+
 ### M5 step 2 (later run)
 
 The Phase 12 M3/M4/M5 + Phase 13 M2/M3/M4 step-2 pattern,
@@ -913,14 +1115,20 @@ keys only).
   Ctrl+C/Ctrl+D, SGR monochrome (M4); 16 px double ember bar under
   the compositor (M3/M5 cosmetic); `load_verified` has no test
   against a real signed cache; no icon theme (closed by M1);
-  clock UTC only (M5 closes it); app grid sorts by file name;
+  clock UTC only (closed by M5 step 1b — local time via `dractime`
+  whenever a zone is configured; UTC fallback when no tzdata is
+  present, which is still the guest's state: no sysroot ships
+  zoneinfo yet, so shipping tzdata is M7 gate work); app grid
+  sorts by file name;
   no real `/usr/share/dracos/applications` installed anywhere yet;
   launcher is a fullscreen layer surface; panel clock never
   repaints live; reopening the launcher needs a compositor
   keybinding or `dracinit ctl` trigger that does not exist yet;
   pointer input to the shell is unimplemented; `DESK_PANEL_HEIGHT`
   (48) duplicated between dracdesk and dracwm; notification centre
-  has no producer yet (M5 closes it); QS toggling NOT implemented;
+  has no producer yet (persistence closed by M5 step 1b — the
+  `dracnotify` daemon + on-disk store; the producer itself is
+  still later work); QS toggling NOT implemented;
   Bluetooth is a stub by design; side panel geometry fixed
   (880,56,384x400), overflows at 1024x768 guest width; QS clock in
   the fixture frame reads 12:00 while the notifications frame reads

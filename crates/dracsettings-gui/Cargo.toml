@@ -18,6 +18,9 @@ dractheme = { path = "../dractheme" }
 dracnet = { path = "../dracnet" }
 dracsettings-tui = { path = "../dracsettings-tui" }
 dracaccount = { path = "../dracaccount" }
+# Updates page (Phase 13 M5 step 1b): the real update check.
+dracpkg = { path = "../dracpkg" }
+dracupdate-gui = { path = "../dracupdate-gui" }
 # Text rendering (design D8): fontdue + DejaVu Sans loaded from a path
 # at runtime — never embedded, never fontconfig. Same pair as the
 # greeter/lock offscreen renders.

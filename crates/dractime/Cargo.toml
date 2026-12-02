@@ -1,0 +1,12 @@
+[package]
+name = "dractime"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "dracOS local time via tzdata (dractime) — TZif parsing, civil-time conversion, RFC 3339 parsing, zone resolution; std only, no chrono"
+
+[lib]
+name = "dractime"
+path = "src/lib.rs"
+
+[dev-dependencies]

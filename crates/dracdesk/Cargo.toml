@@ -21,6 +21,10 @@ dracicons = { path = "../dracicons" }
 # from a path at runtime — never embedded, never fontconfig.
 fontdue = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Local time via tzdata (Phase 13 M5 step 1b): the panel clock.
+dractime = { path = "../dractime" }
+# Notification persistence (Phase 13 M5 step 1b): the on-disk store.
+dracnotify = { path = "../dracnotify" }
 # Live layer-shell client only (M1 step 2): wayland-client + the wlr
 # layer-shell protocol + xkbcommon keymap decoding for wl_keyboard.
 # wayland-protocols-wlr 0.3.12 was already in Cargo.lock as a smithay dep;

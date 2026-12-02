@@ -86,6 +86,9 @@ pub struct LogViewer {
     pub status: String,
     /// Follow mode: `reload()` re-reads the file on demand.
     pub follow: bool,
+    /// Zone for the time column (resolved once at open; UTC when
+    /// no zone is configured — Phase 13 M5 step 1b).
+    pub zone: dractime::Zone,
     pub theme: Theme,
 }
 
@@ -94,6 +97,12 @@ impl LogViewer {
     /// unreadable file yields `load_error` and no records —
     /// never a panic.
     pub fn open(path: &Path, theme: Theme) -> LogViewer {
+        let zone = dractime::resolve_zone().zone;
+        Self::open_with_zone(path, theme, zone)
+    }
+
+    /// As `open`, with an explicit zone (tests / fixtures).
+    pub fn open_with_zone(path: &Path, theme: Theme, zone: dractime::Zone) -> LogViewer {
         let mut viewer = LogViewer {
             path: path.to_path_buf(),
             records: Vec::new(),
@@ -104,6 +113,7 @@ impl LogViewer {
             top: 0,
             status: String::new(),
             follow: false,
+            zone,
             theme,
         };
         viewer.reload();
@@ -256,6 +266,17 @@ impl LogViewer {
 /// shape is unexpected — never a panic on a short timestamp.
 pub fn time_of_day(ts: &str) -> &str {
     ts.get(11..19).unwrap_or(ts)
+}
+
+/// `HH:MM:SS` in the viewer's zone: the RFC 3339 timestamp (UTC)
+/// is converted to local time via `dractime`. When the timestamp
+/// does not parse, the UTC substring is shown instead — a bad
+/// timestamp never blanks the time column.
+pub fn time_of_day_local(ts: &str, zone: &dractime::Zone) -> String {
+    match dractime::rfc3339_to_epoch(ts) {
+        Some(epoch) => dractime::hhmmss_local(epoch, zone),
+        None => time_of_day(ts).to_string(),
+    }
 }
 
 pub struct Frame {
@@ -498,7 +519,7 @@ pub fn render_sized(viewer: &LogViewer, font: &fontdue::Font, width: u32, height
         draw_text(
             &mut frame,
             font,
-            time_of_day(&rec.timestamp),
+            &time_of_day_local(&rec.timestamp, &viewer.zone),
             18.0,
             COL_TIME,
             baseline,
@@ -756,6 +777,42 @@ mod tests {
     fn time_of_day_extracts_hh_mm_ss() {
         assert_eq!(time_of_day("2026-11-24T14:52:00.123456Z"), "14:52:00");
         assert_eq!(time_of_day("short"), "short");
+    }
+
+    #[test]
+    fn time_of_day_local_uses_zone() {
+        let karachi = dractime::Zone::from_file(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("dractime")
+                .join("tests")
+                .join("fixtures")
+                .join("zoneinfo")
+                .join("Asia/Karachi"),
+        )
+        .expect("Karachi fixture must parse");
+        // 2026-11-24T14:52:00Z → 19:52:00 in Karachi, 14:52:00 UTC.
+        assert_eq!(
+            time_of_day_local("2026-11-24T14:52:00.123456Z", &karachi),
+            "19:52:00"
+        );
+        assert_eq!(
+            time_of_day_local("2026-11-24T14:52:00.123456Z", &dractime::Zone::utc()),
+            "14:52:00"
+        );
+        // A timestamp that does not parse falls back to the UTC
+        // substring, never a blank.
+        assert_eq!(time_of_day_local("short", &karachi), "short");
+        // The viewer carries the zone: open with Karachi and the
+        // rendered time column is local.
+        let (root, path) = fixture_log();
+        let v = LogViewer::open_with_zone(&path, theme(), karachi);
+        let font = test_font();
+        let frame = render(&v, &font);
+        let p = &v.theme.palette;
+        let bg = p.background.to_argb();
+        assert!(frame.count_not_in(bg, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + 8 * ROW_H) > 0);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

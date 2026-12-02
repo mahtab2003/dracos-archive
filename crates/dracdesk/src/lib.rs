@@ -6,7 +6,7 @@
 //! has shell images before any live Wayland work.
 //!
 //! Panel (top, below the 8 px ember bar): launcher button, 4 workspace
-//! pills, UTC clock, tray, quick-settings button. Launcher window:
+//! pills, local clock, tray, quick-settings button. Launcher window:
 //! search field + app grid. The app list comes from `.desktop` files
 //! in `/usr/share/dracos/applications` (freedesktop `Name=`/`Exec=`/
 //! `Icon=` subset, parsed by hand); invalid files are listed as
@@ -66,7 +66,8 @@ pub const NOTIF_ROW_H: u32 = 84;
 pub const NOTIF_HEADER_H: u32 = 40;
 /// Quick-settings rows: header 40 px, then rows of 56 px.
 pub const QS_ROW_H: u32 = 56;
-/// Maximum notifications kept in memory (D8: in-memory only).
+/// Maximum notifications kept in the centre (Phase 12 D8; the
+/// on-disk store keeps up to `dracnotify::STORE_CAP`).
 pub const NOTIF_CAP: usize = 20;
 
 /// Default applications directory (freedesktop `.desktop` files).
@@ -239,8 +240,10 @@ impl Notification {
     }
 }
 
-/// In-memory notification centre (design D8: persisted nowhere in
-/// this phase). Newest first when listed; the oldest item is evicted
+/// Notification centre (Phase 12 D8, persistence added in Phase
+/// 13 M5 step 1b: the centre loads from / saves to the
+/// `dracnotify` on-disk store, so notifications survive a shell
+/// restart). Newest first when listed; the oldest item is evicted
 /// once the cap is reached — the centre never grows unboundedly.
 #[derive(Debug, Clone)]
 pub struct NotificationCentre {
@@ -314,6 +317,50 @@ impl NotificationCentre {
     /// Newest first — the order the panel renders.
     pub fn list_newest(&self) -> Vec<&Notification> {
         self.items.iter().rev().collect()
+    }
+
+    /// Default on-disk store path (the `dracnotify` daemon's store).
+    pub fn default_store_path() -> PathBuf {
+        dracnotify::NotificationStore::default_path()
+    }
+
+    /// Persist the centre to the on-disk store at `path` (the
+    /// daemon's store). The centre stays the source of truth; a
+    /// failed save is reported, never silently swallowed by the
+    /// caller — `DeskState::gather` loads best-effort instead.
+    pub fn save_to_store(&self, path: &Path) -> Result<(), String> {
+        let records: Vec<dracnotify::Notification> = self
+            .items
+            .iter()
+            .map(|n| dracnotify::Notification::new(n.id, &n.app, &n.title, &n.body, n.received_at))
+            .collect();
+        dracnotify::NotificationStore::new(path).save(&records)
+    }
+
+    /// Load a centre from the on-disk store at `path`. A missing
+    /// file loads empty; malformed lines are skipped by the store.
+    /// Ids stay monotonic (`next_id` follows the stored max) and
+    /// the centre cap still applies (oldest evicted).
+    pub fn load_from_store(path: &Path) -> NotificationCentre {
+        let (records, _) = dracnotify::NotificationStore::new(path).load();
+        let mut centre = NotificationCentre {
+            items: Vec::new(),
+            next_id: 1,
+        };
+        for r in records {
+            centre.next_id = centre.next_id.max(r.id + 1);
+            centre.items.push(Notification {
+                id: r.id,
+                app: r.app,
+                title: r.title,
+                body: r.body,
+                received_at: r.received_at,
+            });
+        }
+        while centre.items.len() > NOTIF_CAP {
+            centre.items.remove(0);
+        }
+        centre
     }
 }
 
@@ -475,9 +522,14 @@ pub struct DeskState {
     /// Current launcher search query (substring filter on app name).
     pub search_query: String,
     pub apps: AppList,
-    /// Clock text as drawn (UTC `HH:MM`).
+    /// Clock text as drawn (local `HH:MM` via `dractime` — UTC
+    /// when no zone is configured; see `clock_zone`).
     pub clock: String,
-    /// In-memory notifications (M2).
+    /// Zone label for the clock (`"UTC"` or a zone name such as
+    /// `"Asia/Karachi"`).
+    pub clock_zone: String,
+    /// Notifications (M2), loaded from the `dracnotify` on-disk
+    /// store at gather time (Phase 13 M5 step 1b).
     pub notifications: NotificationCentre,
     /// Quick-settings state, probed at gather time (M2).
     pub qs: QuickSettings,
@@ -488,19 +540,24 @@ pub struct DeskState {
 }
 
 impl DeskState {
-    /// Gather live data: apps from `apps_dir`, clock now, quick
-    /// settings probed from sysfs. Notifications start empty — the
-    /// centre fills only from real events (M2 step 1 has no producer
-    /// yet; fixtures cover the render).
+    /// Gather live data: apps from `apps_dir`, local clock now,
+    /// quick settings probed from sysfs. Notifications load from
+    /// the `dracnotify` on-disk store when present (a missing store
+    /// loads empty — the centre fills only from real events; M2
+    /// step 1 has no producer yet, fixtures cover the render).
     pub fn gather(apps_dir: &Path) -> Self {
+        let (clock, clock_zone) = dractime::clock_local_now();
         DeskState {
             theme: Theme::dark_default(),
             active_workspace: 0,
             launcher_open: false,
             search_query: String::new(),
             apps: list_apps(apps_dir),
-            clock: clock_utc_now(),
-            notifications: NotificationCentre::new(),
+            clock,
+            clock_zone,
+            notifications: NotificationCentre::load_from_store(
+                &NotificationCentre::default_store_path(),
+            ),
             qs: QuickSettings::gather(),
             notif_open: false,
             qs_open: false,
@@ -525,6 +582,7 @@ impl DeskState {
                 skipped: vec![("broken.desktop".to_string(), "missing Exec=".to_string())],
             },
             clock: "12:00".to_string(),
+            clock_zone: "UTC".to_string(),
             notifications: fixture_notifications(now),
             qs: QuickSettings::fixture(),
             notif_open: false,
@@ -2085,6 +2143,88 @@ mod tests {
         assert_eq!(n.age_text(1000 + 86_400), "1d ago");
         // Future timestamp (clock skew) never goes negative.
         assert_eq!(n.age_text(500), "just now");
+    }
+
+    #[test]
+    fn notif_store_round_trip() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let dir = std::env::temp_dir().join(format!(
+            "dracdesk-notif-store-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notifications.log");
+        // A missing store loads empty.
+        let empty = NotificationCentre::load_from_store(&path);
+        assert_eq!(empty.count(), 0);
+        let mut c = NotificationCentre::new();
+        c.add_at(
+            "Software Centre",
+            "Updates available",
+            "3 updates ready.",
+            1000,
+        );
+        c.add_at("Files", "USB\tplugged\nin", "body with\ttab", 2000);
+        c.save_to_store(&path).expect("save must work");
+        // Reload: same items, same ids, next id follows the max.
+        let loaded = NotificationCentre::load_from_store(&path);
+        assert_eq!(loaded.count(), 2);
+        assert_eq!(loaded.items[0].title, "Updates available");
+        assert_eq!(loaded.items[1].title, "USB\tplugged\nin");
+        assert_eq!(loaded.items[1].body, "body with\ttab");
+        let mut loaded = loaded;
+        let next = loaded.add("Term", "Third", "b");
+        assert_eq!(next, 3);
+        // The store cap (100) is above the centre cap (20): a
+        // store with 25 records loads only the newest 20.
+        let mut big = NotificationCentre::new();
+        for i in 0..25 {
+            big.add_at("A", &format!("N{i}"), "b", i as u64);
+        }
+        big.save_to_store(&path).unwrap();
+        let loaded = NotificationCentre::load_from_store(&path);
+        assert_eq!(loaded.count(), NOTIF_CAP);
+        assert_eq!(loaded.items[0].title, "N5");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clock_zone_from_env() {
+        // ONE test owns the process-global env vars, so no other
+        // test can race it.
+        let zoneinfo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("dractime")
+            .join("tests")
+            .join("fixtures")
+            .join("zoneinfo");
+        std::env::set_var("DRACOS_ZONEINFO", zoneinfo.to_str().unwrap());
+        std::env::set_var("DRACOS_TZ", "Asia/Karachi");
+        let dir = std::env::temp_dir().join("dracdesk-test-apps-empty");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let state = DeskState::gather(&dir);
+        assert_eq!(state.clock_zone, "Asia/Karachi");
+        // The clock itself is the local HH:MM — Karachi is UTC+5,
+        // so it differs from the UTC clock by exactly 5 hours.
+        let utc = clock_utc_now();
+        let (uh, um) = (
+            utc[..2].parse::<i64>().unwrap(),
+            utc[3..].parse::<i64>().unwrap(),
+        );
+        let (lh, lm) = (
+            state.clock[..2].parse::<i64>().unwrap(),
+            state.clock[3..].parse::<i64>().unwrap(),
+        );
+        let diff = (lh * 60 + lm - (uh * 60 + um)).rem_euclid(24 * 60);
+        assert_eq!(diff, 5 * 60);
+        std::env::remove_var("DRACOS_TZ");
+        std::env::remove_var("DRACOS_ZONEINFO");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

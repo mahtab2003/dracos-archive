@@ -10,9 +10,12 @@
 //! Display (current theme + scale, theme list from
 //! `/usr/share/dracos/themes`), Network (read-only link/address list
 //! via dracnet), Users (read-only user list via
-//! `dracsettings-tui::list_users`). Everything else is an honestly
-//! labelled stub page (Sound, Bluetooth, Printers, Updates, About)
-//! and the stub list is recorded as debt, not hidden.
+//! `dracsettings-tui::list_users`), Updates (real update check via
+//! `dracupdate-gui` on the cached repo index + installed DB),
+//! About (kernel from `/proc/version`, dracOS version, repo channel).
+//! Everything else is an honestly labelled stub page (Sound,
+//! Bluetooth, Printers) and the stub list is recorded as debt, not
+//! hidden.
 //!
 //! NOT in this milestone: a live layer-shell client, applying
 //! changes (theme switch, hostname, user add), or any write path —
@@ -76,17 +79,19 @@ impl Page {
 
     /// Stub pages have no backend yet and say so on screen.
     pub fn is_stub(self) -> bool {
-        !matches!(self, Page::Display | Page::Network | Page::Users)
+        !matches!(
+            self,
+            Page::Display | Page::Network | Page::Users | Page::Updates | Page::About
+        )
     }
 
-    /// Why a stub page is a stub (shown on the page itself).
+    /// Why a stub page is a stub (shown on the page itself). The
+    /// reason names the missing stack, not just "not yet".
     pub fn stub_reason(self) -> &'static str {
         match self {
-            Page::Sound => "No audio backend yet.",
-            Page::Bluetooth => "No Bluetooth backend yet.",
-            Page::Printers => "No printer backend yet.",
-            Page::Updates => "No update backend yet.",
-            Page::About => "System information is not wired up yet.",
+            Page::Sound => "No audio stack in-tree yet.",
+            Page::Bluetooth => "No Bluetooth stack in-tree yet.",
+            Page::Printers => "No printer stack in-tree yet.",
             _ => "This page is backed by a real data source.",
         }
     }
@@ -99,6 +104,10 @@ impl Page {
             Page::Display => "Read-only in this milestone: theme switching is not applied yet.",
             Page::Network => "Read-only in this milestone: network changes are not applied here.",
             Page::Users => "Read-only in this milestone: user changes are not applied here.",
+            Page::Updates => {
+                "Read-only in this milestone: apply updates from the Update Manager app."
+            }
+            Page::About => "Read-only in this milestone: system information only.",
             _ => "",
         }
     }
@@ -190,6 +199,124 @@ pub fn read_users(root: &Path) -> Result<Vec<UserRow>, String> {
     dracsettings_tui::list_users(root)
 }
 
+/// dracOS version shown on the About page. Tracks the workspace
+/// `Cargo.toml` version — bump both together.
+pub const DRACOS_VERSION: &str = "0.1.0";
+
+/// System information for the About page.
+#[derive(Debug, Clone)]
+pub struct SystemInfo {
+    pub dracos_version: String,
+    /// Kernel release from `/proc/version` (e.g. `6.18.65-dracos`),
+    /// or an honest "unknown (…)" when it cannot be read.
+    pub kernel: String,
+    pub repo_base: String,
+    pub channel: String,
+    pub arch: String,
+}
+
+/// Repo base URL: `$DRACPKG_REPO` or the `dracpkg` default.
+pub fn repo_base() -> String {
+    std::env::var("DRACPKG_REPO")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| dracpkg::client::DEFAULT_REPO_BASE.to_string())
+}
+
+/// Repo channel: `$DRACPKG_CHANNEL` or `"stable"`.
+pub fn repo_channel() -> String {
+    std::env::var("DRACPKG_CHANNEL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| dracpkg::client::DEFAULT_CHANNEL.to_string())
+}
+
+/// Architecture: `$DRACPKG_ARCH` or the host default.
+pub fn arch_text() -> String {
+    std::env::var("DRACPKG_ARCH")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(dracpkg::client::default_arch_text)
+}
+
+/// Client state directory: `$DRACPKG_STATE` or `/var/lib/dracpkg`.
+pub fn state_dir() -> PathBuf {
+    std::env::var("DRACPKG_STATE")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(dracpkg::client::DEFAULT_STATE_DIR))
+}
+
+/// Cached repo index path, mirroring
+/// `dracpkg::ClientConfig::cache_dir` (`<state>/indexes/
+/// <channel>-<arch>/index.json`) — without needing the repo pubkey,
+/// so the settings page can read it on any system.
+pub fn cached_index_path() -> PathBuf {
+    state_dir()
+        .join("indexes")
+        .join(format!("{}-{}", repo_channel(), arch_text()))
+        .join("index.json")
+}
+
+/// Read system information: kernel from `<root>/proc/version`,
+/// dracOS version from the `DRACOS_VERSION` const, repo channel
+/// from the environment/defaults. Never fails outright: an
+/// unreadable `/proc/version` is an honest "unknown" row.
+pub fn read_system_info(root: &Path) -> SystemInfo {
+    let version_path = root.join("proc/version");
+    let kernel = match fs::read_to_string(&version_path) {
+        Ok(contents) => {
+            let first = contents.lines().next().unwrap_or("");
+            // "Linux version 6.18.65-dracos (builder@…) …" → 3rd token.
+            let mut tokens = first.split_whitespace();
+            match (tokens.next(), tokens.next(), tokens.next()) {
+                (Some("Linux"), Some("version"), Some(release)) => release.to_string(),
+                _ => "unknown (unexpected /proc/version format)".to_string(),
+            }
+        }
+        Err(e) => format!("unknown (cannot read {}: {e})", version_path.display()),
+    };
+    SystemInfo {
+        dracos_version: DRACOS_VERSION.to_string(),
+        kernel,
+        repo_base: repo_base(),
+        channel: repo_channel(),
+        arch: arch_text(),
+    }
+}
+
+/// Result of the real update check for the Updates page.
+#[derive(Debug, Clone)]
+pub struct UpdateSummary {
+    pub rows: Vec<dracupdate_gui::UpdateRow>,
+    pub installed_count: usize,
+}
+
+/// Run the real update check: the cached repo index against the
+/// installed DB under `root` (via `dracupdate_gui`). A missing or
+/// corrupt index, or an unreadable installed DB, is an `Err` the
+/// page shows — never a crash. Note the two state locations both
+/// follow `$DRACPKG_STATE` when set: the index at
+/// `<state>/indexes/<channel>-<arch>/index.json`, the installed DB
+/// under `<state>/installed` (via `InstallRoot`); without the
+/// variable they are `/var/lib/dracpkg/…` and
+/// `<root>/var/lib/dracpkg/…` respectively.
+pub fn read_updates(root: &Path) -> Result<UpdateSummary, String> {
+    let mut manager = dracupdate_gui::UpdateManager::new(Theme::dark_default());
+    manager.load(&cached_index_path(), root);
+    if let Some(e) = &manager.index_error {
+        return Err(e.clone());
+    }
+    if let Some(e) = &manager.installed_error {
+        return Err(e.clone());
+    }
+    Ok(UpdateSummary {
+        rows: manager.rows.clone(),
+        installed_count: manager.installed_count(),
+    })
+}
+
 /// Everything the settings window shows, gathered once. Gathering
 /// never fails outright: a backend that errors is recorded in the
 /// matching field and the page renders the error honestly.
@@ -203,6 +330,11 @@ pub struct SettingsState {
     pub themes: ThemeList,
     pub network: Result<NetworkState, String>,
     pub users: Result<Vec<UserRow>, String>,
+    /// Real update check (cached index vs installed DB); `Err`
+    /// when the index or DB cannot be read.
+    pub updates: Result<UpdateSummary, String>,
+    /// System information for the About page.
+    pub about: SystemInfo,
 }
 
 impl SettingsState {
@@ -222,6 +354,8 @@ impl SettingsState {
             themes,
             network: read_network(),
             users: read_users(root),
+            updates: read_updates(root),
+            about: read_system_info(root),
         }
     }
 
@@ -293,6 +427,23 @@ impl SettingsState {
                     password_state: PasswordState::Set,
                 },
             ]),
+            updates: Ok(UpdateSummary {
+                rows: vec![dracupdate_gui::UpdateRow {
+                    name: "hello-drac".to_string(),
+                    installed: dracpkg::version::Version::parse("0.1.0").unwrap(),
+                    available: dracpkg::version::Version::parse("0.2.0").unwrap(),
+                    size: 12_400,
+                    arch: dracpkg::manifest::Arch::X86_64,
+                }],
+                installed_count: 2,
+            }),
+            about: SystemInfo {
+                dracos_version: DRACOS_VERSION.to_string(),
+                kernel: "6.18.65-dracos".to_string(),
+                repo_base: dracpkg::client::DEFAULT_REPO_BASE.to_string(),
+                channel: "stable".to_string(),
+                arch: "x86_64".to_string(),
+            },
         }
     }
 
@@ -412,6 +563,34 @@ fn fill_rect(frame: &mut Frame, x0: u32, y0: u32, x1: u32, y1: u32, colour: u32)
     }
 }
 
+/// Width of `text` at `px` (sum of glyph advance widths).
+pub fn text_width(font: &fontdue::Font, text: &str, px: f32) -> f32 {
+    text.chars()
+        .map(|c| font.rasterize(c, px).0.advance_width)
+        .sum()
+}
+
+/// Truncate `text` (from the end, with an ellipsis) so it fits
+/// `max_width` px. Rows are never allowed to run off the frame
+/// edge — the Updates error row proved the need (a missing-index
+/// message is longer than the content width).
+pub fn truncate_end(font: &fontdue::Font, text: &str, px: f32, max_width: f32) -> String {
+    if text_width(font, text, px) <= max_width {
+        return text.to_string();
+    }
+    let ellipsis = "…";
+    let ellipsis_w = text_width(font, ellipsis, px);
+    let mut out = String::new();
+    for c in text.chars() {
+        let next = format!("{out}{c}");
+        if text_width(font, &next, px) + ellipsis_w > max_width {
+            break;
+        }
+        out = next;
+    }
+    format!("{out}{ellipsis}")
+}
+
 /// Content rows for a real page: plain lines, drawn top to bottom
 /// from y=140, 30 px apart, at most `MAX_ROWS` (then a "+ N more").
 const ROW_Y0: u32 = 140;
@@ -426,11 +605,13 @@ fn draw_rows(
     muted: u32,
 ) {
     let shown = rows.len().min(MAX_ROWS);
+    let max_w = (frame.width - CONTENT_X - 24) as f32;
     for (i, row) in rows.iter().take(shown).enumerate() {
+        let row = truncate_end(font, row, 20.0, max_w);
         draw_text(
             frame,
             font,
-            row,
+            &row,
             20.0,
             CONTENT_X as i32,
             (ROW_Y0 + i as u32 * ROW_DY + 22) as i32,
@@ -536,6 +717,45 @@ pub fn users_rows(state: &SettingsState) -> Vec<String> {
     }
 }
 
+/// Rows for the Updates page: the real update check (cached index
+/// vs installed DB), or the load error when the check is unavailable.
+pub fn updates_rows(state: &SettingsState) -> Vec<String> {
+    match &state.updates {
+        Err(e) => vec![format!("Update check unavailable: {e}")],
+        Ok(summary) => {
+            let mut rows = vec![format!(
+                "{} updates available · {} packages installed",
+                summary.rows.len(),
+                summary.installed_count
+            )];
+            if summary.rows.is_empty() {
+                rows.push("System is up to date.".to_string());
+            }
+            for row in &summary.rows {
+                rows.push(format!(
+                    "{}: {} → {} ({})",
+                    row.name,
+                    row.installed,
+                    row.available,
+                    dracupdate_gui::human_size(row.size)
+                ));
+            }
+            rows
+        }
+    }
+}
+
+/// Rows for the About page: dracOS version, kernel, repo channel.
+pub fn about_rows(state: &SettingsState) -> Vec<String> {
+    let info = &state.about;
+    vec![
+        format!("dracOS {}", info.dracos_version),
+        format!("Kernel: {}", info.kernel),
+        format!("Repository: {} (channel {})", info.repo_base, info.channel),
+        format!("Architecture: {}", info.arch),
+    ]
+}
+
 pub fn render(state: &SettingsState, font: &fontdue::Font) -> Frame {
     render_sized(state, font, WIDTH, HEIGHT)
 }
@@ -630,6 +850,8 @@ pub fn render_sized(state: &SettingsState, font: &fontdue::Font, width: u32, hei
             Page::Display => display_rows(state),
             Page::Network => network_rows(state),
             Page::Users => users_rows(state),
+            Page::Updates => updates_rows(state),
+            Page::About => about_rows(state),
             _ => unreachable!("stub pages handled above"),
         };
         draw_text(
@@ -718,15 +940,20 @@ mod tests {
         assert!(!Page::Display.is_stub());
         assert!(!Page::Network.is_stub());
         assert!(!Page::Users.is_stub());
-        for p in [
-            Page::Sound,
-            Page::Bluetooth,
-            Page::Printers,
-            Page::Updates,
-            Page::About,
-        ] {
+        assert!(!Page::Updates.is_stub());
+        assert!(!Page::About.is_stub());
+        assert!(!Page::Updates.footer_note().is_empty());
+        assert!(!Page::About.footer_note().is_empty());
+        for p in [Page::Sound, Page::Bluetooth, Page::Printers] {
             assert!(p.is_stub(), "{} must be a stub", p.label());
             assert!(!p.stub_reason().is_empty());
+            // The reason names the missing stack.
+            assert!(
+                p.stub_reason().contains("stack in-tree yet"),
+                "{}: {}",
+                p.label(),
+                p.stub_reason()
+            );
         }
         // Every page name round-trips through from_name.
         for p in Page::ALL {
@@ -955,5 +1182,185 @@ mod tests {
         assert_eq!(frame.width, 640);
         assert_eq!(frame.height, 360);
         assert_eq!(frame.pixel(320, 4), state.theme.palette.accent.to_argb());
+    }
+
+    #[test]
+    fn rows_truncate_to_frame_width() {
+        let font = test_font();
+        // A row longer than the content width ends with an ellipsis
+        // and fits: the missing-index error that ran off the frame.
+        let long = "Update check unavailable: cannot read index /var/lib/dracpkg/indexes/stable-x86_64/index.json: No such file or directory (os error 2)";
+        let max_w = (WIDTH - CONTENT_X - 24) as f32;
+        let cut = truncate_end(&font, long, 20.0, max_w);
+        assert!(cut.ends_with('…'), "{cut}");
+        assert!(text_width(&font, &cut, 20.0) <= max_w);
+        assert!(cut.len() < long.len());
+        // A short row passes through untouched.
+        assert_eq!(
+            truncate_end(&font, "dracOS 0.1.0", 20.0, max_w),
+            "dracOS 0.1.0"
+        );
+        // The truncated row renders inside the frame: no glyph
+        // pixels in the 24 px right margin.
+        let mut state = SettingsState::fixture();
+        state.updates = Err(long.to_string());
+        state.selected = Page::Updates;
+        let frame = render(&state, &font);
+        let bg = state.theme.palette.background.to_argb();
+        assert_eq!(
+            frame.count_not_in(bg, WIDTH - 24, ROW_Y0, WIDTH, ROW_Y0 + 26),
+            0,
+            "row text leaked into the right margin"
+        );
+    }
+
+    #[test]
+    fn updates_and_about_rows_on_fixture() {
+        let mut state = SettingsState::fixture();
+        state.selected = Page::Updates;
+        let rows = updates_rows(&state);
+        assert!(
+            rows.iter()
+                .any(|r| r.contains("1 updates available · 2 packages installed")),
+            "info line: {rows:?}"
+        );
+        assert!(
+            rows.iter().any(|r| r.contains("hello-drac: 0.1.0 → 0.2.0")),
+            "update row: {rows:?}"
+        );
+        state.selected = Page::About;
+        let rows = about_rows(&state);
+        assert!(
+            rows.iter().any(|r| r == "dracOS 0.1.0"),
+            "version row: {rows:?}"
+        );
+        assert!(
+            rows.iter().any(|r| r.contains("Kernel: 6.18.65-dracos")),
+            "kernel row: {rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r.contains("dracos-repo.vercel.app (channel stable)")),
+            "repo row: {rows:?}"
+        );
+        assert!(
+            rows.iter().any(|r| r.contains("Architecture: x86_64")),
+            "arch row: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn read_system_info_fake_proc() {
+        let root = tmp_dir("dracsettings-gui-proc");
+        fs::create_dir_all(root.join("proc")).unwrap();
+        fs::write(
+            root.join("proc/version"),
+            "Linux version 6.18.65-dracos (builder@dracos) (gcc 14) #1 SMP PREEMPT\n",
+        )
+        .unwrap();
+        let info = read_system_info(&root);
+        assert_eq!(info.kernel, "6.18.65-dracos");
+        assert_eq!(info.dracos_version, DRACOS_VERSION);
+        // A missing /proc/version is an honest unknown, not a crash.
+        let info = read_system_info(&tmp_dir("dracsettings-gui-noproc"));
+        assert!(
+            info.kernel.starts_with("unknown (cannot read"),
+            "{}",
+            info.kernel
+        );
+        // A malformed first line is an honest unknown too.
+        let root2 = tmp_dir("dracsettings-gui-badproc");
+        fs::create_dir_all(root2.join("proc")).unwrap();
+        fs::write(root2.join("proc/version"), "not a kernel line\n").unwrap();
+        let info = read_system_info(&root2);
+        assert!(
+            info.kernel.starts_with("unknown (unexpected"),
+            "{}",
+            info.kernel
+        );
+    }
+
+    #[test]
+    fn read_updates_real_index_and_db() {
+        // ONE test owns $DRACPKG_STATE, so no other test can race it.
+        use dracpkg::install::{save_installed, InstallRoot, InstalledPackage};
+        use dracpkg::manifest::Arch;
+        use dracpkg::repo::{render_index, IndexPackage, RepoIndex};
+        use dracpkg::version::Version;
+
+        let state = tmp_dir("dracsettings-gui-state");
+        let root = tmp_dir("dracsettings-gui-root");
+        std::env::set_var("DRACPKG_STATE", state.to_str().unwrap());
+        // The index lives at the path the page itself computes.
+        let index_path = cached_index_path();
+        fs::create_dir_all(index_path.parent().unwrap()).unwrap();
+        let arch = Arch::parse(&arch_text()).expect("host arch must parse");
+        let index = RepoIndex {
+            repo: "dracos".to_string(),
+            channel: repo_channel(),
+            arch,
+            generated: "2026-12-01".to_string(),
+            packages: vec![
+                // Canonical (name, version) order: dracsh before
+                // hello-drac — parse_index rejects any other order.
+                IndexPackage {
+                    name: "dracsh".to_string(),
+                    version: Version::parse("0.1.0").unwrap(),
+                    arch,
+                    file: "pool/dracsh_0.1.0_x86_64.drac".to_string(),
+                    sha256: "11".repeat(32),
+                    size: 99_000,
+                },
+                IndexPackage {
+                    name: "hello-drac".to_string(),
+                    version: Version::parse("0.2.0").unwrap(),
+                    arch,
+                    file: "pool/hello-drac_0.2.0_x86_64.drac".to_string(),
+                    sha256: "00".repeat(32),
+                    size: 12_400,
+                },
+            ],
+        };
+        fs::write(&index_path, render_index(&index)).unwrap();
+        let install_root = InstallRoot::resolve_with_root(Some(root.clone()), None);
+        for (name, ver) in [("hello-drac", "0.1.0"), ("dracsh", "0.1.0")] {
+            save_installed(
+                &install_root,
+                &InstalledPackage {
+                    name: name.to_string(),
+                    version: Version::parse(ver).unwrap(),
+                    arch,
+                    group: None,
+                    depends: vec![],
+                    provides: vec![],
+                    files: vec![],
+                },
+            )
+            .unwrap();
+        }
+        let summary = read_updates(&root).expect("fixture update check must succeed");
+        assert_eq!(summary.rows.len(), 1);
+        assert_eq!(summary.rows[0].name, "hello-drac");
+        assert_eq!(summary.rows[0].installed.to_string(), "0.1.0");
+        assert_eq!(summary.rows[0].available.to_string(), "0.2.0");
+        assert_eq!(summary.installed_count, 2);
+        // `gather` wires the same check into the state (the temp
+        // root has no /proc/version, so the kernel is unknown).
+        let themes_dir = tmp_dir("dracsettings-gui-nothemes");
+        let gathered = SettingsState::gather(&themes_dir, &root);
+        let summary = gathered.updates.expect("gathered updates must succeed");
+        assert_eq!(summary.rows.len(), 1);
+        assert!(
+            gathered.about.kernel.starts_with("unknown"),
+            "{}",
+            gathered.about.kernel
+        );
+        assert_eq!(gathered.about.dracos_version, DRACOS_VERSION);
+        // A missing index is an Err the page shows, not a crash.
+        let empty_state = tmp_dir("dracsettings-gui-noindex");
+        std::env::set_var("DRACPKG_STATE", empty_state.to_str().unwrap());
+        let err = read_updates(&root).expect_err("missing index must fail");
+        assert!(!err.is_empty());
+        std::env::remove_var("DRACPKG_STATE");
     }
 }

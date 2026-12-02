@@ -1,0 +1,16 @@
+[package]
+name = "dracnotify"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "dracOS notification daemon (dracnotify) — Unix-socket protocol + on-disk notification store; std only"
+
+[lib]
+name = "dracnotify"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dracnotifyd"
+path = "src/bin/dracnotifyd.rs"
+
+[dev-dependencies]

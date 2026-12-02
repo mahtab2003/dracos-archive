@@ -18,6 +18,8 @@ dractheme = { path = "../dractheme" }
 # The ring-file records (design D5): read_records skips malformed
 # lines with a count, never fatally.
 draclog = { path = "../draclog" }
+# Local time via tzdata (Phase 13 M5 step 1b): the time column.
+dractime = { path = "../dractime" }
 # Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
 # at runtime — never embedded, never fontconfig. Same pair as the
 # greeter/lock/settings offscreen renders.
