@@ -1,0 +1,50 @@
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 17.00s
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+   Compiling drackey-gui v0.1.0 (/home/ubuntu/dracos/crates/drackey-gui)
+   Compiling dracnet-gui v0.1.0 (/home/ubuntu/dracos/crates/dracnet-gui)
+warning: variable does not need to be mutable
+   --> crates/drackey-gui/src/lib.rs:692:13
+    |
+692 | ...   let mut v = KeychainViewer::locked_viewer(theme(), Path::new("/no...
+    |           ----^
+    |           |
+    |           help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `drackey-gui` (lib test) generated 1 warning (run `cargo fix --lib -p drackey-gui --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 34.71s
+     Running unittests src/lib.rs (target/debug/build/dracbackup-gui/3f576b7256caac38/out/dracbackup_gui-3f576b7256caac38)
+
+running 12 tests
+test tests::create_stub_names_the_privileged_path ... ok
+test tests::delete_stub_names_the_snapshot ... ok
+test tests::info_line_counts_snapshots ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_on_a_non_btrfs_dir_errors_honestly ... FAILED
+test tests::readonly_flag_renders_yes_and_no ... ok
+test tests::empty_snapshot_list_renders_cleanly ... ok
+test tests::restore_stub_names_the_snapshot_and_the_privileged_path ... ok
+test tests::row_fields_come_from_the_subvolume ... ok
+test tests::rows_are_snapshots_only_sorted_by_name ... ok
+test tests::stubs_with_no_selection_say_so ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+
+failures:
+
+---- tests::load_on_a_non_btrfs_dir_errors_honestly stdout ----
+
+thread 'tests::load_on_a_non_btrfs_dir_errors_honestly' (1649888) panicked at crates/dracbackup-gui/src/lib.rs:712:9:
+assertion failed: v.info_line().contains("not a btrfs subvolume")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::load_on_a_non_btrfs_dir_errors_honestly
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.06s
+
+error: test failed, to rerun pass `-p dracbackup-gui --lib`
+P13M5-TEST-SCREEN-EXIT=101

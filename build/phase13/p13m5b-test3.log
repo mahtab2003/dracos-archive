@@ -1,0 +1,50 @@
+   Compiling dracsettings-gui v0.1.0 (/home/ubuntu/dracos/crates/dracsettings-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.57s
+     Running unittests src/lib.rs (target/debug/build/dracsettings-gui/e3b8954bf029079e/out/dracsettings_gui-e3b8954bf029079e)
+
+running 12 tests
+test tests::pages_labels_and_stub_flags ... ok
+test tests::read_network_has_loopback ... ok
+test tests::list_themes_valid_invalid_missing ... ok
+test tests::read_system_info_fake_proc ... ok
+test tests::read_updates_real_index_and_db ... ok
+test tests::read_users_fixture_root ... ok
+test tests::render_display_frame ... ok
+test tests::render_each_page_has_content ... ok
+test tests::render_error_states_are_honest ... ok
+test tests::render_network_users_rows_match_data ... ok
+test tests::updates_and_about_rows_on_fixture ... ok
+test tests::render_sized_small_frame ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.23s
+
+     Running unittests src/lib.rs (target/debug/build/dractime/8df3fb8f06ad5025/out/dractime-8df3fb8f06ad5025)
+
+running 8 tests
+test tests::civil_known_epochs ... ok
+test tests::hhmmss_local_uses_zone ... ok
+test tests::karachi_is_plus_five ... ok
+test tests::malformed_tzif_rejected ... ok
+test tests::london_dst_winter_and_summer ... ok
+test tests::rfc3339_parse ... FAILED
+test tests::resolve_via_env_and_files ... ok
+test tests::utc_zone_is_zero ... ok
+
+failures:
+
+---- tests::rfc3339_parse stdout ----
+
+thread 'tests::rfc3339_parse' (1662214) panicked at crates/dractime/src/lib.rs:694:9:
+assertion `left == right` failed
+  left: Some(1795531979)
+ right: Some(1795531920)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::rfc3339_parse
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p dractime --lib`
+P13M5B-TEST3-EXIT=101

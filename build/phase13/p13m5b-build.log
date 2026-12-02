@@ -1,0 +1,40 @@
+   Compiling dractime v0.1.0 (/home/ubuntu/dracos/crates/dractime)
+   Compiling dracnotify v0.1.0 (/home/ubuntu/dracos/crates/dracnotify)
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+   Compiling dracdesk v0.1.0 (/home/ubuntu/dracos/crates/dracdesk)
+   Compiling dracsettings-gui v0.1.0 (/home/ubuntu/dracos/crates/dracsettings-gui)
+   Compiling draclog-gui v0.1.0 (/home/ubuntu/dracos/crates/draclog-gui)
+error[E0425]: cannot find value `DEFAULT_REPO_BASE` in crate `dracpkg`
+   --> crates/dracsettings-gui/src/lib.rs:221:37
+    |
+221 |         .unwrap_or_else(|| dracpkg::DEFAULT_REPO_BASE.to_string())
+    |                                     ^^^^^^^^^^^^^^^^^ not found in `dracpkg`
+
+error[E0425]: cannot find value `DEFAULT_CHANNEL` in crate `dracpkg`
+   --> crates/dracsettings-gui/src/lib.rs:229:37
+    |
+229 |         .unwrap_or_else(|| dracpkg::DEFAULT_CHANNEL.to_string())
+    |                                     ^^^^^^^^^^^^^^^ not found in `dracpkg`
+
+error[E0425]: cannot find value `default_arch_text` in crate `dracpkg`
+   --> crates/dracsettings-gui/src/lib.rs:237:34
+    |
+237 |         .unwrap_or_else(dracpkg::default_arch_text)
+    |                                  ^^^^^^^^^^^^^^^^^ not found in `dracpkg`
+
+error[E0425]: cannot find value `DEFAULT_STATE_DIR` in crate `dracpkg`
+   --> crates/dracsettings-gui/src/lib.rs:246:51
+    |
+246 |         .unwrap_or_else(|| PathBuf::from(dracpkg::DEFAULT_STATE_DIR))
+    |                                                   ^^^^^^^^^^^^^^^^^ not found in `dracpkg`
+
+error[E0425]: cannot find value `DEFAULT_REPO_BASE` in crate `dracpkg`
+   --> crates/dracsettings-gui/src/lib.rs:441:37
+    |
+441 |                 repo_base: dracpkg::DEFAULT_REPO_BASE.to_string(),
+    |                                     ^^^^^^^^^^^^^^^^^ not found in `dracpkg`
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `dracsettings-gui` (lib) due to 5 previous errors
+warning: build failed, waiting for other jobs to finish...
+P13M5B-BUILD-EXIT=101

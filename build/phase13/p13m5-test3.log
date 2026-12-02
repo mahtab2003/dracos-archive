@@ -1,0 +1,103 @@
+P13M5-FMT2-SCREEN-EXIT=0
+   Compiling drackey-gui v0.1.0 (/home/ubuntu/dracos/crates/drackey-gui)
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+   Compiling dracnet-gui v0.1.0 (/home/ubuntu/dracos/crates/dracnet-gui)
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 35.47s
+   Compiling drackey-gui v0.1.0 (/home/ubuntu/dracos/crates/drackey-gui)
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+   Compiling dracnet-gui v0.1.0 (/home/ubuntu/dracos/crates/dracnet-gui)
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.44s
+     Running unittests src/lib.rs (target/debug/build/dracbackup-gui/3f576b7256caac38/out/dracbackup_gui-3f576b7256caac38)
+
+running 12 tests
+test tests::delete_stub_names_the_snapshot ... ok
+test tests::create_stub_names_the_privileged_path ... ok
+test tests::info_line_counts_snapshots ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_on_a_non_btrfs_dir_errors_honestly ... ok
+test tests::readonly_flag_renders_yes_and_no ... ok
+test tests::empty_snapshot_list_renders_cleanly ... ok
+test tests::restore_stub_names_the_snapshot_and_the_privileged_path ... ok
+test tests::row_fields_come_from_the_subvolume ... ok
+test tests::rows_are_snapshots_only_sorted_by_name ... ok
+test tests::stubs_with_no_selection_say_so ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.71s
+
+     Running unittests src/lib.rs (target/debug/build/drackey-gui/7451bd6fd9178ff9/out/drackey_gui-7451bd6fd9178ff9)
+
+running 14 tests
+test tests::add_stub_names_the_write_path ... ok
+test tests::corrupt_vault_stays_locked ... ok
+test tests::delete_with_no_selection_says_so ... ok
+test tests::delete_stub_names_the_entry ... ok
+test tests::locked_frame_renders_without_rows ... ok
+test tests::locked_viewer_reports_the_locked_note ... ok
+test tests::missing_vault_file_is_a_shown_error ... ok
+test tests::refresh_on_a_locked_viewer_reports_locked ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::refresh_re_reads_after_a_fixture_change ... ok
+test tests::render_draws_title_header_masked_rows_and_footer ... ok
+test tests::unlock_lists_the_entry_names ... ok
+test tests::values_never_appear_in_visible_text ... ok
+test tests::wrong_key_stays_locked_with_an_error ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 99.29s
+
+     Running unittests src/lib.rs (target/debug/build/dracnet-gui/5bf56d0a15028e5d/out/dracnet_gui-5bf56d0a15028e5d)
+
+running 13 tests
+test tests::apply_with_no_selection_says_so ... ok
+test tests::apply_stub_names_the_profile_and_the_privileged_path ... ok
+test tests::broken_profile_row_carries_its_error ... ok
+test tests::link_state_reads_live_links ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_reads_all_three_profiles_including_the_broken_one ... ok
+test tests::missing_dir_is_an_empty_list_not_a_crash ... ok
+test tests::mode_labels_are_dhcp_static_off ... ok
+test tests::refresh_re_reads_after_a_fixture_change ... ok
+test tests::refresh_without_a_dir_reports_it ... ok
+test tests::static_profile_shows_its_address_and_dns_count ... ok
+test tests::wifi_ssid_shown_and_psk_never_in_visible_text ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+
+     Running unittests src/lib.rs (target/debug/build/dracupdate-gui/1f8f3623f59264d9/out/dracupdate_gui-1f8f3623f59264d9)
+
+running 15 tests
+test tests::apply_all_with_no_updates_says_so ... ok
+test tests::apply_all_stub_names_the_privileged_path ... ok
+test tests::check_accepts_arch_all ... ok
+test tests::check_finds_the_one_update ... ok
+test tests::check_skips_same_version_and_uninstalled ... ok
+test tests::check_sorts_by_name ... ok
+test tests::empty_index_means_no_updates ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_missing_index_is_a_shown_error_not_a_crash ... ok
+test tests::check_skips_arch_mismatch ... FAILED
+test tests::load_with_no_installed_db_reports_zero_updates ... ok
+test tests::recheck_without_paths_reports_it ... ok
+test tests::load_reads_both_files_and_finds_the_update ... ok
+test tests::version_order_is_numeric_not_lexicographic ... ok
+test tests::render_draws_title_header_row_and_footer ... ok
+
+failures:
+
+---- tests::check_skips_arch_mismatch stdout ----
+
+thread 'tests::check_skips_arch_mismatch' (1652695) panicked at crates/dracupdate-gui/src/lib.rs:736:9:
+assertion failed: rows.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::check_skips_arch_mismatch
+
+test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+
+error: test failed, to rerun pass `-p dracupdate-gui --lib`
+P13M5-TEST3-SCREEN-EXIT=101

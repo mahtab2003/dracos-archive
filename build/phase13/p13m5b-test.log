@@ -1,0 +1,104 @@
+   Compiling dracsettings-gui v0.1.0 (/home/ubuntu/dracos/crates/dracsettings-gui)
+   Compiling dracdesk v0.1.0 (/home/ubuntu/dracos/crates/dracdesk)
+   Compiling draclog-gui v0.1.0 (/home/ubuntu/dracos/crates/draclog-gui)
+   Compiling dracnotify v0.1.0 (/home/ubuntu/dracos/crates/dracnotify)
+   Compiling dractime v0.1.0 (/home/ubuntu/dracos/crates/dractime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 34.58s
+     Running unittests src/lib.rs (target/debug/build/dracdesk/1c8e66a609ce9a13/out/dracdesk-1c8e66a609ce9a13)
+
+running 44 tests
+test tests::apply_key_escape_closes_and_clears ... ok
+test tests::apply_key_escape_closes_side_panel_first ... ok
+test tests::apply_key_f2_f3_toggle_and_switch_panels ... ok
+test tests::apply_key_keys_dropped_while_side_panel_open ... ok
+test tests::apply_key_return_launches_first_match ... ok
+test tests::apply_key_side_keys_ignored_when_launcher_closed ... ok
+test tests::apply_key_workspace_only_when_closed ... ok
+test tests::apply_key_types_and_filters_when_open ... ok
+test tests::clock_format_is_hh_mm ... ok
+test tests::clock_known_epochs ... ok
+test tests::clock_zone_from_env ... ok
+test tests::fixture_apps_five_with_one_skipped ... ok
+test tests::icon_for_app_icon_field_wins_when_known ... ok
+test tests::icon_for_app_maps_all_fixture_apps ... ok
+test tests::icon_for_app_unknown_app_returns_none ... ok
+test tests::launch_app_spawns_and_fails_honestly ... ok
+test tests::desktop_frame_pixels ... ok
+test tests::launcher_filtered_frame_hides_non_matches ... ok
+test tests::launcher_frame_never_paints_side_panel ... ok
+test tests::list_apps_missing_dir_is_honest ... ok
+test tests::list_apps_sorts_and_skips ... ok
+test tests::notif_add_lists_newest_first ... ok
+test tests::notif_age_text_bands ... ok
+test tests::notif_cap_evicts_oldest ... ok
+test tests::notif_dismiss_removes_and_unknown_is_noop ... ok
+test tests::launcher_frame_pixels ... ok
+test tests::notif_empty_frame_shows_empty_state ... ok
+test tests::notif_frame_pixels ... ok
+test tests::notif_store_round_trip ... ok
+test tests::panel_frame_pixels ... ok
+test tests::parse_desktop_rejects_missing_keys ... ok
+test tests::parse_desktop_valid_and_icon ... ok
+test tests::probe_brightness_present_and_absent ... ok
+test tests::probe_wifi_no_device_is_unavailable ... ok
+test tests::probe_wifi_reads_operstate ... ok
+test tests::qs_fixture_states ... ok
+test tests::panels_render_at_guest_size ... ok
+test tests::qs_frame_pixels ... ok
+test tests::search_filter_matches ... ok
+test tests::seed_fixtures_fills_centre_and_qs ... ok
+test tests::split_exec_words_and_field_codes ... ok
+test tests::truncate_str_caps_length ... ok
+test tests::workspace_switch_and_reject ... ok
+test tests::render_at_guest_size_completes ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.39s
+
+     Running unittests src/lib.rs (target/debug/build/draclog-gui/db1ba20d936a9587/out/draclog_gui-db1ba20d936a9587)
+
+running 13 tests
+test tests::filter_counts_all_info_warn_error ... ok
+test tests::follow_toggle_reloads_and_reports ... ok
+test tests::filtering_clamps_selection_into_visible_list ... ok
+test tests::frame_renders_load_error_in_accent ... ok
+test tests::info_line_names_counts_and_filter ... ok
+test tests::logger_written_log_opens ... ok
+test tests::open_missing_file_is_a_load_error_not_a_panic ... ok
+test tests::open_reads_all_levels_and_counts_skipped ... ok
+test tests::reload_picks_up_an_appended_record ... ok
+test tests::selection_clamps_and_pages ... ok
+test tests::time_of_day_extracts_hh_mm_ss ... ok
+test tests::frame_pixels_bar_title_rows_error_accent ... ok
+test tests::time_of_day_local_uses_zone ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.81s
+
+     Running unittests src/lib.rs (target/debug/build/dracnotify/08e2b41df2727a8f/out/dracnotify-08e2b41df2727a8f)
+
+running 9 tests
+test tests::command_encode_decode ... ok
+test tests::handle_command_covers_all_verbs ... ok
+test tests::record_decode_rejects_bad_lines ... ok
+test tests::record_round_trip_with_escapes ... ok
+test tests::reply_decode_rejects_malformed ... ok
+test tests::daemon_round_trip_and_persistence ... FAILED
+test tests::store_dismiss_and_clear ... ok
+test tests::store_round_trip_and_malformed_lines ... ok
+test tests::store_cap_evicts_oldest ... ok
+
+failures:
+
+---- tests::daemon_round_trip_and_persistence stdout ----
+
+thread 'tests::daemon_round_trip_and_persistence' (1660612) panicked at crates/dracnotify/src/lib.rs:799:14:
+called `Result::unwrap()` on an `Err` value: "cannot read reply: Connection reset by peer (os error 104)"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::daemon_round_trip_and_persistence
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+error: test failed, to rerun pass `-p dracnotify --lib`
+P13M5B-TEST-EXIT=101

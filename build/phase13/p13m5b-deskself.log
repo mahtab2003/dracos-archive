@@ -1,0 +1,11 @@
+DESK-SELFTEST: no apps dir at /usr/share/dracos/applications, using 7 fixture files in build/phase13/apps-fixture
+DESK-SELFTEST: apps=5 skipped=2 clock=00:06 workspace=1
+DESK-FRAME-OK desktop -> build/phase13/frame-m1-desktop.png
+DESK-FRAME-OK launcher -> build/phase13/frame-m1-launcher.png
+DESK-FRAME-OK launcher-filtered -> build/phase13/frame-m1-launcher-filtered.png
+DESK-FRAME-OK notifications -> build/phase13/frame-m2-notifications.png
+DESK-FRAME-OK notifications-empty -> build/phase13/frame-m2-notifications-empty.png
+DESK-FRAME-OK quicksettings -> build/phase13/frame-m2-quicksettings.png
+DESK-SELFTEST: notifications=3 wifi=On brightness=Some(80)
+DESK-SELFTEST-OK
+P13M5B-DESKSELF-EXIT=0

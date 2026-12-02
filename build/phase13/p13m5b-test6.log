@@ -1,0 +1,22 @@
+   Compiling dracsettings-gui v0.1.0 (/home/ubuntu/dracos/crates/dracsettings-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.73s
+     Running unittests src/lib.rs (target/debug/build/dracsettings-gui/e3b8954bf029079e/out/dracsettings_gui-e3b8954bf029079e)
+
+running 13 tests
+test tests::pages_labels_and_stub_flags ... ok
+test tests::read_network_has_loopback ... ok
+test tests::list_themes_valid_invalid_missing ... ok
+test tests::read_system_info_fake_proc ... ok
+test tests::read_updates_real_index_and_db ... ok
+test tests::read_users_fixture_root ... ok
+test tests::render_display_frame ... ok
+test tests::render_each_page_has_content ... ok
+test tests::render_error_states_are_honest ... ok
+test tests::render_network_users_rows_match_data ... ok
+test tests::render_sized_small_frame ... ok
+test tests::updates_and_about_rows_on_fixture ... ok
+test tests::rows_truncate_to_frame_width ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.75s
+
+P13M5B-TEST6-EXIT=0

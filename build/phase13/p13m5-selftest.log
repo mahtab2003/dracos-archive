@@ -1,0 +1,20 @@
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.34s
+UPDATE-SELFTEST: load 1 info=1 updates available · 1 packages up to date
+UPDATE-FRAME-OK list -> build/phase13/frame-m5a-update-list.png
+UPDATE-FRAME-OK apply-stub -> build/phase13/frame-m5a-update-apply.png
+UPDATE-SELFTEST-OK
+BACKUP-SELFTEST: load 3 info=3 snapshots
+BACKUP-FRAME-OK list -> build/phase13/frame-m5b-backup-list.png
+BACKUP-FRAME-OK restore-stub -> build/phase13/frame-m5b-backup-restore.png
+BACKUP-SELFTEST-OK
+KEYCHAIN-FRAME-OK locked -> build/phase13/frame-m5c-keychain-locked.png
+KEYCHAIN-SELFTEST: unlock 3 info=3 entries
+KEYCHAIN-FRAME-OK unlocked -> build/phase13/frame-m5c-keychain-unlocked.png
+KEYCHAIN-FRAME-OK delete-stub -> build/phase13/frame-m5c-keychain-delete.png
+KEYCHAIN-SELFTEST-OK
+NET-SELFTEST: load 3 info=3 profiles · 0 interfaces
+NET-FRAME-OK list -> build/phase13/frame-m5d-net-list.png
+NET-FRAME-OK apply-stub -> build/phase13/frame-m5d-net-apply.png
+NET-SELFTEST-OK
+P13M5-SELFTEST-SCREEN-EXIT=0

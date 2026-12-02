@@ -1,0 +1,178 @@
+Diff in /home/ubuntu/dracos/crates/dracdesk/src/lib.rs:332:
+         let records: Vec<dracnotify::Notification> = self
+             .items
+             .iter()
+[31m-            .map(|n| {
+[m[31m-                dracnotify::Notification::new(n.id, &n.app, &n.title, &n.body, n.received_at)
+[m[31m-            })
+[m[32m+            .map(|n| dracnotify::Notification::new(n.id, &n.app, &n.title, &n.body, n.received_at))
+[m             .collect();
+         dracnotify::NotificationStore::new(path).save(&records)
+     }
+Diff in /home/ubuntu/dracos/crates/dracdesk/src/lib.rs:2164:
+         let empty = NotificationCentre::load_from_store(&path);
+         assert_eq!(empty.count(), 0);
+         let mut c = NotificationCentre::new();
+[31m-        c.add_at("Software Centre", "Updates available", "3 updates ready.", 1000);
+[m[32m+        c.add_at(
+[m[32m+            "Software Centre",
+[m[32m+            "Updates available",
+[m[32m+            "3 updates ready.",
+[m[32m+            1000,
+[m[32m+        );
+[m         c.add_at("Files", "USB\tplugged\nin", "body with\ttab", 2000);
+         c.save_to_store(&path).expect("save must work");
+         // Reload: same items, same ids, next id follows the max.
+Diff in /home/ubuntu/dracos/crates/dracdesk/src/lib.rs:2209:
+         // The clock itself is the local HH:MM — Karachi is UTC+5,
+         // so it differs from the UTC clock by exactly 5 hours.
+         let utc = clock_utc_now();
+[31m-        let (uh, um) = (utc[..2].parse::<i64>().unwrap(), utc[3..].parse::<i64>().unwrap());
+[m[32m+        let (uh, um) = (
+[m[32m+            utc[..2].parse::<i64>().unwrap(),
+[m[32m+            utc[3..].parse::<i64>().unwrap(),
+[m[32m+        );
+[m         let (lh, lm) = (
+             state.clock[..2].parse::<i64>().unwrap(),
+             state.clock[3..].parse::<i64>().unwrap(),
+Diff in /home/ubuntu/dracos/crates/dracnotify/src/lib.rs:128:
+ pub fn decode_record(line: &str) -> Result<Notification, String> {
+     let parts: Vec<&str> = line.split('\t').collect();
+     if parts.len() != 5 {
+[31m-        return Err(format!(
+[m[31m-            "record has {} fields, expected 5",
+[m[31m-            parts.len()
+[m[31m-        ));
+[m[32m+        return Err(format!("record has {} fields, expected 5", parts.len()));
+[m     }
+     let id: u64 = parts[0]
+         .parse()
+Diff in /home/ubuntu/dracos/crates/dracnotify/src/lib.rs:481:
+                 return Err("reply line exceeds the 64 KiB cap".to_string());
+             }
+             let line = line.trim_end_matches(['\r', '\n']).to_string();
+[31m-            let is_list_head = lines.is_empty()
+[m[31m-                && matches!(cmd, Command::List)
+[m[31m-                && line.starts_with("OK ");
+[m[32m+            let is_list_head =
+[m[32m+                lines.is_empty() && matches!(cmd, Command::List) && line.starts_with("OK ");
+[m             lines.push(line);
+             if is_list_head {
+                 continue; // record lines + END follow
+Diff in /home/ubuntu/dracos/crates/dracnotify/src/lib.rs:523:
+     }
+     if let Some(parent) = socket_path.parent() {
+         if !parent.as_os_str().is_empty() {
+[31m-            fs::create_dir_all(parent).map_err(|e| {
+[m[31m-                format!("cannot create socket dir {}: {e}", parent.display())
+[m[31m-            })?;
+[m[32m+            fs::create_dir_all(parent)
+[m[32m+                .map_err(|e| format!("cannot create socket dir {}: {e}", parent.display()))?;
+[m         }
+     }
+     let listener = UnixListener::bind(socket_path)
+Diff in /home/ubuntu/dracos/crates/dracnotify/src/lib.rs:751:
+     fn reply_decode_rejects_malformed() {
+         assert!(decode_reply(&[]).is_err());
+         assert!(decode_reply(&["WAT".to_string()]).is_err());
+[31m-        assert_eq!(
+[m[31m-            decode_reply(&["PONG".to_string()]).unwrap(),
+[m[31m-            Reply::Pong
+[m[31m-        );
+[m[32m+        assert_eq!(decode_reply(&["PONG".to_string()]).unwrap(), Reply::Pong);
+[m         assert_eq!(decode_reply(&["OK".to_string()]).unwrap(), Reply::Ok);
+[31m-        assert_eq!(
+[m[31m-            decode_reply(&["OK 5".to_string()]).unwrap(),
+[m[31m-            Reply::OkId(5)
+[m[31m-        );
+[m[32m+        assert_eq!(decode_reply(&["OK 5".to_string()]).unwrap(), Reply::OkId(5));
+[m         assert_eq!(
+             decode_reply(&["ERR boom".to_string()]).unwrap(),
+             Reply::Err("boom".to_string())
+Diff in /home/ubuntu/dracos/crates/dracsettings-gui/src/lib.rs:104:
+             Page::Display => "Read-only in this milestone: theme switching is not applied yet.",
+             Page::Network => "Read-only in this milestone: network changes are not applied here.",
+             Page::Users => "Read-only in this milestone: user changes are not applied here.",
+[31m-            Page::Updates => "Read-only in this milestone: apply updates from the Update Manager app.",
+[m[32m+            Page::Updates => {
+[m[32m+                "Read-only in this milestone: apply updates from the Update Manager app."
+[m[32m+            }
+[m             Page::About => "Read-only in this milestone: system information only.",
+             _ => "",
+         }
+Diff in /home/ubuntu/dracos/crates/dracsettings-gui/src/lib.rs:1163:
+             "info line: {rows:?}"
+         );
+         assert!(
+[31m-            rows.iter()
+[m[31m-                .any(|r| r.contains("hello-drac: 0.1.0 → 0.2.0")),
+[m[32m+            rows.iter().any(|r| r.contains("hello-drac: 0.1.0 → 0.2.0")),
+[m             "update row: {rows:?}"
+         );
+         state.selected = Page::About;
+Diff in /home/ubuntu/dracos/crates/dracsettings-gui/src/lib.rs:1202:
+         assert_eq!(info.dracos_version, DRACOS_VERSION);
+         // A missing /proc/version is an honest unknown, not a crash.
+         let info = read_system_info(&tmp_dir("dracsettings-gui-noproc"));
+[31m-        assert!(info.kernel.starts_with("unknown (cannot read"), "{}", info.kernel);
+[m[32m+        assert!(
+[m[32m+            info.kernel.starts_with("unknown (cannot read"),
+[m[32m+            "{}",
+[m[32m+            info.kernel
+[m[32m+        );
+[m         // A malformed first line is an honest unknown too.
+         let root2 = tmp_dir("dracsettings-gui-badproc");
+         fs::create_dir_all(root2.join("proc")).unwrap();
+Diff in /home/ubuntu/dracos/crates/dracsettings-gui/src/lib.rs:1209:
+         fs::write(root2.join("proc/version"), "not a kernel line\n").unwrap();
+         let info = read_system_info(&root2);
+[31m-        assert!(info.kernel.starts_with("unknown (unexpected"), "{}", info.kernel);
+[m[32m+        assert!(
+[m[32m+            info.kernel.starts_with("unknown (unexpected"),
+[m[32m+            "{}",
+[m[32m+            info.kernel
+[m[32m+        );
+[m     }
+ 
+     #[test]
+Diff in /home/ubuntu/dracos/crates/dracsettings-gui/src/lib.rs:1281:
+         let gathered = SettingsState::gather(&themes_dir, &root);
+         let summary = gathered.updates.expect("gathered updates must succeed");
+         assert_eq!(summary.rows.len(), 1);
+[31m-        assert!(gathered.about.kernel.starts_with("unknown"), "{}", gathered.about.kernel);
+[m[32m+        assert!(
+[m[32m+            gathered.about.kernel.starts_with("unknown"),
+[m[32m+            "{}",
+[m[32m+            gathered.about.kernel
+[m[32m+        );
+[m         assert_eq!(gathered.about.dracos_version, DRACOS_VERSION);
+         // A missing index is an Err the page shows, not a crash.
+         let empty_state = tmp_dir("dracsettings-gui-noindex");
+Diff in /home/ubuntu/dracos/crates/dractime/src/lib.rs:80:
+ 
+     /// Parse a TZif file from disk.
+     pub fn from_file(path: &Path) -> Result<Zone, String> {
+[31m-        let bytes =
+[m[31m-            fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+[m[32m+        let bytes = fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+[m         Zone::from_bytes(&bytes, None)
+     }
+ 
+Diff in /home/ubuntu/dracos/crates/dractime/src/lib.rs:507:
+     if !valid_zone_name(name) {
+         return None;
+     }
+[31m-    Zone::from_file(&dir.join(name))
+[m[31m-        .ok()
+[m[31m-        .map(|mut z| {
+[m[31m-            z.name = Some(name.to_string());
+[m[31m-            z
+[m[31m-        })
+[m[32m+    Zone::from_file(&dir.join(name)).ok().map(|mut z| {
+[m[32m+        z.name = Some(name.to_string());
+[m[32m+        z
+[m[32m+    })
+[m }
+ 
+ /// Resolve the system zone: `$DRACOS_TZ` first, then
+P13M5B-FMT-EXIT=1

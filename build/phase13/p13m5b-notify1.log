@@ -1,0 +1,36 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/build/dracnotify/08e2b41df2727a8f/out/dracnotify-08e2b41df2727a8f)
+
+running 1 test
+
+thread 'tests::daemon_round_trip_and_persistence' (1660981) panicked at crates/dracnotify/src/lib.rs:799:14:
+called `Result::unwrap()` on an `Err` value: "cannot send command: Broken pipe (os error 32)"
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/std/src/panicking.rs:676:5
+   1: core::panicking::panic_fmt
+             at /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/panicking.rs:80:14
+   2: core::result::unwrap_failed
+             at /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/result.rs:1870:5
+   3: <core::result::Result<dracnotify::Reply, alloc::string::String>>::unwrap
+             at /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/result.rs:1232:23
+   4: dracnotify::tests::daemon_round_trip_and_persistence
+             at ./src/lib.rs:799:14
+   5: dracnotify::tests::daemon_round_trip_and_persistence::{closure#0}
+             at ./src/lib.rs:771:43
+   6: <dracnotify::tests::daemon_round_trip_and_persistence::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/ops/function.rs:250:5
+   7: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/0ef1bc386059596dada8fb65b50425aab2ea637a/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+test tests::daemon_round_trip_and_persistence ... FAILED
+
+failures:
+
+failures:
+    tests::daemon_round_trip_and_persistence
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p dracnotify --lib`
+P13M5B-NOTIFY1-EXIT=101

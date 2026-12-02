@@ -1,0 +1,5 @@
+LOG-SELFTEST: open /tmp/draclog-gui-selftest/dracinit.log info=32 records · 1 skipped · filter: all
+LOG-FRAME-OK all -> build/phase13/frame-m4b-log-all.png
+LOG-FRAME-OK errors -> build/phase13/frame-m4b-log-errors.png
+LOG-SELFTEST-OK
+P13M5B-LOGSELF-EXIT=0

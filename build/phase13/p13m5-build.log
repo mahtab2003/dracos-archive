@@ -1,0 +1,15 @@
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+   Compiling dracnet-gui v0.1.0 (/home/ubuntu/dracos/crates/dracnet-gui)
+   Compiling drackey-gui v0.1.0 (/home/ubuntu/dracos/crates/drackey-gui)
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+warning: unused import: `IndexPackage`
+  --> crates/dracupdate-gui/src/lib.rs:26:34
+   |
+26 | use dracpkg::repo::{parse_index, IndexPackage, RepoIndex};
+   |                                  ^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `dracupdate-gui` (lib) generated 1 warning (run `cargo fix --lib -p dracupdate-gui` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 57.01s
+P13M5-BUILD-SCREEN-EXIT=0

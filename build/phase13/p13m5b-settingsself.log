@@ -1,0 +1,11 @@
+SETTINGS-SELFTEST: themes=0 skipped=0 network=ok (5 links) users=ERR cannot open account database: cannot lock account database ("/etc/.pwd.lock"): Permission denied (os error 13)
+SETTINGS-PAGE-OK Display -> build/phase13/frame-m6-settings-display.png
+SETTINGS-PAGE-OK Network -> build/phase13/frame-m6-settings-network.png
+SETTINGS-PAGE-OK Users -> build/phase13/frame-m6-settings-users.png
+SETTINGS-PAGE-OK Sound -> build/phase13/frame-m6-settings-sound.png
+SETTINGS-PAGE-OK Bluetooth -> build/phase13/frame-m6-settings-bluetooth.png
+SETTINGS-PAGE-OK Printers -> build/phase13/frame-m6-settings-printers.png
+SETTINGS-PAGE-OK Updates -> build/phase13/frame-m6-settings-updates.png
+SETTINGS-PAGE-OK About -> build/phase13/frame-m6-settings-about.png
+SETTINGS-SELFTEST-OK
+P13M5B-SETTINGSSELF-EXIT=0

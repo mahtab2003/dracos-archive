@@ -1,0 +1,448 @@
+Diff in /home/ubuntu/dracos/crates/dracbackup-gui/src/lib.rs:590:
+         dir
+     }
+ 
+[31m-    fn info(name: &str, generation: u64, readonly: bool, is_snapshot: bool, uuid0: u8) -> SubvolInfo {
+[m[32m+    fn info(
+[m[32m+        name: &str,
+[m[32m+        generation: u64,
+[m[32m+        readonly: bool,
+[m[32m+        is_snapshot: bool,
+[m[32m+        uuid0: u8,
+[m[32m+    ) -> SubvolInfo {
+[m         let mut uuid = [0u8; 16];
+         uuid[0] = uuid0;
+         SubvolInfo {
+Diff in /home/ubuntu/dracos/crates/dracbackup-gui/src/lib.rs:671:
+         v.apply_key(BackupKey::Down);
+         assert_eq!(v.selected_row().unwrap().name, "@2026-12-01");
+         v.apply_key(BackupKey::Restore);
+[31m-        assert!(v.status.contains("Restore @2026-12-01: not yet implemented"));
+[m[32m+        assert!(v
+[m[32m+            .status
+[m[32m+            .contains("Restore @2026-12-01: not yet implemented"));
+[m         assert!(v.status.contains("dracdisk snapshot rollback as root"));
+         assert!(v.status.contains("confirmation"));
+     }
+Diff in /home/ubuntu/dracos/crates/dracbackup-gui/src/lib.rs:755:
+         assert!(frame.count_not_in(bg, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + 3 * ROW_H) > 0);
+         // Selected row 0 field fill.
+         assert!(frame.count_in(field, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + ROW_H) > 1000);
+[31m-        assert!(frame.count_not_in(bg, CONTENT_X, FOOTER_Y as u32 - 16, 1256, FOOTER_Y as u32 + 4) > 0);
+[m[32m+        assert!(
+[m[32m+            frame.count_not_in(
+[m[32m+                bg,
+[m[32m+                CONTENT_X,
+[m[32m+                FOOTER_Y as u32 - 16,
+[m[32m+                1256,
+[m[32m+                FOOTER_Y as u32 + 4
+[m[32m+            ) > 0
+[m[32m+        );
+[m     }
+ }
+ 
+Diff in /home/ubuntu/dracos/crates/drackey-gui/src/lib.rs:416:
+     render_sized(viewer, font, WIDTH, HEIGHT)
+ }
+ 
+[31m-pub fn render_sized(viewer: &KeychainViewer, font: &fontdue::Font, width: u32, height: u32) -> Frame {
+[m[32m+pub fn render_sized(
+[m[32m+    viewer: &KeychainViewer,
+[m[32m+    font: &fontdue::Font,
+[m[32m+    width: u32,
+[m[32m+    height: u32,
+[m[32m+) -> Frame {
+[m     let p = &viewer.theme.palette;
+     let bg = p.background.to_argb();
+     let text = p.text.to_argb();
+Diff in /home/ubuntu/dracos/crates/drackey-gui/src/lib.rs:460:
+ 
+     // Column header (only when unlocked — a locked vault has no rows).
+     if !viewer.locked {
+[31m-        draw_text(
+[m[31m-            &mut frame,
+[m[31m-            font,
+[m[31m-            "ENTRY",
+[m[31m-            18.0,
+[m[31m-            COL_ENTRY,
+[m[31m-            HEADER_Y,
+[m[31m-            muted,
+[m[31m-        );
+[m[31m-        draw_text(
+[m[31m-            &mut frame,
+[m[31m-            font,
+[m[31m-            "VALUE",
+[m[31m-            18.0,
+[m[31m-            COL_VALUE,
+[m[31m-            HEADER_Y,
+[m[31m-            muted,
+[m[31m-        );
+[m[32m+        draw_text(&mut frame, font, "ENTRY", 18.0, COL_ENTRY, HEADER_Y, muted);
+[m[32m+        draw_text(&mut frame, font, "VALUE", 18.0, COL_VALUE, HEADER_Y, muted);
+[m     }
+ 
+     // Entry rows: name + the mask, never the value.
+Diff in /home/ubuntu/dracos/crates/drackey-gui/src/lib.rs:494:
+             fill_rect(&mut frame, CONTENT_X, y0, CONTENT_X + 4, y1, accent);
+         }
+         let baseline = (y0 + 19) as i32;
+[31m-        let name = truncate_end(
+[m[31m-            font,
+[m[31m-            &entry.name,
+[m[31m-            18.0,
+[m[31m-            (COL_VALUE - COL_ENTRY - 8) as f32,
+[m[31m-        );
+[m[32m+        let name = truncate_end(font, &entry.name, 18.0, (COL_VALUE - COL_ENTRY - 8) as f32);
+[m         draw_text(
+             &mut frame,
+             font,
+Diff in /home/ubuntu/dracos/crates/drackey-gui/src/lib.rs:510:
+             if idx == viewer.selected { accent } else { text },
+         );
+         draw_text(
+[31m-            &mut frame,
+[m[31m-            font,
+[m[31m-            VALUE_MASK,
+[m[31m-            18.0,
+[m[31m-            COL_VALUE,
+[m[31m-            baseline,
+[m[31m-            muted,
+[m[32m+            &mut frame, font, VALUE_MASK, 18.0, COL_VALUE, baseline, muted,
+[m         );
+     }
+ 
+Diff in /home/ubuntu/dracos/crates/drackey-gui/src/lib.rs:658:
+         assert!(v.locked);
+         assert_eq!(v.entry_count(), 0);
+         assert!(v.load_error.is_some());
+[31m-        assert!(v.load_error.as_ref().unwrap().contains("authentication failed"));
+[m[32m+        assert!(v
+[m[32m+            .load_error
+[m[32m+            .as_ref()
+[m[32m+            .unwrap()
+[m[32m+            .contains("authentication failed"));
+[m         let _ = fs::remove_dir_all(&dir);
+     }
+ 
+Diff in /home/ubuntu/dracos/crates/drackey-gui/src/lib.rs:796:
+         assert!(frame.count_in(field, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + ROW_H) > 1000);
+         // The mask column is drawn (bullets at COL_VALUE).
+         assert!(frame.count_not_in(bg, COL_VALUE as u32, LIST_Y0, 600, LIST_Y0 + ROW_H) > 0);
+[31m-        assert!(frame.count_not_in(bg, CONTENT_X, FOOTER_Y as u32 - 16, 1256, FOOTER_Y as u32 + 4) > 0);
+[m[32m+        assert!(
+[m[32m+            frame.count_not_in(
+[m[32m+                bg,
+[m[32m+                CONTENT_X,
+[m[32m+                FOOTER_Y as u32 - 16,
+[m[32m+                1256,
+[m[32m+                FOOTER_Y as u32 + 4
+[m[32m+            ) > 0
+[m[32m+        );
+[m         let _ = fs::remove_dir_all(&dir);
+     }
+ 
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/lib.rs:287:
+         if let Some(e) = &self.load_error {
+             return e.clone();
+         }
+[31m-        format!("{} profiles · {} interfaces", self.rows.len(), self.links.len())
+[m[32m+        format!(
+[m[32m+            "{} profiles · {} interfaces",
+[m[32m+            self.rows.len(),
+[m[32m+            self.links.len()
+[m[32m+        )
+[m     }
+ 
+     pub fn footer_line(&self) -> String {
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/lib.rs:473:
+     render_sized(viewer, font, WIDTH, HEIGHT)
+ }
+ 
+[31m-pub fn render_sized(viewer: &NetworkViewer, font: &fontdue::Font, width: u32, height: u32) -> Frame {
+[m[32m+pub fn render_sized(
+[m[32m+    viewer: &NetworkViewer,
+[m[32m+    font: &fontdue::Font,
+[m[32m+    width: u32,
+[m[32m+    height: u32,
+[m[32m+) -> Frame {
+[m     let p = &viewer.theme.palette;
+     let bg = p.background.to_argb();
+     let text = p.text.to_argb();
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/lib.rs:586:
+         if let Some(e) = &nrow.error {
+             // A broken profile: the error replaces the columns.
+             let shown = truncate_end(font, e, 18.0, (1256 - COL_INTERFACE) as f32);
+[31m-            draw_text(&mut frame, font, &shown, 18.0, COL_INTERFACE, baseline, accent);
+[m[32m+            draw_text(
+[m[32m+                &mut frame,
+[m[32m+                font,
+[m[32m+                &shown,
+[m[32m+                18.0,
+[m[32m+                COL_INTERFACE,
+[m[32m+                baseline,
+[m[32m+                accent,
+[m[32m+            );
+[m             continue;
+         }
+         draw_text(
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/lib.rs:728:
+         v.load(&dir);
+         let row = &v.rows[0];
+         assert!(row.error.is_some());
+[31m-        assert!(row.error.as_ref().unwrap().contains("unknown key 'bogus-key'"));
+[m[32m+        assert!(row
+[m[32m+            .error
+[m[32m+            .as_ref()
+[m[32m+            .unwrap()
+[m[32m+            .contains("unknown key 'bogus-key'"));
+[m         assert_eq!(row.mode, None);
+         let _ = fs::remove_dir_all(&dir);
+     }
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/lib.rs:815:
+         let mut v = NetworkViewer::new(theme());
+         v.load(&dir);
+         assert_eq!(v.profile_count(), 3);
+[31m-        fs::write(
+[m[31m-            dir.join("guest.conf"),
+[m[31m-            "interface=wlan1\nmode=off\n",
+[m[31m-        )
+[m[31m-        .unwrap();
+[m[32m+        fs::write(dir.join("guest.conf"), "interface=wlan1\nmode=off\n").unwrap();
+[m         v.apply_key(NetKey::Refresh);
+         assert_eq!(v.profile_count(), 4);
+         assert!(v.status.contains("refreshed"));
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/lib.rs:885:
+         assert!(frame.count_in(field, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + ROW_H) > 1000);
+         // The broken row (row 0) is drawn in accent.
+         assert!(frame.count_in(accent, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + ROW_H) > 0);
+[31m-        assert!(frame.count_not_in(bg, CONTENT_X, FOOTER_Y as u32 - 16, 1256, FOOTER_Y as u32 + 4) > 0);
+[m[32m+        assert!(
+[m[32m+            frame.count_not_in(
+[m[32m+                bg,
+[m[32m+                CONTENT_X,
+[m[32m+                FOOTER_Y as u32 - 16,
+[m[32m+                1256,
+[m[32m+                FOOTER_Y as u32 + 4
+[m[32m+            ) > 0
+[m[32m+        );
+[m         let _ = fs::remove_dir_all(&dir);
+     }
+ }
+Diff in /home/ubuntu/dracos/crates/dracnet-gui/src/main.rs:175:
+         ));
+     }
+     viewer.apply_key(NetKey::Apply);
+[31m-    if !viewer.status.contains("Apply home-wifi: not yet implemented") {
+[m[32m+    if !viewer
+[m[32m+        .status
+[m[32m+        .contains("Apply home-wifi: not yet implemented")
+[m[32m+    {
+[m         return fail(&format!("apply stub status wrong: {}", viewer.status));
+     }
+     let frame = render(&viewer, &font);
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:253:
+             }
+             UpdateKey::Recheck => {
+                 // Re-read both files (the remembered paths).
+[31m-                if let (Some(index_path), Some(root)) =
+[m[31m-                    (self.index_path.clone(), self.root.clone())
+[m[32m+                if let (Some(index_path), Some(root)) = (self.index_path.clone(), self.root.clone())
+[m                 {
+                     self.load(&index_path, &root);
+                 } else {
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:466:
+     render_sized(manager, font, WIDTH, HEIGHT)
+ }
+ 
+[31m-pub fn render_sized(manager: &UpdateManager, font: &fontdue::Font, width: u32, height: u32) -> Frame {
+[m[32m+pub fn render_sized(
+[m[32m+    manager: &UpdateManager,
+[m[32m+    font: &fontdue::Font,
+[m[32m+    width: u32,
+[m[32m+    height: u32,
+[m[32m+) -> Frame {
+[m     let p = &manager.theme.palette;
+     let bg = p.background.to_argb();
+     let text = p.text.to_argb();
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:510:
+ 
+     // Column header.
+     draw_text(
+[31m-        &mut frame, font, "PACKAGE", 18.0, COL_PACKAGE, HEADER_Y, muted,
+[m[32m+        &mut frame,
+[m[32m+        font,
+[m[32m+        "PACKAGE",
+[m[32m+        18.0,
+[m[32m+        COL_PACKAGE,
+[m[32m+        HEADER_Y,
+[m[32m+        muted,
+[m     );
+     draw_text(
+         &mut frame,
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:559:
+             18.0,
+             COL_PACKAGE,
+             baseline,
+[31m-            if idx == manager.selected { accent } else { text },
+[m[32m+            if idx == manager.selected {
+[m[32m+                accent
+[m[32m+            } else {
+[m[32m+                text
+[m[32m+            },
+[m         );
+         draw_text(
+             &mut frame,
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:755:
+                 index_pkg("alpha", "2.0.0", 100),
+             ],
+         };
+[31m-        let installed = vec![installed_pkg("zebra", "1.0.0"), installed_pkg("alpha", "1.0.0")];
+[m[32m+        let installed = vec![
+[m[32m+            installed_pkg("zebra", "1.0.0"),
+[m[32m+            installed_pkg("alpha", "1.0.0"),
+[m[32m+        ];
+[m         let rows = check_updates(&index, &installed);
+         assert_eq!(rows[0].name, "alpha");
+         assert_eq!(rows[1].name, "zebra");
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:883:
+         assert!(frame.count_in(field, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + ROW_H) > 1000);
+         // The update name is drawn in accent on the selected row.
+         assert!(frame.count_not_in(bg, COL_PACKAGE as u32, LIST_Y0, 400, LIST_Y0 + ROW_H) > 0);
+[31m-        assert!(frame.count_not_in(bg, CONTENT_X, FOOTER_Y as u32 - 16, 1256, FOOTER_Y as u32 + 4) > 0);
+[m[32m+        assert!(
+[m[32m+            frame.count_not_in(
+[m[32m+                bg,
+[m[32m+                CONTENT_X,
+[m[32m+                FOOTER_Y as u32 - 16,
+[m[32m+                1256,
+[m[32m+                FOOTER_Y as u32 + 4
+[m[32m+            ) > 0
+[m[32m+        );
+[m     }
+ }
+ 
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/main.rs:12:
+ use dracpkg::manifest::Arch;
+ use dracpkg::repo::{render_index, IndexPackage, RepoIndex};
+ use dracpkg::version::Version;
+[32m+use dractheme::Theme;
+[m use dracupdate_gui::{
+     default_font_path, load_font, render, UpdateKey, UpdateManager, CONTENT_X, FOOTER_Y, LIST_Y0,
+     ROW_H,
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/main.rs:18:
+ };
+[31m-use dractheme::Theme;
+[m use image::{ImageBuffer, Rgba};
+ use std::fs;
+ use std::path::{Path, PathBuf};
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/main.rs:197:
+     // Frame 2: the Apply key (the honest stub — status names the
+     // privileged path, nothing written).
+     manager.apply_key(UpdateKey::ApplyAll);
+[31m-    if !manager.status.contains("Apply 1 updates: not yet implemented") {
+[m[32m+    if !manager
+[m[32m+        .status
+[m[32m+        .contains("Apply 1 updates: not yet implemented")
+[m[32m+    {
+[m         return fail(&format!("apply stub status wrong: {}", manager.status));
+     }
+     let frame = render(&manager, &font);
+P13M5-FMT-SCREEN-EXIT=1
+   Compiling drackey-gui v0.1.0 (/home/ubuntu/dracos/crates/drackey-gui)
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 17.12s
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+   Compiling drackey-gui v0.1.0 (/home/ubuntu/dracos/crates/drackey-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.13s
+     Running unittests src/lib.rs (target/debug/build/dracbackup-gui/3f576b7256caac38/out/dracbackup_gui-3f576b7256caac38)
+
+running 12 tests
+test tests::create_stub_names_the_privileged_path ... ok
+test tests::delete_stub_names_the_snapshot ... ok
+test tests::info_line_counts_snapshots ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_on_a_non_btrfs_dir_errors_honestly ... ok
+test tests::readonly_flag_renders_yes_and_no ... ok
+test tests::empty_snapshot_list_renders_cleanly ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+test tests::restore_stub_names_the_snapshot_and_the_privileged_path ... ok
+test tests::row_fields_come_from_the_subvolume ... ok
+test tests::rows_are_snapshots_only_sorted_by_name ... ok
+test tests::stubs_with_no_selection_say_so ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.96s
+
+     Running unittests src/lib.rs (target/debug/build/drackey-gui/7451bd6fd9178ff9/out/drackey_gui-7451bd6fd9178ff9)
+
+running 14 tests
+test tests::add_stub_names_the_write_path ... ok
+test tests::delete_stub_names_the_entry ... ok
+test tests::delete_with_no_selection_says_so ... ok
+test tests::corrupt_vault_stays_locked ... ok
+test tests::locked_frame_renders_without_rows ... ok
+test tests::locked_viewer_reports_the_locked_note ... ok
+test tests::missing_vault_file_is_a_shown_error ... ok
+test tests::refresh_on_a_locked_viewer_reports_locked ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::refresh_re_reads_after_a_fixture_change ... ok
+test tests::render_draws_title_header_masked_rows_and_footer ... ok
+test tests::unlock_lists_the_entry_names ... ok
+test tests::values_never_appear_in_visible_text ... ok
+test tests::wrong_key_stays_locked_with_an_error ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 88.22s
+
+     Running unittests src/lib.rs (target/debug/build/dracnet-gui/5bf56d0a15028e5d/out/dracnet_gui-5bf56d0a15028e5d)
+
+running 13 tests
+test tests::apply_with_no_selection_says_so ... ok
+test tests::apply_stub_names_the_profile_and_the_privileged_path ... ok
+test tests::broken_profile_row_carries_its_error ... ok
+test tests::link_state_reads_live_links ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::missing_dir_is_an_empty_list_not_a_crash ... ok
+test tests::mode_labels_are_dhcp_static_off ... ok
+test tests::load_reads_all_three_profiles_including_the_broken_one ... ok
+test tests::refresh_without_a_dir_reports_it ... ok
+test tests::refresh_re_reads_after_a_fixture_change ... ok
+test tests::static_profile_shows_its_address_and_dns_count ... ok
+test tests::wifi_ssid_shown_and_psk_never_in_visible_text ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+
+     Running unittests src/lib.rs (target/debug/build/dracupdate-gui/1f8f3623f59264d9/out/dracupdate_gui-1f8f3623f59264d9)
+
+running 15 tests
+test tests::apply_all_with_no_updates_says_so ... ok
+test tests::apply_all_stub_names_the_privileged_path ... ok
+test tests::check_finds_the_one_update ... ok
+test tests::check_accepts_arch_all ... ok
+test tests::check_skips_same_version_and_uninstalled ... ok
+test tests::check_skips_arch_mismatch ... ok
+test tests::check_sorts_by_name ... ok
+test tests::empty_index_means_no_updates ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_missing_index_is_a_shown_error_not_a_crash ... ok
+test tests::load_with_no_installed_db_reports_zero_updates ... ok
+test tests::recheck_without_paths_reports_it ... ok
+test tests::load_reads_both_files_and_finds_the_update ... FAILED
+test tests::version_order_is_numeric_not_lexicographic ... ok
+test tests::render_draws_title_header_row_and_footer ... ok
+
+failures:
+
+---- tests::load_reads_both_files_and_finds_the_update stdout ----
+
+thread 'tests::load_reads_both_files_and_finds_the_update' (1651025) panicked at crates/dracupdate-gui/src/lib.rs:815:9:
+Some("index: packages are not in canonical (name, version) order at dracsh")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::load_reads_both_files_and_finds_the_update
+
+test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.19s
+
+error: test failed, to rerun pass `-p dracupdate-gui --lib`
+P13M5-TEST2-SCREEN-EXIT=101

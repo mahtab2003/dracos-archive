@@ -1,0 +1,106 @@
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:253:
+             }
+             UpdateKey::Recheck => {
+                 // Re-read both files (the remembered paths).
+[31m-                if let (Some(index_path), Some(root)) =
+[m[31m-                    (self.index_path.clone(), self.root.clone())
+[m[32m+                if let (Some(index_path), Some(root)) = (self.index_path.clone(), self.root.clone())
+[m                 {
+                     self.load(&index_path, &root);
+                 } else {
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:466:
+     render_sized(manager, font, WIDTH, HEIGHT)
+ }
+ 
+[31m-pub fn render_sized(manager: &UpdateManager, font: &fontdue::Font, width: u32, height: u32) -> Frame {
+[m[32m+pub fn render_sized(
+[m[32m+    manager: &UpdateManager,
+[m[32m+    font: &fontdue::Font,
+[m[32m+    width: u32,
+[m[32m+    height: u32,
+[m[32m+) -> Frame {
+[m     let p = &manager.theme.palette;
+     let bg = p.background.to_argb();
+     let text = p.text.to_argb();
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:510:
+ 
+     // Column header.
+     draw_text(
+[31m-        &mut frame, font, "PACKAGE", 18.0, COL_PACKAGE, HEADER_Y, muted,
+[m[32m+        &mut frame,
+[m[32m+        font,
+[m[32m+        "PACKAGE",
+[m[32m+        18.0,
+[m[32m+        COL_PACKAGE,
+[m[32m+        HEADER_Y,
+[m[32m+        muted,
+[m     );
+     draw_text(
+         &mut frame,
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:559:
+             18.0,
+             COL_PACKAGE,
+             baseline,
+[31m-            if idx == manager.selected { accent } else { text },
+[m[32m+            if idx == manager.selected {
+[m[32m+                accent
+[m[32m+            } else {
+[m[32m+                text
+[m[32m+            },
+[m         );
+         draw_text(
+             &mut frame,
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:767:
+                 index_pkg("alpha", "2.0.0", 100),
+             ],
+         };
+[31m-        let installed = vec![installed_pkg("zebra", "1.0.0"), installed_pkg("alpha", "1.0.0")];
+[m[32m+        let installed = vec![
+[m[32m+            installed_pkg("zebra", "1.0.0"),
+[m[32m+            installed_pkg("alpha", "1.0.0"),
+[m[32m+        ];
+[m         let rows = check_updates(&index, &installed);
+         assert_eq!(rows[0].name, "alpha");
+         assert_eq!(rows[1].name, "zebra");
+Diff in /home/ubuntu/dracos/crates/dracupdate-gui/src/lib.rs:895:
+         assert!(frame.count_in(field, CONTENT_X, LIST_Y0, 1256, LIST_Y0 + ROW_H) > 1000);
+         // The update name is drawn in accent on the selected row.
+         assert!(frame.count_not_in(bg, COL_PACKAGE as u32, LIST_Y0, 400, LIST_Y0 + ROW_H) > 0);
+[31m-        assert!(frame.count_not_in(bg, CONTENT_X, FOOTER_Y as u32 - 16, 1256, FOOTER_Y as u32 + 4) > 0);
+[m[32m+        assert!(
+[m[32m+            frame.count_not_in(
+[m[32m+                bg,
+[m[32m+                CONTENT_X,
+[m[32m+                FOOTER_Y as u32 - 16,
+[m[32m+                1256,
+[m[32m+                FOOTER_Y as u32 + 4
+[m[32m+            ) > 0
+[m[32m+        );
+[m     }
+ }
+ 
+P13M5-FMT3-SCREEN-EXIT=1
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.19s
+     Running unittests src/lib.rs (target/debug/build/dracupdate-gui/1f8f3623f59264d9/out/dracupdate_gui-1f8f3623f59264d9)
+
+running 15 tests
+test tests::apply_all_stub_names_the_privileged_path ... ok
+test tests::apply_all_with_no_updates_says_so ... ok
+test tests::check_accepts_arch_all ... ok
+test tests::check_finds_the_one_update ... ok
+test tests::check_skips_arch_mismatch ... ok
+test tests::check_skips_same_version_and_uninstalled ... ok
+test tests::check_sorts_by_name ... ok
+test tests::empty_index_means_no_updates ... ok
+test tests::load_missing_index_is_a_shown_error_not_a_crash ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_with_no_installed_db_reports_zero_updates ... ok
+test tests::recheck_without_paths_reports_it ... ok
+test tests::load_reads_both_files_and_finds_the_update ... ok
+test tests::version_order_is_numeric_not_lexicographic ... ok
+test tests::render_draws_title_header_row_and_footer ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.40s
+
+P13M5-TEST4-SCREEN-EXIT=0

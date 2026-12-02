@@ -1,0 +1,13 @@
+Diff in /home/ubuntu/dracos/crates/dracsettings-gui/src/lib.rs:1196:
+         assert!(text_width(&font, &cut, 20.0) <= max_w);
+         assert!(cut.len() < long.len());
+         // A short row passes through untouched.
+[31m-        assert_eq!(truncate_end(&font, "dracOS 0.1.0", 20.0, max_w), "dracOS 0.1.0");
+[m[32m+        assert_eq!(
+[m[32m+            truncate_end(&font, "dracOS 0.1.0", 20.0, max_w),
+[m[32m+            "dracOS 0.1.0"
+[m[32m+        );
+[m         // The truncated row renders inside the frame: no glyph
+         // pixels in the 24 px right margin.
+         let mut state = SettingsState::fixture();
+P13M5B-FMT3-EXIT=1

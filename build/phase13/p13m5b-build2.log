@@ -1,0 +1,6 @@
+   Compiling dracsettings-gui v0.1.0 (/home/ubuntu/dracos/crates/dracsettings-gui)
+   Compiling dracdesk v0.1.0 (/home/ubuntu/dracos/crates/dracdesk)
+   Compiling draclog-gui v0.1.0 (/home/ubuntu/dracos/crates/draclog-gui)
+   Compiling dracnotify v0.1.0 (/home/ubuntu/dracos/crates/dracnotify)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 59.50s
+P13M5B-BUILD2-EXIT=0

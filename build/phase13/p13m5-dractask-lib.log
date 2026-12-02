@@ -1,0 +1,23 @@
+   Compiling dractask-gui v0.1.0 (/home/ubuntu/dracos/crates/dractask-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.40s
+     Running unittests src/lib.rs (target/debug/build/dractask-gui/f927261fa9a60069/out/dractask_gui-f927261fa9a60069)
+
+running 15 tests
+test tests::footer_labels_dracdo_limit ... ok
+test tests::cpu_pct_from_two_snapshots_through_refresh ... ok
+test tests::frame_pixels_bar_title_header_rows ... ok
+test tests::frame_renders_refresh_error_in_accent ... ok
+test tests::human_kb_formats ... ok
+test tests::info_line_names_counts_and_sort ... ok
+test tests::kill_real_process_sigterm ... ok
+test tests::kill_refusals_reported_in_status ... ok
+test tests::kill_with_no_process_selected ... ok
+test tests::refresh_again_re_reads_after_fixture_change ... ok
+test tests::refresh_error_on_missing_proc_root ... ok
+test tests::refresh_reads_fixture_processes_and_memory ... ok
+test tests::selection_clamps_and_pages ... ok
+test tests::sort_cycle_orders_cpu_mem_pid ... ok
+test tests::frame_truncates_long_username_before_cpu_column ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.02s
+
