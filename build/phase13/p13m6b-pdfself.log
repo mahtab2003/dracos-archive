@@ -1,0 +1,5 @@
+PDF-SELFTEST: load 8 info=2 pages · 8 text lines · 1 compressed streams — text not extracted
+PDF-FRAME-OK list -> build/phase13/frame-m6g-pdf-list.png
+PDF-FRAME-OK scrolled -> build/phase13/frame-m6g-pdf-scrolled.png
+PDF-SELFTEST-OK
+PDF-SELFTEST-EXIT=0

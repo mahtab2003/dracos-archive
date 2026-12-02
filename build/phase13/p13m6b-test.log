@@ -1,0 +1,73 @@
+   Compiling dracpdf-gui v0.1.0 (/home/ubuntu/dracos/crates/dracpdf-gui)
+   Compiling dracshot-gui v0.1.0 (/home/ubuntu/dracos/crates/dracshot-gui)
+   Compiling dracmedia-gui v0.1.0 (/home/ubuntu/dracos/crates/dracmedia-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.60s
+     Running unittests src/lib.rs (target/debug/build/dracmedia-gui/e498c5fc9cc7eae6/out/dracmedia_gui-e498c5fc9cc7eae6)
+
+running 17 tests
+test tests::format_duration_two_decimals ... ok
+test tests::corrupt_wav_row_carries_its_error ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::missing_dir_is_empty_not_an_error ... ok
+test tests::parse_mono_one_second ... ok
+test tests::parse_rejects_missing_data_chunk ... ok
+test tests::parse_rejects_non_pcm ... ok
+test tests::parse_rejects_non_riff ... ok
+test tests::parse_rejects_truncated_file ... ok
+test tests::parse_stereo_two_point_five_seconds ... ok
+test tests::list_finds_wavs_and_labels_the_video_row ... ok
+test tests::play_stub_names_the_missing_audio_backend ... ok
+test tests::play_on_video_repeats_the_d7_label ... ok
+test tests::stop_stub_names_the_missing_audio_backend ... ok
+test tests::unsupported_audio_is_labelled ... ok
+test tests::visible_text_shows_real_wav_figures_and_the_video_label ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.70s
+
+     Running unittests src/lib.rs (target/debug/build/dracpdf-gui/066f52354b902a08/out/dracpdf_gui-066f52354b902a08)
+
+running 17 tests
+test tests::backslash_and_newline_escapes ... ok
+test tests::compressed_stream_counted_and_its_text_absent ... ok
+test tests::extracts_hello_dracos ... ok
+test tests::empty_document_has_zero_pages ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::info_line_counts_pages_lines_and_compressed ... ok
+test tests::missing_header_is_an_error ... ok
+test tests::nested_parens_are_kept ... ok
+test tests::octal_escape_decodes ... ok
+test tests::page_keys_move_ten_lines_and_clamp ... ok
+test tests::page_count_is_two_not_three ... ok
+test tests::pages_object_alone_counts_zero ... ok
+test tests::paren_escape_round_trips ... ok
+test tests::strings_outside_streams_are_not_extracted ... ok
+test tests::unterminated_string_is_dropped_not_kept_half ... ok
+test tests::render_draws_title_header_lines_and_footer ... ok
+test tests::visible_text_shows_the_extracted_lines ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.78s
+
+     Running unittests src/lib.rs (target/debug/build/dracshot-gui/4185066399ac88fb/out/dracshot_gui-4185066399ac88fb)
+
+running 16 tests
+test tests::capture_with_no_selection_says_so ... ok
+test tests::default_shots_dir_is_under_pictures ... ok
+test tests::empty_dir_has_zero_entries ... ok
+test tests::format_modified_known_epochs ... ok
+test tests::format_size_boundaries ... ok
+test tests::capture_stub_names_the_dracwm_screenshot_protocol_and_writes_nothing ... ok
+test tests::ihdr_dims_parsed_for_all_three_sizes ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::missing_dir_is_a_load_error_not_a_crash ... ok
+test tests::parse_png_dims_rejects_short_and_wrong_magic ... ok
+test tests::list_finds_three_and_skips_the_non_png ... ok
+test tests::record_stub_names_the_frame_capture_path ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+test tests::truncated_png_skipped_and_counted ... ok
+test tests::sort_is_newest_first ... ok
+test tests::visible_text_shows_dims_size_and_modified ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.08s
+
+P13M6B-TEST-EXIT=0

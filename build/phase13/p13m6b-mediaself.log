@@ -1,0 +1,5 @@
+MEDIA-SELFTEST: load 4 info=4 media files
+MEDIA-FRAME-OK list -> build/phase13/frame-m6f-media-list.png
+MEDIA-FRAME-OK play-stub -> build/phase13/frame-m6f-media-play.png
+MEDIA-SELFTEST-OK
+MEDIA-SELFTEST-EXIT=0

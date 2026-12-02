@@ -1,0 +1,5 @@
+   Compiling dracmedia-gui v0.1.0 (/home/ubuntu/dracos/crates/dracmedia-gui)
+   Compiling dracshot-gui v0.1.0 (/home/ubuntu/dracos/crates/dracshot-gui)
+   Compiling dracpdf-gui v0.1.0 (/home/ubuntu/dracos/crates/dracpdf-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 37.45s
+P13M6B-BUILD-EXIT=0

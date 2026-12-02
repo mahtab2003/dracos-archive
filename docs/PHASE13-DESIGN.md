@@ -1424,20 +1424,162 @@ refusing (exit 2) until step 2.
   no push. Sync the tree to the VPS at the end of the
   run's work.
 
+### M6e. `dracshot-gui`
+
+1. **Model (D5):** `ShotEntry { path: PathBuf, name:
+   String, size_bytes: u64, modified: u64, width: u32,
+   height: u32 }`; `list_shots(dir)` walks one dir for
+   `.png` (case-insensitive extension) and parses the
+   PNG IHDR in-tree (8-byte signature + IHDR chunk:
+   width/height are big-endian u32 at bytes 16–23) —
+   no image decode, no `image` dependency for the
+   model; a non-PNG or truncated file is skipped +
+   counted, never fatal; rows sort newest-first by
+   `modified`. `format_size(bytes)` — "12.1 KB" style
+   (B / KB / MB, one decimal above 1023 B).
+   `capture()` is the labelled stub: capture needs the
+   compositor's screenshot protocol, which does not
+   exist yet — the key only reports, nothing is
+   written. `record()` is the same class of stub (the
+   compositor's frame-capture path). Default dir
+   `~/Pictures/Screenshots` (overridable per call —
+   tests use temp dirs).
+2. **Keys:** Up/Down/PageUp/PageDown/Home/End,
+   `c` → Capture (labelled stub naming the missing
+   `dracwm` screenshot protocol), `r` → Record
+   (labelled stub naming the missing frame-capture
+   path).
+3. **Render:** title "Screenshots", info line "`N`
+   screenshots" (or the load error in accent), columns
+   NAME / SIZE / MODIFIED / DIMS, selected row field +
+   accent tick, first column at +12 px, footer with
+   the honest capture/record note.
+4. **Selftest fixture:** temp dir with 3 real PNGs
+   written by the selftest via the `image` crate
+   (1×1, 800×600, 1920×1080, distinct mtimes) + 1
+   non-PNG file (skipped, counted). Frames: list +
+   capture-stub (selection on row 1, `c` pressed).
+5. **Lib tests ≥ 12:** list finds 3 + skips 1 /
+   IHDR dims parsed for all three sizes / sort is
+   newest-first / truncated PNG skipped + counted /
+   empty dir 0 entries / `format_size` boundaries
+   (1023 B, 1024 B, 1.5 MB) / keys move + clamp /
+   both stubs name the missing compositor path /
+   render draws the header + rows + footer.
+
+### M6f. `dracmedia-gui`
+
+1. **Model (D5):** real WAV decode in-tree, no
+   decoder dependency: parse the RIFF header
+   (`RIFF`/`WAVE`, `fmt ` chunk — audio format,
+   channels, sample rate, bits per sample; `data`
+   chunk size → sample count → duration =
+   samples / sample rate). `WavInfo { channels:
+   u16, sample_rate: u32, bits_per_sample: u16,
+   samples: u64, duration_secs: f64 }`;
+   `parse_wav(bytes)` rejects non-RIFF, truncated
+   headers, and non-PCM formats (format ≠ 1 →
+   "unsupported format" — float/IEEE is not
+   decoded). `MediaEntry { path, name, kind }`
+   where `kind` is `Wav(WavInfo)` for `.wav`,
+   `Unsupported("video — not implemented (D7)")`
+   for `.mp4`/`.mkv`/`.webm`, and
+   `Unsupported("audio decode not implemented")`
+   for `.mp3`/`.flac`/`.ogg`; a corrupt `.wav` is a
+   row carrying its parse error, never dropped (the
+   `dracnet-gui` broken-profile precedent).
+   `list_media(dir)` walks one dir. Playback:
+   `p` Play / `s` Stop are labelled stubs — there
+   is no audio backend yet; the key only reports.
+2. **Keys:** Up/Down/PageUp/PageDown/Home/End,
+   `p` → Play (labelled stub naming the missing
+   audio backend), `s` → Stop (labelled stub).
+3. **Render:** title "Media Player", info line
+   "`N` media files", columns NAME / FORMAT /
+   DURATION / RATE, selected row field + accent
+   tick, first column at +12 px, footer with the
+   honest playback note (video labelled not
+   implemented, D7).
+4. **Selftest fixture:** temp dir with 2 WAVs
+   written in-tree by the selftest (1 s mono 8000
+   Hz 16-bit; 2.5 s stereo 44100 Hz 16-bit) + 1
+   `.mp4` file (a name only — listed as
+   video/not implemented) + 1 corrupt `.wav`
+   (truncated header — a row carrying its error).
+   Frames: list + play-stub (selection on row 1,
+   `p` pressed).
+5. **Lib tests ≥ 12:** WAV header parse (channels
+   / rate / bits / samples / duration incl. the
+   2.5 s stereo case) / non-PCM rejected / truncated
+   file error / non-RIFF error / list finds the WAVs
+   + the video row labelled / corrupt WAV row
+   carries its error / keys move + clamp / both
+   stubs name the missing audio backend / render
+   draws the header + rows + footer.
+
+### M6g. `dracpdf-gui`
+
+1. **Model (D5):** real text extraction in-tree,
+   no PDF dependency: `parse_pdf(bytes)` requires
+   the `%PDF-` header; page count = occurrences of
+   `/Type /Page` not followed by `s` (i.e. not
+   `/Type /Pages`); literal strings are extracted
+   from content streams between `stream` /
+   `endstream` — `(...)` with PDF escape handling
+   (`\(`, `\)`, `\\`, `\n`, `\r`, `\t`, octal
+   `\ddd`); a stream whose dictionary names
+   `/FlateDecode` is counted as a compressed stream
+   and its text is NOT extracted (honest label, not
+   a fake decode). `PdfDoc { pages: usize,
+   lines: Vec<String>, compressed_streams: usize }`.
+   The viewer is labelled "text extraction" in the
+   title and footer — it never claims to render a
+   page (D7).
+2. **Keys:** Up/Down ±1 line, PageUp/PageDown ±10
+   lines, Home/End first/last line.
+3. **Render:** title "PDF Viewer — text
+   extraction", info line "`N` pages · `M` text
+   lines" (+ "`K` compressed streams — text not
+   extracted" when K > 0), the extracted lines as
+   rows, selected line field + accent tick, first
+   column at +12 px, footer with the honest
+   not-a-rendered-page note.
+4. **Selftest fixture:** a minimal PDF written
+   in-tree by the selftest (header + 2 pages +
+   content streams carrying `(Hello dracOS)` and
+   `(Page two \(with parens\))` + one `/FlateDecode`
+   stream carrying no extractable text). The
+   fixture needs only the markers the parser looks
+   for — exact xref offsets are not required.
+   Frames: list + scrolled (selection moved down
+   several lines).
+5. **Lib tests ≥ 12:** page count 2 (not 3 —
+   `/Pages` must not count) / extracts "Hello
+   dracOS" / paren escape round-trips / octal
+   escape decodes / compressed stream counted, its
+   text absent / missing header error / empty
+   document 0 pages / keys move + clamp incl.
+   PageDown ±10 / render draws the header + lines
+   + footer.
+
 ### M6 step 1b (next run)
 
-Screenshot/Recorder (`dracshot-gui`: lists real
-screenshot PNGs from `~/Pictures/Screenshots` + the
-compositor's screenshot path for capture — capture is
-a labelled stub until the `dracwm` screenshot protocol
-lands) + Media Player (`dracmedia-gui`: real WAV
-decode in-tree — header + sample count + duration —
-playback is a labelled stub until an audio backend
-exists; video honestly labelled not implemented, D7)
-+ PDF Viewer (`dracpdf-gui`: real text extraction —
-page count + literal strings from content streams —
-labelled as text extraction, never a fake rendered
-page, D7).
+Screenshot/Recorder (`dracshot-gui`, M6e) + Media
+Player (`dracmedia-gui`, M6f) + PDF Viewer
+(`dracpdf-gui`, M6g) skeletons, following the M6
+step-1 common pattern: build the three crates on
+the VPS in a named screen session (`-j2` max); lib
+≥ 12 per crate; `cargo fmt` clean; `--selftest`
+writing 2 PNGs per app, pixel-verified + visually
+inspected (local md5s = VPS files);
+`SHOT-` / `MEDIA-` / `PDF-SELFTEST-OK` after explicit
+`cargo build`; `--live` honestly refuses in all
+three binaries (exit 2, "M6 step 2, not implemented
+yet"); regression is the three new crates only
+(`dracdesk` / `dracwm` untouched, no live regression
+owed); STATUS.md + commit (real numbers, commit
+hash), local commit, no remote, no push; sync the
+tree to the VPS at the end of the run's work.
 
 ### M6 step 2 (later run)
 

@@ -1,0 +1,5 @@
+SHOT-SELFTEST: load 3 info=3 screenshots
+SHOT-FRAME-OK list -> build/phase13/frame-m6e-shot-list.png
+SHOT-FRAME-OK capture-stub -> build/phase13/frame-m6e-shot-capture.png
+SHOT-SELFTEST-OK
+SHOT-SELFTEST-EXIT=0

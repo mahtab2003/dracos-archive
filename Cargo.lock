@@ -502,6 +502,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dracmedia-gui"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "fontdue",
+ "image",
+]
+
+[[package]]
 name = "dracmon-tui"
 version = "0.1.0"
 dependencies = [
@@ -538,6 +547,15 @@ name = "dracpam"
 version = "0.1.0"
 dependencies = [
  "dracaccount",
+]
+
+[[package]]
+name = "dracpdf-gui"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "fontdue",
+ "image",
 ]
 
 [[package]]
@@ -585,6 +603,15 @@ dependencies = [
 [[package]]
 name = "dracsh"
 version = "0.1.0"
+
+[[package]]
+name = "dracshot-gui"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "fontdue",
+ "image",
+]
 
 [[package]]
 name = "dracstore-gui"
