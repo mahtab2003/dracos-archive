@@ -1,0 +1,22 @@
+[package]
+name = "dracfont-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS character map + font viewer (dracfont-gui) — real font scan of a directory (family shown is the file stem), 12-block Unicode charmap with real glyph-presence checks, offscreen render first, live xdg-shell client in M6 step 2 (Phase 13 M6)"
+
+[[bin]]
+name = "dracfont-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracfont_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dractheme = { path = "../dractheme" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1211,6 +1211,254 @@ work); the keychain `--password` travels on argv (a test-only
 fixture password — the real unlock flow prompts, it never takes
 a password on the command line).
 
+## 9. M6 recipe
+
+Everyday apps III. Split into three steps because of its
+size: step 1 = the four data-viewer skeletons below (this
+run); step 1b = Screenshot/Recorder + Media Player + PDF
+Viewer skeletons (next run); step 2 = live xdg-shell
+clients + `dracwm` test modes for all seven. D8
+counterparts: Calendar ↔ GNOME Calendar; Contacts ↔
+GNOME Contacts; Clipboard viewer ↔ GNOME Clipboard
+Indicator (no stock GNOME clipboard viewer ships — this
+one is a history viewer, not a manager); Character/Font
+viewers ↔ GNOME Characters + GNOME Fonts. Deliberate
+omissions: add/delete actions that need a text-entry flow
+or a confirmation step are honestly-labelled stubs in
+step 1 (the model write is real and unit-tested, the GUI
+key only reports); the clipboard copy key is a stub until
+the wl_data_device write path exists; the font viewer
+shows the file stem as the family name until the name
+table is parsed. **Models live in the gui crate's lib**
+(no separate model crates): each model is one small file
+format + a view with no second consumer yet — if a second
+consumer appears, extract it then (the dractime/dracnotify
+precedent). All four crates share the M5 skeleton pattern
+(D1): offscreen render with fontdue + DejaVu Sans from a
+path, `--selftest` writing PNGs, `--live` honestly
+refusing (exit 2) until step 2.
+
+### M6a. `draccal-gui`
+
+1. **Model (D5):** `Event { date: (i64, u32, u32), title:
+   String, time: Option<String> }`; the store is one
+   event per line, tab-separated fields with the
+   `dracnotify` backslash escaping (`\\` → `\\\\`, tab →
+   `\\t`, newline → `\\n`, CR → `\\r`);
+   `load_events(path)` (a malformed line is skipped +
+   counted, never fatal); `save_events` (temp file +
+   rename); `add_event` (real write, unit-tested).
+   Month math: `days_in_month(y, m)` (the leap rule);
+   `weekday_of(y, m, d)` via `dractime::days_from_civil`
+   + 4 mod 7 (Sun = 0; 1970-01-01 was a Thursday);
+   `month_grid(y, m)` → 42 cells (6 rows × 7 cols),
+   each `Option<u32>` (the day number, or `None` outside
+   the month).
+2. **Keys:** Left/Right ±1 day, Up/Down ±7 days,
+   PageUp/PageDown ±1 month, Home/End first/last day of
+   the month, `t` → today, `a` → Add (the labelled stub:
+   needs the text-entry flow — the model `add_event` is
+   real and tested, the key only reports).
+3. **Render:** title "Calendar", month/year header,
+   weekday header Su..Sa, the 6×7 grid (today in accent,
+   a day with events gets an accent marker under its
+   number), the selected day's events listed below the
+   grid, footer with the honest add note. Selected day
+   field + accent tick.
+4. **Selftest fixture:** the fixed month 2026-12 (verify
+   the weekday of 2026-12-01 with `date -d` on the VPS —
+   never assume it) + events on two days (one timed, one
+   all-day). Frames: month grid + selected-day events
+   (selection moved to a day with events).
+5. **Lib tests ≥ 12:** days_in_month incl. Feb 2024 =
+   29 / Feb 2025 = 28; weekday_of for 2026-12-01 and
+   1970-01-01 (Thursday); grid shape (42 cells, first
+   cell matches the weekday); events load + malformed
+   line skipped + counted; add_event round-trips through
+   the file; keys move + clamp (month rollover on
+   Right past the last day); Add stub names the
+   text-entry flow; render draws the grid + event rows.
+
+### M6b. `draccontacts-gui`
+
+1. **Model (D5):** `Contact { name, phone, email, org:
+   String }`; the store is one contact per line,
+   tab-separated fields with the same backslash
+   escaping; `load_contacts(path)` (malformed skipped +
+   counted); `save_contacts` (temp file + rename —
+   rewrites from parsed rows only, so a malformed line
+   is dropped on the next save, the same rewrite rule
+   as the `dracnotify` store);
+   `delete_contact(name)` (real, unit-tested — removes
+   the row and saves); `search(query)` — case-insensitive
+   substring over name/phone/email/org (the model fn;
+   the GUI key lands with the text-entry flow in step 2).
+2. **Keys:** Up/Down/PageUp/PageDown/Home/End, `a` →
+   Add (labelled stub — needs the text-entry flow),
+   `d` → Delete (labelled stub in step 1 — destructive,
+   needs a confirmation step first; the model delete is
+   real and tested, the key only reports).
+3. **Render:** title "Contacts", info line "`N`
+   contacts" (or the load error in accent), columns
+   NAME / PHONE / EMAIL / ORG, selected row field +
+   accent tick, first column at +12 px, footer with the
+   honest add/delete note.
+4. **Selftest fixture:** temp dir with 3 contacts
+   (one with an empty org, one with a long name) + 1
+   malformed line (skipped, counted). Frames: list +
+   delete-stub (selection on row 1, `d` pressed).
+5. **Lib tests ≥ 12:** load reads 3 + skips 1 /
+   search matches name/phone/email case-insensitively /
+   delete removes the row and the file re-reads without
+   it / save round-trips a contact with a tab in the
+   org (escaping proof) / keys move + clamp / both stubs
+   name the contact + the reason / render draws the
+   header + rows + footer.
+
+### M6c. `dracclip-gui`
+
+1. **Model (D5):** `ClipEntry { text, source: String,
+   received_at: u64 }`; the history file is one entry
+   per line, tab-separated with the same backslash
+   escaping; `load_history(path)` (malformed skipped +
+   counted); `append(entry)` (real — this is the future
+   producer's write path, unit-tested; cap 50 entries,
+   oldest evicted on append, so the file never grows
+   unboundedly); `clear()` (real model fn, unit-tested).
+   Default history path
+   `~/.local/share/dracos/clipboard/history.tsv`
+   (overridable per call — tests use temp dirs).
+2. **Keys:** Up/Down/PageUp/PageDown/Home/End, `c` →
+   Copy (the labelled stub: needs the wl_data_device
+   write path), `x` → Clear (labelled stub in step 1 —
+   destructive, needs a confirmation step first; the
+   model `clear` is real and tested).
+3. **Render:** title "Clipboard", info line "`N`
+   entries", rows show the time + the first line of the
+   text truncated to the column width (a multi-line
+   paste never draws past its row; a very long entry is
+   truncated with "…"), selected row field + accent
+   tick, first column at +12 px, footer with the honest
+   copy/clear note.
+4. **Selftest fixture:** 3 entries (one multi-line,
+   one >200 chars, one from "dracwm"). Frames: list +
+   copy-stub (selection on row 1, `c` pressed).
+5. **Lib tests ≥ 12:** load reads 3 + skips the
+   malformed line / append round-trips incl. a body
+   with tab + newline (escaping proof) / cap evicts
+   the oldest at 51 / clear empties the file / visible
+   text truncates the long entry and shows only the
+   first line of the multi-line one / keys move + clamp
+   / both stubs name the entry + the missing path.
+
+### M6d. `dracfont-gui`
+
+1. **Model (D5):** font scan — `list_fonts(dir)`
+   walks one dir for `.ttf` / `.otf` (case-insensitive
+   extension) and returns `FontInfo { path, family }`
+   where the family is the file stem, honestly labelled
+   (the real name-table parse is later work — the
+   render and the tests say "file stem" where that is
+   what is shown). Character map — `glyph_present(font,
+   c)` is true when `font.has_glyph(c)` AND
+   `font.rasterize(c, px)` returns non-empty coverage:
+   **fontdue returns the font's `.notdef` fallback box
+   for a missing codepoint, so rasterize coverage alone
+   is NOT a presence test** (proven 2026-12-02 with
+   fontdue 0.9.5 + DejaVu Sans: U+0378, U+FFFF, U+E000
+   and U+10FFFF all rasterize to the identical 17×29
+   `.notdef` box; `has_glyph` is the discriminator).
+   Space has a cmap entry but no ink, so it reports
+   absent and renders as an empty cell (visually
+   correct). `BLOCKS: &[(&str, u32)]` — 12 blocks
+   (Basic Latin 0x0000, Latin-1 Supplement 0x0080,
+   Latin Extended-A 0x0100, General Punctuation
+   0x2000, Currency Symbols 0x20A0, Arrows 0x2190,
+   Mathematical Operators 0x2200, Box Drawing 0x2500,
+   Block Elements 0x2580, Geometric Shapes 0x25A0,
+   Miscellaneous Symbols 0x2600, Dingbats 0x2700),
+   each a 16×16 grid of codepoints.
+2. **Keys:** arrows move the selection in the 16-col
+   grid, PageUp/PageDown ±1 block, Home/End first/last
+   block, Tab toggles the charmap / font-list views.
+3. **Render:** charmap view — title "Characters",
+   block name + `U+XXXX–U+YYYY` header, the 16×16 glyph
+   grid (absent glyphs draw as an empty cell, never an
+   invented glyph), selected cell field + accent tick,
+   status line `U+0041 A` (codepoint + the char itself);
+   font-list view — title "Fonts", rows FAMILY / PATH,
+   selected row field + accent tick, first column at
+   +12 px. Footer names the Tab toggle + the file-stem
+   label.
+4. **Selftest fixture:** DejaVu Sans from
+   `/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`;
+   the font dir is that same dir (≥ 2 fonts). Frames:
+   charmap (Basic Latin, selection on `A`) + font list.
+5. **Lib tests ≥ 12:** `glyph_present` true for `A`
+   / false for a codepoint DejaVu lacks (empirically
+   verified) / block list has 12 entries in order /
+   `list_fonts` finds DejaVuSans in the fixture dir /
+   family is the file stem / keys move + clamp incl.
+   block changes on PageDown / Tab toggles the view /
+   render draws the grid + the selected cell.
+
+### M6 step 1 (common)
+
+- **Build:** `cargo build -p draccal-gui -p
+  draccontacts-gui -p dracclip-gui -p dracfont-gui` on
+  the VPS in a named screen session; `-j2` max.
+  `--live` honestly refuses in all four binaries (exit
+  2, "M6 step 2, not implemented yet").
+- **Tests:** lib ≥ 12 per crate (see above); `cargo
+  test` on the four crates. **fmt:** clean on the four
+  crates.
+- **Selftests + frames:** `CAL-` / `CONTACTS-` /
+  `CLIP-` / `FONT-SELFTEST-OK` after explicit `cargo
+  build`; 2 PNGs per app, pixel-verified + visually
+  inspected (local md5s = VPS files).
+- **Regression:** the four new crates only; `dracdesk`
+  / `dracwm` untouched, so no live regression is owed
+  this run. Full workspace suite re-runs at the M7 gate.
+- **STATUS.md + commit:** prepend the M6 step-1 entry
+  (real numbers, commit hash); local commit, no remote,
+  no push. Sync the tree to the VPS at the end of the
+  run's work.
+
+### M6 step 1b (next run)
+
+Screenshot/Recorder (`dracshot-gui`: lists real
+screenshot PNGs from `~/Pictures/Screenshots` + the
+compositor's screenshot path for capture — capture is
+a labelled stub until the `dracwm` screenshot protocol
+lands) + Media Player (`dracmedia-gui`: real WAV
+decode in-tree — header + sample count + duration —
+playback is a labelled stub until an audio backend
+exists; video honestly labelled not implemented, D7)
++ PDF Viewer (`dracpdf-gui`: real text extraction —
+page count + literal strings from content streams —
+labelled as text extraction, never a fake rendered
+page, D7).
+
+### M6 step 2 (later run)
+
+Live xdg-shell clients for all seven apps +
+`dracwm --cal-test` / `--contacts-test` /
+`--clip-test` / `--font-test` / `--shot-test` /
+`--media-test` / `--pdf-test`, mirroring the M2–M5
+step-2 pattern (fresh shm buffer per paint, xkbcommon
+keymap, `*-READY` / `*-KEY-RECEIVED` / `*-STATE` /
+`*-CLOSED` / `*-EXIT` markers, state proofs, 3 s
+paint-lag settle, frame validation, regression over
+the earlier live tests).
+
+NEW debt (M6 step 1): add/delete actions that need a
+text-entry flow or a confirmation step are GUI stubs
+(the model writes are real); clipboard copy needs the
+wl_data_device write path; the font viewer shows the
+file stem as the family name until the name table is
+parsed; the calendar has no week-number column and no
+recurring events (both later work).
+
 ## 5. Debt carried into Phase 13
 
 - glibc 2.44 has 5 CVEs (upgrade to 2.45 is maintenance debt);

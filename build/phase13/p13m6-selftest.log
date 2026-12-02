@@ -1,0 +1,30 @@
+   Compiling draccontacts-gui v0.1.0 (/home/ubuntu/dracos/crates/draccontacts-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.80s
+CAL-SELFTEST: load 2 info=2 events
+CAL-FRAME-OK grid -> build/phase13/frame-m6a-cal-grid.png
+CAL-FRAME-OK events -> build/phase13/frame-m6a-cal-events.png
+CAL-SELFTEST-OK
+P13M6-CALSELF-EXIT=0
+CONTACTS-SELFTEST: load 3 info=3 contacts skipped=1
+CONTACTS-FRAME-OK list -> build/phase13/frame-m6b-contacts-list.png
+CONTACTS-FRAME-OK delete-stub -> build/phase13/frame-m6b-contacts-delete.png
+CONTACTS-SELFTEST-OK
+P13M6-CONTACTSELF-EXIT=0
+CLIP-SELFTEST: load 3 info=3 entries
+CLIP-FRAME-OK list -> build/phase13/frame-m6c-clip-list.png
+CLIP-FRAME-OK copy-stub -> build/phase13/frame-m6c-clip-copy.png
+CLIP-SELFTEST-OK
+P13M6-CLIPSELF-EXIT=0
+FONT-SELFTEST: 6 fonts in /usr/share/fonts/truetype/dejavu
+FONT-FRAME-OK charmap -> build/phase13/frame-m6d-font-charmap.png
+FONT-FRAME-OK font-list -> build/phase13/frame-m6d-font-list.png
+FONT-SELFTEST-OK
+P13M6-FONTSELF-EXIT=0
+M6 step 2, not implemented yet
+P13M6-CALLIVE-EXIT=2
+draccontacts-gui --live: M6 step 2, not implemented yet
+P13M6-CONTACTLIVE-EXIT=2
+M6 step 2, not implemented yet
+P13M6-CLIPLIVE-EXIT=2
+M6 step 2, not implemented yet
+P13M6-FONTLIVE-EXIT=2

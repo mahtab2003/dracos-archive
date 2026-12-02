@@ -248,6 +248,16 @@ name = "dracbuild"
 version = "0.1.0"
 
 [[package]]
+name = "draccal-gui"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "dractime",
+ "fontdue",
+ "image",
+]
+
+[[package]]
 name = "draccalc-gui"
 version = "0.1.0"
 dependencies = [
@@ -258,6 +268,24 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "xkbcommon",
+]
+
+[[package]]
+name = "dracclip-gui"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "fontdue",
+ "image",
+]
+
+[[package]]
+name = "draccontacts-gui"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "fontdue",
+ "image",
 ]
 
 [[package]]
@@ -354,6 +382,15 @@ name = "dracfm-tui"
 version = "0.1.0"
 dependencies = [
  "dractui",
+]
+
+[[package]]
+name = "dracfont-gui"
+version = "0.1.0"
+dependencies = [
+ "dractheme",
+ "fontdue",
+ "image",
 ]
 
 [[package]]

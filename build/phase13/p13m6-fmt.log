@@ -1,0 +1,149 @@
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:665:
+     );
+ 
+     // Column header.
+-    draw_text(
+-        &mut frame,
+-        font,
+-        "NAME",
+-        18.0,
+-        COL_NAME,
+-        HEADER_Y,
+-        muted,
+-    );
+-    draw_text(
+-        &mut frame,
+-        font,
+-        "PHONE",
+-        18.0,
+-        COL_PHONE,
+-        HEADER_Y,
+-        muted,
+-    );
+-    draw_text(
+-        &mut frame,
+-        font,
+-        "EMAIL",
+-        18.0,
+-        COL_EMAIL,
+-        HEADER_Y,
+-        muted,
+-    );
++    draw_text(&mut frame, font, "NAME", 18.0, COL_NAME, HEADER_Y, muted);
++    draw_text(&mut frame, font, "PHONE", 18.0, COL_PHONE, HEADER_Y, muted);
++    draw_text(&mut frame, font, "EMAIL", 18.0, COL_EMAIL, HEADER_Y, muted);
+     draw_text(&mut frame, font, "ORG", 18.0, COL_ORG, HEADER_Y, muted);
+ 
+     // Contact rows.
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:708:
+             fill_rect(&mut frame, CONTENT_X, y0, CONTENT_X + 4, y1, accent);
+         }
+         let baseline = (y0 + 19) as i32;
+-        let row_colour = if idx == viewer.selected {
+-            accent
+-        } else {
+-            text
+-        };
+-        let name = truncate_end(
+-            font,
+-            &contact.name,
+-            18.0,
+-            (COL_PHONE - COL_NAME - 8) as f32,
+-        );
++        let row_colour = if idx == viewer.selected { accent } else { text };
++        let name = truncate_end(font, &contact.name, 18.0, (COL_PHONE - COL_NAME - 8) as f32);
+         draw_text(
+-            &mut frame,
+-            font,
+-            &name,
+-            18.0,
+-            COL_NAME,
+-            baseline,
+-            row_colour,
++            &mut frame, font, &name, 18.0, COL_NAME, baseline, row_colour,
+         );
+         let phone = truncate_end(
+             font,
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:734:
+             18.0,
+             (COL_EMAIL - COL_PHONE - 8) as f32,
+         );
+-        draw_text(
+-            &mut frame,
+-            font,
+-            &phone,
+-            18.0,
+-            COL_PHONE,
+-            baseline,
+-            text,
+-        );
+-        let email = truncate_end(
+-            font,
+-            &contact.email,
+-            18.0,
+-            (COL_ORG - COL_EMAIL - 8) as f32,
+-        );
+-        draw_text(
+-            &mut frame,
+-            font,
+-            &email,
+-            18.0,
+-            COL_EMAIL,
+-            baseline,
+-            text,
+-        );
++        draw_text(&mut frame, font, &phone, 18.0, COL_PHONE, baseline, text);
++        let email = truncate_end(font, &contact.email, 18.0, (COL_ORG - COL_EMAIL - 8) as f32);
++        draw_text(&mut frame, font, &email, 18.0, COL_EMAIL, baseline, text);
+         let org = truncate_end(font, &contact.org, 18.0, (1256 - COL_ORG) as f32);
+         draw_text(&mut frame, font, &org, 18.0, COL_ORG, baseline, text);
+     }
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:880:
+         v.load(&path);
+         let hits = v.search("ALEX@EXAMPLE.COM");
+         assert_eq!(hits.len(), 1);
+-        assert_eq!(hits[0].name, "Alexandrina Victoria Windsor-Mountbatten the Third of Her Name");
++        assert_eq!(
++            hits[0].name,
++            "Alexandrina Victoria Windsor-Mountbatten the Third of Her Name"
++        );
+         let _ = fs::remove_dir_all(path.parent().unwrap());
+     }
+ 
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:1019:
+         let before = fs::read(&path).unwrap();
+         v.apply_key(ContactKey::Down); // Grace Hopper
+         v.apply_key(ContactKey::Delete);
+-        assert!(v.status.contains("Delete Grace Hopper"), "status: {}", v.status);
++        assert!(
++            v.status.contains("Delete Grace Hopper"),
++            "status: {}",
++            v.status
++        );
+         assert!(v.status.contains("confirmation step"));
+         assert_eq!(v.contact_count(), 3);
+         assert_eq!(fs::read(&path).unwrap(), before);
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/main.rs:10:
+ //! `draccontacts-gui --help` prints usage.
+ 
+ use draccontacts_gui::{
+-    default_font_path, load_font, render, ContactKey, ContactViewer, CONTENT_X, FOOTER_Y,
+-    LIST_Y0, ROW_H,
++    default_font_path, load_font, render, ContactKey, ContactViewer, CONTENT_X, FOOTER_Y, LIST_Y0,
++    ROW_H,
+ };
+ use dractheme::Theme;
+ use image::{ImageBuffer, Rgba};
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/main.rs:160:
+     // (the honest stub — status names the contact, nothing
+     // written: the file still holds 3 contacts afterwards).
+     viewer.apply_key(ContactKey::Down);
+-    if viewer
+-        .selected_contact()
+-        .map(|c| c.name.as_str())
+-        != Some("Grace Hopper")
+-    {
++    if viewer.selected_contact().map(|c| c.name.as_str()) != Some("Grace Hopper") {
+         return fail(&format!(
+             "expected selection on Grace Hopper, got {:?}",
+             viewer.selected_contact().map(|c| &c.name)

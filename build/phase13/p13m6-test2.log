@@ -1,0 +1,292 @@
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:665:
+     );
+ 
+     // Column header.
+[31m-    draw_text(
+[m[31m-        &mut frame,
+[m[31m-        font,
+[m[31m-        "NAME",
+[m[31m-        18.0,
+[m[31m-        COL_NAME,
+[m[31m-        HEADER_Y,
+[m[31m-        muted,
+[m[31m-    );
+[m[31m-    draw_text(
+[m[31m-        &mut frame,
+[m[31m-        font,
+[m[31m-        "PHONE",
+[m[31m-        18.0,
+[m[31m-        COL_PHONE,
+[m[31m-        HEADER_Y,
+[m[31m-        muted,
+[m[31m-    );
+[m[31m-    draw_text(
+[m[31m-        &mut frame,
+[m[31m-        font,
+[m[31m-        "EMAIL",
+[m[31m-        18.0,
+[m[31m-        COL_EMAIL,
+[m[31m-        HEADER_Y,
+[m[31m-        muted,
+[m[31m-    );
+[m[32m+    draw_text(&mut frame, font, "NAME", 18.0, COL_NAME, HEADER_Y, muted);
+[m[32m+    draw_text(&mut frame, font, "PHONE", 18.0, COL_PHONE, HEADER_Y, muted);
+[m[32m+    draw_text(&mut frame, font, "EMAIL", 18.0, COL_EMAIL, HEADER_Y, muted);
+[m     draw_text(&mut frame, font, "ORG", 18.0, COL_ORG, HEADER_Y, muted);
+ 
+     // Contact rows.
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:708:
+             fill_rect(&mut frame, CONTENT_X, y0, CONTENT_X + 4, y1, accent);
+         }
+         let baseline = (y0 + 19) as i32;
+[31m-        let row_colour = if idx == viewer.selected {
+[m[31m-            accent
+[m[31m-        } else {
+[m[31m-            text
+[m[31m-        };
+[m[31m-        let name = truncate_end(
+[m[31m-            font,
+[m[31m-            &contact.name,
+[m[31m-            18.0,
+[m[31m-            (COL_PHONE - COL_NAME - 8) as f32,
+[m[31m-        );
+[m[32m+        let row_colour = if idx == viewer.selected { accent } else { text };
+[m[32m+        let name = truncate_end(font, &contact.name, 18.0, (COL_PHONE - COL_NAME - 8) as f32);
+[m         draw_text(
+[31m-            &mut frame,
+[m[31m-            font,
+[m[31m-            &name,
+[m[31m-            18.0,
+[m[31m-            COL_NAME,
+[m[31m-            baseline,
+[m[31m-            row_colour,
+[m[32m+            &mut frame, font, &name, 18.0, COL_NAME, baseline, row_colour,
+[m         );
+         let phone = truncate_end(
+             font,
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:734:
+             18.0,
+             (COL_EMAIL - COL_PHONE - 8) as f32,
+         );
+[31m-        draw_text(
+[m[31m-            &mut frame,
+[m[31m-            font,
+[m[31m-            &phone,
+[m[31m-            18.0,
+[m[31m-            COL_PHONE,
+[m[31m-            baseline,
+[m[31m-            text,
+[m[31m-        );
+[m[31m-        let email = truncate_end(
+[m[31m-            font,
+[m[31m-            &contact.email,
+[m[31m-            18.0,
+[m[31m-            (COL_ORG - COL_EMAIL - 8) as f32,
+[m[31m-        );
+[m[31m-        draw_text(
+[m[31m-            &mut frame,
+[m[31m-            font,
+[m[31m-            &email,
+[m[31m-            18.0,
+[m[31m-            COL_EMAIL,
+[m[31m-            baseline,
+[m[31m-            text,
+[m[31m-        );
+[m[32m+        draw_text(&mut frame, font, &phone, 18.0, COL_PHONE, baseline, text);
+[m[32m+        let email = truncate_end(font, &contact.email, 18.0, (COL_ORG - COL_EMAIL - 8) as f32);
+[m[32m+        draw_text(&mut frame, font, &email, 18.0, COL_EMAIL, baseline, text);
+[m         let org = truncate_end(font, &contact.org, 18.0, (1256 - COL_ORG) as f32);
+         draw_text(&mut frame, font, &org, 18.0, COL_ORG, baseline, text);
+     }
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:880:
+         v.load(&path);
+         let hits = v.search("ALEX@EXAMPLE.COM");
+         assert_eq!(hits.len(), 1);
+[31m-        assert_eq!(hits[0].name, "Alexandrina Victoria Windsor-Mountbatten the Third of Her Name");
+[m[32m+        assert_eq!(
+[m[32m+            hits[0].name,
+[m[32m+            "Alexandrina Victoria Windsor-Mountbatten the Third of Her Name"
+[m[32m+        );
+[m         let _ = fs::remove_dir_all(path.parent().unwrap());
+     }
+ 
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/lib.rs:1019:
+         let before = fs::read(&path).unwrap();
+         v.apply_key(ContactKey::Down); // Grace Hopper
+         v.apply_key(ContactKey::Delete);
+[31m-        assert!(v.status.contains("Delete Grace Hopper"), "status: {}", v.status);
+[m[32m+        assert!(
+[m[32m+            v.status.contains("Delete Grace Hopper"),
+[m[32m+            "status: {}",
+[m[32m+            v.status
+[m[32m+        );
+[m         assert!(v.status.contains("confirmation step"));
+         assert_eq!(v.contact_count(), 3);
+         assert_eq!(fs::read(&path).unwrap(), before);
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/main.rs:10:
+ //! `draccontacts-gui --help` prints usage.
+ 
+ use draccontacts_gui::{
+[31m-    default_font_path, load_font, render, ContactKey, ContactViewer, CONTENT_X, FOOTER_Y,
+[m[31m-    LIST_Y0, ROW_H,
+[m[32m+    default_font_path, load_font, render, ContactKey, ContactViewer, CONTENT_X, FOOTER_Y, LIST_Y0,
+[m[32m+    ROW_H,
+[m };
+ use dractheme::Theme;
+ use image::{ImageBuffer, Rgba};
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/main.rs:160:
+     // (the honest stub — status names the contact, nothing
+     // written: the file still holds 3 contacts afterwards).
+     viewer.apply_key(ContactKey::Down);
+[31m-    if viewer
+[m[31m-        .selected_contact()
+[m[31m-        .map(|c| c.name.as_str())
+[m[31m-        != Some("Grace Hopper")
+[m[31m-    {
+[m[32m+    if viewer.selected_contact().map(|c| c.name.as_str()) != Some("Grace Hopper") {
+[m         return fail(&format!(
+             "expected selection on Grace Hopper, got {:?}",
+             viewer.selected_contact().map(|c| &c.name)
+P13M6-FMT-EXIT=1
+   Compiling draccontacts-gui v0.1.0 (/home/ubuntu/dracos/crates/draccontacts-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.19s
+     Running unittests src/lib.rs (target/debug/build/draccal-gui/04a5113cbe53e3db/out/draccal_gui-04a5113cbe53e3db)
+
+running 17 tests
+test tests::add_stub_names_the_text_entry_flow_and_writes_nothing ... ok
+test tests::civil_from_days_round_trips_days_from_civil ... ok
+test tests::days_in_month_february_leap_and_common ... ok
+test tests::add_event_round_trips_through_the_file ... ok
+test tests::keys_move_and_clamp_with_month_rollover ... ok
+test tests::load_events_missing_file_is_empty ... ok
+test tests::escaping_round_trips_tab_newline_and_backslash ... ok
+test tests::load_events_reads_events_and_counts_malformed ... ok
+test tests::month_grid_shape_december_2026 ... ok
+test tests::month_grid_february_2024_leap ... ok
+test tests::page_keys_change_month_and_clamp_the_day ... ok
+test tests::render_empty_day_says_no_events ... ok
+test tests::render_draws_grid_event_markers_and_event_rows ... ok
+test tests::today_key_jumps_to_today ... ok
+test tests::viewer_load_counts_malformed_lines_in_status ... ok
+test tests::weekday_of_known_dates ... ok
+test tests::render_event_rows_show_the_selected_day ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.88s
+
+     Running unittests src/main.rs (target/debug/build/draccal-gui/9b085d002dbaab3a/out/draccal_gui-9b085d002dbaab3a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracclip-gui/437ed0018da7c422/out/dracclip_gui-437ed0018da7c422)
+
+running 16 tests
+test tests::append_round_trips_a_body_with_tab_and_newline ... ok
+test tests::clear_empties_the_file ... ok
+test tests::clear_stub_names_the_count_and_writes_nothing ... ok
+test tests::copy_stub_names_the_entry_and_the_missing_path ... ok
+test tests::copy_with_no_selection_says_so ... ok
+test tests::decode_rejects_bad_escapes_and_wrong_field_counts ... ok
+test tests::default_history_path_is_under_home ... ok
+test tests::escape_round_trips_backslash_and_cr ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_reads_three_and_skips_the_malformed_line ... ok
+test tests::missing_history_file_is_empty_not_an_error ... ok
+test tests::cap_evicts_the_oldest_at_fifty_one ... ok
+test tests::time_format_is_utc_hh_mm_ss ... ok
+test tests::visible_text_shows_only_the_first_line_of_the_multiline_entry ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+test tests::visible_text_truncates_the_long_entry ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.77s
+
+     Running unittests src/main.rs (target/debug/build/dracclip-gui/d2b50fe8f2a27159/out/dracclip_gui-d2b50fe8f2a27159)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/draccontacts-gui/49b9bc159ea5a64e/out/draccontacts_gui-49b9bc159ea5a64e)
+
+running 18 tests
+test tests::decode_rejects_wrong_field_count_and_bad_escape ... ok
+test tests::add_stub_names_contact_and_text_entry_flow ... ok
+test tests::delete_missing_name_is_a_noop ... ok
+test tests::delete_removes_row_and_file_rereads_without_it ... ok
+test tests::escape_unescape_round_trip ... ok
+test tests::delete_stub_names_contact_and_confirmation_and_writes_nothing ... ok
+test tests::load_missing_file_is_empty_not_a_crash ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_reads_three_and_skips_one_malformed ... ok
+test tests::save_round_trips_a_tab_in_the_org ... ok
+test tests::search_empty_query_returns_all ... ok
+test tests::search_matches_email_case_insensitively ... ok
+test tests::search_matches_name_case_insensitively ... ok
+test tests::search_matches_org ... ok
+test tests::search_matches_phone ... ok
+test tests::store_wraps_the_free_functions ... ok
+test tests::stubs_with_no_selection_say_so ... ok
+test tests::render_draws_header_rows_and_footer ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.78s
+
+     Running unittests src/main.rs (target/debug/build/draccontacts-gui/3b4ba7a35fdb0900/out/draccontacts_gui-3b4ba7a35fdb0900)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracfont-gui/6879cebf5476db30/out/dracfont_gui-6879cebf5476db30)
+
+running 16 tests
+test tests::blocks_have_12_entries_in_order ... ok
+test tests::footer_names_the_tab_toggle_and_the_file_stem_label ... ok
+test tests::family_is_the_file_stem_and_scan_is_one_dir ... ok
+test tests::glyph_present_false_for_private_use_u_e000 ... ok
+test tests::glyph_present_false_for_unassigned_u0378 ... ok
+test tests::glyph_present_space_has_no_ink ... ok
+test tests::glyph_present_true_for_a ... ok
+test tests::list_fonts_finds_dejavu_sans ... ok
+test tests::keys_move_and_clamp_in_the_grid ... ok
+test tests::missing_dir_is_an_empty_list_not_a_crash ... ok
+test tests::page_home_end_keys_change_block_and_clamp ... ok
+test tests::list_view_keys_move_font_selection_and_reload ... ok
+test tests::render_draws_charmap_grid_and_selected_cell ... ok
+test tests::render_draws_font_list ... ok
+test tests::tab_toggles_the_view ... ok
+test tests::render_leaves_missing_glyph_cells_empty ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.61s
+
+     Running unittests src/main.rs (target/debug/build/dracfont-gui/b93507cb2d678b0c/out/dracfont_gui-b93507cb2d678b0c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draccal_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracclip_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draccontacts_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracfont_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P13M6-TEST2-SCREEN-EXIT=0

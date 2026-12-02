@@ -1,0 +1,102 @@
+   Compiling draccontacts-gui v0.1.0 (/home/ubuntu/dracos/crates/draccontacts-gui)
+   Compiling dracfont-gui v0.1.0 (/home/ubuntu/dracos/crates/dracfont-gui)
+   Compiling draccal-gui v0.1.0 (/home/ubuntu/dracos/crates/draccal-gui)
+   Compiling dracclip-gui v0.1.0 (/home/ubuntu/dracos/crates/dracclip-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 59.29s
+     Running unittests src/lib.rs (target/debug/build/draccal-gui/04a5113cbe53e3db/out/draccal_gui-04a5113cbe53e3db)
+
+running 17 tests
+test tests::add_stub_names_the_text_entry_flow_and_writes_nothing ... ok
+test tests::civil_from_days_round_trips_days_from_civil ... ok
+test tests::days_in_month_february_leap_and_common ... ok
+test tests::add_event_round_trips_through_the_file ... ok
+test tests::keys_move_and_clamp_with_month_rollover ... ok
+test tests::escaping_round_trips_tab_newline_and_backslash ... ok
+test tests::load_events_missing_file_is_empty ... ok
+test tests::load_events_reads_events_and_counts_malformed ... ok
+test tests::month_grid_february_2024_leap ... ok
+test tests::month_grid_shape_december_2026 ... ok
+test tests::page_keys_change_month_and_clamp_the_day ... ok
+test tests::render_empty_day_says_no_events ... ok
+test tests::render_draws_grid_event_markers_and_event_rows ... ok
+test tests::today_key_jumps_to_today ... ok
+test tests::viewer_load_counts_malformed_lines_in_status ... ok
+test tests::weekday_of_known_dates ... ok
+test tests::render_event_rows_show_the_selected_day ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.51s
+
+     Running unittests src/main.rs (target/debug/build/draccal-gui/9b085d002dbaab3a/out/draccal_gui-9b085d002dbaab3a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracclip-gui/437ed0018da7c422/out/dracclip_gui-437ed0018da7c422)
+
+running 16 tests
+test tests::append_round_trips_a_body_with_tab_and_newline ... ok
+test tests::clear_empties_the_file ... ok
+test tests::clear_stub_names_the_count_and_writes_nothing ... ok
+test tests::copy_stub_names_the_entry_and_the_missing_path ... ok
+test tests::copy_with_no_selection_says_so ... ok
+test tests::decode_rejects_bad_escapes_and_wrong_field_counts ... ok
+test tests::default_history_path_is_under_home ... ok
+test tests::escape_round_trips_backslash_and_cr ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_reads_three_and_skips_the_malformed_line ... ok
+test tests::missing_history_file_is_empty_not_an_error ... ok
+test tests::cap_evicts_the_oldest_at_fifty_one ... ok
+test tests::time_format_is_utc_hh_mm_ss ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+test tests::visible_text_shows_only_the_first_line_of_the_multiline_entry ... ok
+test tests::visible_text_truncates_the_long_entry ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.40s
+
+     Running unittests src/main.rs (target/debug/build/dracclip-gui/d2b50fe8f2a27159/out/dracclip_gui-d2b50fe8f2a27159)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/draccontacts-gui/49b9bc159ea5a64e/out/draccontacts_gui-49b9bc159ea5a64e)
+
+running 18 tests
+test tests::decode_rejects_wrong_field_count_and_bad_escape ... ok
+test tests::add_stub_names_contact_and_text_entry_flow ... ok
+test tests::delete_missing_name_is_a_noop ... ok
+test tests::delete_removes_row_and_file_rereads_without_it ... FAILED
+test tests::escape_unescape_round_trip ... ok
+test tests::delete_stub_names_contact_and_confirmation_and_writes_nothing ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_missing_file_is_empty_not_a_crash ... ok
+test tests::load_reads_three_and_skips_one_malformed ... ok
+test tests::save_round_trips_a_tab_in_the_org ... ok
+test tests::search_empty_query_returns_all ... ok
+test tests::search_matches_email_case_insensitively ... ok
+test tests::search_matches_name_case_insensitively ... ok
+test tests::search_matches_org ... ok
+test tests::search_matches_phone ... ok
+test tests::store_wraps_the_free_functions ... ok
+test tests::stubs_with_no_selection_say_so ... ok
+test tests::render_draws_header_rows_and_footer ... ok
+
+failures:
+
+---- tests::delete_removes_row_and_file_rereads_without_it stdout ----
+
+thread 'tests::delete_removes_row_and_file_rereads_without_it' (1684461) panicked at crates/draccontacts-gui/src/lib.rs:918:9:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::delete_removes_row_and_file_rereads_without_it
+
+test result: FAILED. 17 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.79s
+
+error: test failed, to rerun pass `-p draccontacts-gui --lib`
+P13M6-TEST-SCREEN-EXIT=101
