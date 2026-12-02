@@ -105,6 +105,67 @@ build + fmt + lib tests, then the M4 guest run re-drive (keys echo,
 `step=Edition` reached) — the guest is the proof; a host run can
 only prove honest failure without input devices.
 
+**M4a — as built (2026-12-02).** New module
+`crates/dracwm/src/input_backend.rs`: `create_libinput_backend`
+(seat from `session.seat()` — `seat0` on the live media and the
+VPS host) + `create_libinput_backend_on_seat` (explicit seat, so
+the failure path is unit-testable) + pure mapping helpers
+(`libinput_key_to_evdev`, `clamp_pointer`,
+`accumulate_pointer`). Deps: smithay `backend_libinput` feature
++ direct `input` 0.9.0 (`default-features = false`, features
+`libinput_1_19` + `udev`; cargo resolved 0.9.1, `input-sys`
+1.19.0 — STEP 0 probe passed first: scratch crate `cargo fetch`
+EXIT=0, then a probe binary proved `Libinput::new_with_udev` +
+`udev_assign_seat("seat0")` + dispatch work against the real
+seat). Session reuse: `open_drm_device` now returns the libseat
+session + notifier instead of forgetting them; `DrmBackend`
+owns the notifier for the run and `libseat_session()` mints a
+handle from it (`LibSeatSessionNotifier::session()`) — one seat
+connection, no second session, no hand-written
+open/close-restricted FFI (`LibinputSessionInterface` is
+smithay's). The backend is created + inserted into the calloop
+loop ONLY in `run_session` for `TestMode::LiveDesktop`; if the
+DRM device was opened directly (no seat) or the seat cannot be
+assigned, the run fails there with a one-line error that
+`main.rs` prints as `LIVE-DESKTOP-FAIL` (exit 1). Keys reuse
+`send_key_state` (evdev = xkb keycode − 8); pointer position is
+stored in `DracWm` (starts at output centre, relative motion
+accumulates, absolute motion sets via `x_transformed` /
+`y_transformed`, both clamped to the output); buttons go to the
+seat's pointer at the stored position; while the lock grab is
+active, motion routes to the lock surface (mirrors
+`send_input_to_lock`). xkb: the default config is KEPT —
+`add_keyboard(Default::default(), 200, 200)` — and a unit test
+proves what it resolves to: compiled from the system xkb tree
+(env overrides cleared in-test) it is exactly one layout, the
+"us" layout — its descriptive name is "English (US)" and a fresh
+state maps KEY_A to 'a'. No `resume()` call: a fresh udev context is active once
+the seat is assigned (the `input` crate's own doc example calls
+none; the probe confirmed `resume()` on an active context
+returns Ok but it is not needed). **Host proof:** build + fmt +
+lib tests (see STATUS.md for the numbers); the host run proves
+honest behaviour only — the VPS host yields ZERO libinput events
+(probe: 3 s of dispatch, `ADDED=0 OTHER=0`): logind denies the
+device opens over SSH (EPERM, the Phase 11 finding) and
+`/dev/input/event*` is `660 root:input`. A namespace probe with
+`/run/dbus` hidden (system bus is the only logind path — `ss`
+shows all dbus connections on
+`/run/dbus/system_bus_socket`) still opens the session
+(`SEAT=seat0`), so session creation needs no daemon; in the
+guest, where the compositor runs as root, the opens succeed by
+raw permission. **Guest proof still pending:** M4 guest run 2
+(QMP send-key → `INSTALL-KEY-RECEIVED` ≥ 1, `step=Edition`;
+greeter password typed on the real keyboard in the disk-boot
+phase). **Closure:** none needed in the build scripts — the
+live-media staging computes the `.so` closure from each binary's
+NEEDED entries (`copy_needed_of`/`copy_lib`), so `libinput.so` /
+`libudev.so` are picked up automatically; the GUI load-check
+asserts they resolve, verified at the ISO rebuild. **Debt
+(M4a):** touch, gesture, scroll-axis and switch events are not
+mapped yet (ignored); the libseat notifier is never inserted
+into the event loop, so VT-switch pause/resume events are not
+handled (live media runs on one VT).
+
 **M3 live-desktop mode (`dracwm --live-desktop`, step 1).** The
 persistent compositor mode the live media boots into: it builds the
 DRM backend with the existing `build_drm_backend()` (QEMU virtio-gpu

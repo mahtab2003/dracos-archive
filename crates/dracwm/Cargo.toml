@@ -18,7 +18,14 @@ name = "dracwm"
 path = "src/lib.rs"
 
 [dependencies]
-smithay = { version = "=0.7.0", default-features = false, features = ["wayland_frontend", "desktop", "renderer_pixman", "backend_drm", "backend_gbm", "backend_session_libseat"] }
+smithay = { version = "=0.7.0", default-features = false, features = ["wayland_frontend", "desktop", "renderer_pixman", "backend_drm", "backend_gbm", "backend_session_libseat", "backend_libinput"] }
+# M4a (Phase 14): the real input backend — smithay's
+# LibinputInputBackend over udev with the libseat session.
+# `udev` enables new_with_udev / udev_assign_seat; default
+# features are off so the input-sys bindings stay at libinput
+# 1.19 (the VPS ships libinput-dev 1.20.0; cargo resolved this
+# to input 0.9.1, fetched from crates.io 2026-12-02).
+input = { version = "0.9.0", default-features = false, features = ["libinput_1_19", "udev"] }
 # DRM test only: the `drm` crate's control::Device trait (resource
 # enumeration, modeset, dumb-buffer map) + rustix OFlags for Session::open.
 drm = "0.14"

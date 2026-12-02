@@ -26,8 +26,9 @@
 //!
 //! Phase 11 M5 step 3: the input-activity feed for dracinit's idle
 //! lock. Every input the compositor delivers — synthetic in the test
-//! path (`send_synthetic_input`), libinput events once that backend
-//! lands — touches [`LAST_INPUT_PATH`] (content = unix seconds).
+//! path (`send_synthetic_input`), real libinput events in the live
+//! path (`handle_libinput_event`, Phase 14 M4a) — touches
+//! [`LAST_INPUT_PATH`] (content = unix seconds).
 //! dracinit polls the file's mtime: a session with no input for
 //! `LOCK_IDLE_SECS` is idle and gets locked. The touch is best
 //! effort and never fails a frame: on a system where /run is not
@@ -116,7 +117,11 @@ pub fn live_shutdown_requested() -> bool {
 }
 
 use smithay::backend::drm::{DrmDeviceNotifier, DrmEvent};
-use smithay::backend::input::{ButtonState, KeyState};
+use smithay::backend::input::{
+    AbsolutePositionEvent, ButtonState, Device as InputDevice, InputEvent, KeyState,
+    KeyboardKeyEvent, PointerButtonEvent, PointerMotionEvent,
+};
+use smithay::backend::libinput::LibinputInputBackend;
 use smithay::backend::renderer::element::surface::{
     render_elements_from_surface_tree, WaylandSurfaceRenderElement,
 };
@@ -1436,6 +1441,12 @@ pub struct DracWm {
     /// from the DEFAULT_* constants, so one state machine serves both paths.
     pub width: u32,
     pub height: u32,
+    /// Stored pointer position for the real input backend (M4a):
+    /// relative motion accumulates here, absolute motion sets it,
+    /// clamped to the output; starts at the output centre. The
+    /// synthetic path does not use it (it computes its own centre
+    /// per call).
+    pointer_pos: Point<f64, Logical>,
     /// Owned by the DRM backend's render path (it renders through the same
     /// renderer the elements are collected with); the CPU path binds it to
     /// the leaked image instead.
@@ -1821,6 +1832,111 @@ impl DracWm {
     /// the release half of a chord started by `send_key_down_evdev`.
     fn send_key_up_evdev(&mut self, evdev: u32) {
         self.send_key_state(evdev, KeyState::Released);
+    }
+
+    /// Deliver one real libinput event to the seat (Phase 14 M4a).
+    /// Keyboard keys reuse `send_key_state` (evdev -> xkb); pointer
+    /// motion accumulates into the stored pointer position
+    /// (relative) or sets it (absolute), clamped to the output;
+    /// buttons go to the seat's pointer at the current position.
+    /// Every delivered event touches the idle feed, like the
+    /// synthetic path. Device add/remove is logged only. Touch,
+    /// gesture, axis and switch events are not mapped yet (M4a
+    /// debt) and are ignored.
+    fn handle_libinput_event(&mut self, event: InputEvent<LibinputInputBackend>) {
+        match event {
+            InputEvent::DeviceAdded { device } => {
+                println!(
+                    "LIBINPUT-DEVICE-ADDED id={} name={}",
+                    device.id(),
+                    device.name()
+                );
+            }
+            InputEvent::DeviceRemoved { device } => {
+                println!(
+                    "LIBINPUT-DEVICE-REMOVED id={} name={}",
+                    device.id(),
+                    device.name()
+                );
+            }
+            InputEvent::Keyboard { event } => {
+                let evdev = crate::input_backend::libinput_key_to_evdev(event.key_code());
+                let state = event.state();
+                println!("LIBINPUT-KEY evdev={evdev} state={state:?}");
+                self.send_key_state(evdev, state);
+                touch_last_input(Path::new(LAST_INPUT_PATH));
+            }
+            InputEvent::PointerMotion { event } => {
+                let delta = event.delta();
+                self.pointer_pos = crate::input_backend::accumulate_pointer(
+                    self.pointer_pos,
+                    delta,
+                    self.width,
+                    self.height,
+                );
+                self.send_real_pointer_motion();
+                touch_last_input(Path::new(LAST_INPUT_PATH));
+            }
+            InputEvent::PointerMotionAbsolute { event } => {
+                let pos = Point::<f64, Logical>::from((
+                    event.x_transformed(self.width as i32),
+                    event.y_transformed(self.height as i32),
+                ));
+                self.pointer_pos =
+                    crate::input_backend::clamp_pointer(pos, self.width, self.height);
+                self.send_real_pointer_motion();
+                touch_last_input(Path::new(LAST_INPUT_PATH));
+            }
+            InputEvent::PointerButton { event } => {
+                let code = event.button_code();
+                let state = event.state();
+                println!("LIBINPUT-BUTTON code={code:#x} state={state:?}");
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let serial = self.next_serial();
+                    let time = self.test.started.elapsed().as_millis() as u32;
+                    pointer.button(
+                        self,
+                        &ButtonEvent {
+                            button: code,
+                            state,
+                            serial,
+                            time,
+                        },
+                    );
+                }
+                touch_last_input(Path::new(LAST_INPUT_PATH));
+            }
+            _ => {}
+        }
+    }
+
+    /// Send a pointer motion at the stored pointer position to the
+    /// seat (M4a): the surface under the position, or the lock
+    /// surface while the lock grab is active (mirrors
+    /// `send_input_to_lock`'s motion half — the lock client binds
+    /// no wl_pointer, so only the motion matters there).
+    fn send_real_pointer_motion(&mut self) {
+        let location = self.pointer_pos;
+        let time = self.test.started.elapsed().as_millis() as u32;
+        if let Some(pointer) = self.seat.get_pointer() {
+            let focus = if self.lock_active {
+                self.lock_surface
+                    .clone()
+                    .map(|s| (s, Point::<f64, Logical>::from((0.0, 0.0))))
+            } else {
+                self.pointer_focus_at(location)
+            };
+            let serial = self.next_serial();
+            pointer.motion(
+                self,
+                focus,
+                &MotionEvent {
+                    location,
+                    serial,
+                    time,
+                },
+            );
+        }
     }
 
     /// Map a toplevel on its first commit with a buffer, then re-layout.
@@ -8275,6 +8391,7 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
         output,
         width,
         height,
+        pointer_pos: Point::<f64, Logical>::from((width as f64 / 2.0, height as f64 / 2.0)),
         renderer,
         image,
         serial_counter: 0,
@@ -8566,6 +8683,28 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 }
             })
             .map_err(|e| format!("insert DrmDeviceNotifier: {e:?}"))?;
+    }
+
+    // LiveDesktop only (Phase 14 M4a): the real libinput input
+    // backend, over the DRM session's seat. Session tests (headless
+    // and DRM) never get it — their input stays synthetic, so no
+    // test outcome can change. A backend that cannot be created
+    // fails the run here: run_live_desktop reports it as one
+    // LIVE-DESKTOP-FAIL line with a non-zero exit.
+    if config.mode == TestMode::LiveDesktop {
+        let session = drm_backend
+            .as_ref()
+            .and_then(|d| d.libseat_session())
+            .ok_or_else(|| {
+                "libinput backend needs a libseat session; the DRM device was opened directly (no seat)"
+                    .to_string()
+            })?;
+        let backend = crate::input_backend::create_libinput_backend(session)?;
+        handle
+            .insert_source(backend, |event, _, data: &mut LoopData| {
+                data.state.handle_libinput_event(event);
+            })
+            .map_err(|e| format!("insert LibinputInputBackend: {e:?}"))?;
     }
 
     // Spawn the test client AFTER the socket exists, so its first connect

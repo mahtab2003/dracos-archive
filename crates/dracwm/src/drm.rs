@@ -63,7 +63,10 @@ use smithay::backend::drm::compositor::{
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier};
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::{Bind, Color32F, Frame as _, ImportDma, Renderer};
-use smithay::backend::session::{libseat::LibSeatSession, Session};
+use smithay::backend::session::{
+    libseat::{LibSeatSession, LibSeatSessionNotifier},
+    Session,
+};
 use smithay::output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel};
 use smithay::utils::{DeviceFd, Physical, Rectangle, Size, Transform};
 
@@ -166,21 +169,36 @@ fn a8r8g8b8_to_rgba(pixels: &[u32], width: u32, height: u32, stride_u32: usize) 
 }
 
 /// Open the DRM device: libseat session first, direct open as fallback.
-/// Returns the fd and which path was used.
-fn open_drm_device(path: &Path) -> Result<(OwnedFd, &'static str), String> {
+/// Returns the fd, which path was used, and — on the libseat path — the
+/// session + notifier that opened it. The notifier MUST stay alive while
+/// the session is used (the session holds only a `Weak` to its internal
+/// state), so callers keep both: the DRM backend owns the notifier for
+/// the whole run, and the libinput backend mints its session handle
+/// from it (`LibSeatSessionNotifier::session()`). The direct-open path
+/// has no session (`None`) — the libinput backend cannot be built
+/// there, and `--live-desktop` fails honestly instead.
+/// (Phase 14 M4a: previously both were forgotten here; the fd stayed
+/// open either way, but the session was unreachable for input.)
+fn open_drm_device(
+    path: &Path,
+) -> Result<
+    (
+        OwnedFd,
+        &'static str,
+        Option<(LibSeatSession, LibSeatSessionNotifier)>,
+    ),
+    String,
+> {
     match LibSeatSession::new() {
         Ok((mut session, notifier)) => {
             // The notifier MUST stay alive while the session is used (the
             // session holds only a Weak to its internal state). Both are
-            // forgotten for the life of this short-lived probe: the fd is
-            // already open, and the seat must not revoke the device
-            // mid-test. Forgetting them costs nothing here.
+            // returned to the caller now instead of forgotten: the fd is
+            // already open, and the seat must not be dropped mid-run.
             match session.open(path, OFlags::RDWR | OFlags::CLOEXEC) {
                 Ok(fd) => {
                     println!("DRM-SESSION=libseat seat={}", session.seat());
-                    std::mem::forget(session);
-                    std::mem::forget(notifier);
-                    return Ok((fd, "libseat"));
+                    return Ok((fd, "libseat", Some((session, notifier))));
                 }
                 Err(e) => {
                     eprintln!("DRM-SESSION libseat open failed ({e:?}); trying direct open");
@@ -197,7 +215,7 @@ fn open_drm_device(path: &Path) -> Result<(OwnedFd, &'static str), String> {
         .open(path)
         .map_err(|e| format!("direct open of {}: {e}", path.display()))?;
     println!("DRM-SESSION=direct (no seat; process must be in the video group)");
-    Ok((OwnedFd::from(file), "direct"))
+    Ok((OwnedFd::from(file), "direct", None))
 }
 
 /// Pick the first connected connector with modes, its first mode, and a
@@ -264,7 +282,9 @@ pub fn run_drm_test() -> Result<(), String> {
     let path = Path::new(&device_path);
     println!("DRM-DEVICE={device_path}");
 
-    let (fd, _via) = open_drm_device(path)?;
+    let (fd, _via, _libseat) = open_drm_device(path)?;
+    // `_libseat` stays bound for the whole probe: dropping the
+    // session/notifier early could revoke the device mid-test.
     let drm_fd = DrmDeviceFd::new(DeviceFd::from(fd));
 
     let (device, _notifier) =
@@ -424,6 +444,21 @@ pub struct DrmBackend {
     /// `frame_submitted` failures land here instead of panicking the
     /// calloop callback).
     pub error: Option<String>,
+    /// The libseat session notifier that opened the DRM device (M4a):
+    /// it owns the shared session state, so it must stay alive for
+    /// the whole run — the libinput backend mints its session handle
+    /// from it (`libseat_session()`). `None` when the device was
+    /// opened directly with no seat (then there is no input backend).
+    libseat_notifier: Option<LibSeatSessionNotifier>,
+}
+
+impl DrmBackend {
+    /// A session handle sharing the DRM session's seat, for the
+    /// libinput backend — or `None` when the DRM device was opened
+    /// directly with no seat.
+    pub fn libseat_session(&self) -> Option<LibSeatSession> {
+        self.libseat_notifier.as_ref().map(|n| n.session())
+    }
 }
 
 fn color32f(c: [u8; 4]) -> Color32F {
@@ -541,7 +576,7 @@ fn build_drm_backend() -> Result<(DrmBackend, DrmDeviceNotifier, Output, u32, u3
     let path = Path::new(&device_path);
     println!("DRM-DEVICE={device_path}");
 
-    let (fd, _via) = open_drm_device(path)?;
+    let (fd, _via, libseat) = open_drm_device(path)?;
     let drm_fd = DrmDeviceFd::new(DeviceFd::from(fd));
 
     let (mut device, notifier) =
@@ -624,6 +659,7 @@ fn build_drm_backend() -> Result<(DrmBackend, DrmDeviceNotifier, Output, u32, u3
             flip_received: false,
             flips: 0,
             error: None,
+            libseat_notifier: libseat.map(|(_, notifier)| notifier),
         },
         notifier,
         output,

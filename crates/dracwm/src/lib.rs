@@ -12,6 +12,7 @@
 use smithay::utils::{Logical, Rectangle, Size};
 
 pub mod drm;
+pub mod input_backend;
 pub mod session;
 
 /// dracOS dark-first background (plan §8: deep charcoal surfaces).
