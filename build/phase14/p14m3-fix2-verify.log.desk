@@ -1,0 +1,90 @@
+DESK-TEST-DIR=/tmp/dracdesk-desk-test
+CLIENT: DESK-FIXTURE notifications=3 wifi=On brightness=Some(80)
+CLIENT: DESK-APPS apps=2 skipped=0 clock=09:56
+SESSION-TEST: client connected
+CLIENT: DESK-LAYER-CREATED dracdesk-panel
+CLIENT: DESK-LAYER-CREATED dracdesk-launcher
+CLIENT: DESK-STARTED
+SESSION-TEST: new layer surface layer=Top namespace=dracdesk-panel
+SESSION-TEST: new layer surface layer=Top namespace=dracdesk-launcher
+CLIENT: DESK-CONFIGURE panel 1280x48
+CLIENT: DESK-PAINTED dracdesk-panel 1280x48
+CLIENT: DESK-CONFIGURE launcher 1280x720
+CLIENT: DESK-PAINTED dracdesk-launcher 1280x720
+CLIENT: DESK-READY
+SESSION-TEST: layer surface mapped (1 mapped)
+SESSION-TEST: layer surface mapped (2 mapped)
+SESSION-TEST: keyboard focus -> layer surface
+CLIENT: DESK-KEYMAP-OK size=64354
+CLIENT: DESK-FOCUS-ENTER
+SESSION-TEST: desk layer surfaces mapped (panel + launcher)
+CLIENT: DESK-KEY-RECEIVED key=50 sym=0x6d utf8="m"
+SESSION-TEST: query typed (4 keys)
+CLIENT: DESK-PAINTED dracdesk-launcher 1280x720
+CLIENT: DESK-KEY-RECEIVED key=30 sym=0x61 utf8="a"
+CLIENT: DESK-PAINTED dracdesk-launcher 1280x720
+CLIENT: DESK-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: DESK-PAINTED dracdesk-launcher 1280x720
+CLIENT: DESK-KEY-RECEIVED key=37 sym=0x6b utf8="k"
+SESSION-TEST: desk echoed all 4 keys (layer commits so far: 3)
+CLIENT: DESK-PAINTED dracdesk-launcher 1280x720
+SESSION-TEST: settled (layer commits: 6)
+FRAME-PNG=frame-m1-desk-live.png 1280x720
+SESSION-TEST: frame 1 validated (frame-m1-desk-live.png)
+SESSION-TEST: side key sent (round 0: notifications)
+CLIENT: DESK-KEY-RECEIVED key=60 sym=0xffbf utf8=""
+CLIENT: DESK-LAYER-CREATED dracdesk-side
+CLIENT: DESK-SIDE-OPEN notifications
+CLIENT: DESK-PAINTED dracdesk-launcher 1280x720
+SESSION-TEST: new layer surface layer=Top namespace=dracdesk-side
+CLIENT: DESK-CONFIGURE side 1280x720
+CLIENT: DESK-PAINTED dracdesk-side 1280x720
+CLIENT: DESK-READY
+SESSION-TEST: layer surface mapped (3 mapped)
+SESSION-TEST: keyboard focus -> layer surface
+CLIENT: DESK-FOCUS-ENTER
+SESSION-TEST: side panel mapped (3 surfaces)
+SESSION-TEST: side settled (layer commits: 8)
+FRAME-PNG=frame-m2-side-notif.png 1280x720
+SESSION-TEST: side frame validated (notifications)
+SESSION-TEST: Escape sent to side panel
+CLIENT: DESK-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: DESK-SIDE-CLOSED
+CLIENT: DESK-PAINTED dracdesk-launcher 1280x720
+SESSION-TEST: keyboard focus restored to a layer surface
+CLIENT: DESK-FOCUS-ENTER
+SESSION-TEST: side panel unmapped (2 surfaces)
+SESSION-TEST: side key sent (round 1: quicksettings)
+CLIENT: DESK-KEY-RECEIVED key=61 sym=0xffc0 utf8=""
+CLIENT: DESK-LAYER-CREATED dracdesk-side
+CLIENT: DESK-SIDE-OPEN quicksettings
+CLIENT: DESK-PAINTED dracdesk-launcher 1280x720
+SESSION-TEST: new layer surface layer=Top namespace=dracdesk-side
+CLIENT: DESK-CONFIGURE side 1280x720
+CLIENT: DESK-PAINTED dracdesk-side 1280x720
+CLIENT: DESK-READY
+SESSION-TEST: layer surface mapped (3 mapped)
+SESSION-TEST: keyboard focus -> layer surface
+CLIENT: DESK-FOCUS-ENTER
+SESSION-TEST: side panel mapped (3 surfaces)
+SESSION-TEST: side settled (layer commits: 11)
+FRAME-PNG=frame-m2-side-qs.png 1280x720
+SESSION-TEST: side frame validated (quicksettings)
+SESSION-TEST: Escape sent to side panel
+CLIENT: DESK-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: DESK-SIDE-CLOSED
+CLIENT: DESK-PAINTED dracdesk-launcher 1280x720
+SESSION-TEST: keyboard focus restored to a layer surface
+CLIENT: DESK-FOCUS-ENTER
+SESSION-TEST: side panel unmapped (2 surfaces)
+SESSION-TEST: settled (layer commits: 12)
+FRAME-PNG=frame-m2-side-after.png 1280x720
+SESSION-TEST: frame 1 validated (frame-m2-side-after.png)
+SESSION-TEST: Enter sent to desk launcher
+CLIENT: DESK-KEY-RECEIVED key=28 sym=0xff0d utf8="\r"
+CLIENT: DESK-LAUNCH name=Marker exec=/tmp/dracdesk-desk-test/marker.sh
+CLIENT: DESK-LAUNCHED name=Marker
+CLIENT: DESK-LAUNCHER-CLOSED
+SESSION-TEST: keyboard focus cleared (layer surface destroyed)
+SESSION-TEST: desk launched Marker, marker file exists (/tmp/dracdesk-desk-test/marker-ran)
+SESSION-TEST-OK

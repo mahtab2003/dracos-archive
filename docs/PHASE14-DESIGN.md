@@ -86,9 +86,17 @@ Wayland clients with `WAYLAND_DISPLAY=dracwm-0`, prints
 `LIVE-DESKTOP-READY` once both clients are mapped and the first
 frame has flipped to scanout, writes `frame-live-desktop.png` at
 READY and refreshes it every 30 s while the session runs, then runs
-the event loop until SIGTERM/SIGINT. On a signal it reaps both
+the event loop until SIGTERM/SIGINT. The tiled installer window
+sits in the live work area below the desk panel (y=48, not the
+plain y=8 work area — the panel is a layer surface over rows
+8..48 and hid the installer's ember bar + header title in guest
+run 2), and the compositor's own frame validation asserts the
+installer's bar at y=52. On a signal it reaps both
 children and exits 0; if the desk shell dies the run fails instead
-(the installer closing is not fatal — its window just unmaps). With
+(the installer closing is not fatal — its window just unmaps). `ctl
+stop` on the service cancels a pending restart (a stop after a
+SIGTERM-to-pid exit must not respawn the compositor — guest run
+2). With
 no DRM device the mode fails honestly: non-zero exit with one clear
 `LIVE-DESKTOP-FAIL` line and no session started. `dracinit` starts
 it on the live media via `etc/dracinit/services/live-desktop.service`

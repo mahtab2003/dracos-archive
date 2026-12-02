@@ -1656,7 +1656,24 @@ impl DracWm {
     /// sit centred at their fixed size. Tiled first, floating last, so
     /// floating windows draw on top.
     fn expected_layout(&self) -> Vec<(Window, Rectangle<i32, Logical>)> {
-        let area = work_area(self.width, self.height);
+        // LiveDesktop only (Phase 14 M3, guest run 2): the desk
+        // panel is a layer surface over rows 8..48, so tiled
+        // windows must start below it — the plain work area
+        // (y=8) puts the installer's ember bar + header title
+        // under the panel, invisible. Other modes keep the plain
+        // work area (their frames pin it).
+        let area = if self.test.mode == TestMode::LiveDesktop {
+            Rectangle::new(
+                (0, DESK_PANEL_HEIGHT).into(),
+                (
+                    self.width as i32,
+                    self.height.saturating_sub(DESK_PANEL_HEIGHT as u32) as i32,
+                )
+                    .into(),
+            )
+        } else {
+            work_area(self.width, self.height)
+        };
         let mut tiled = Vec::new();
         let mut floating = Vec::new();
         for window in self.space.elements() {
@@ -4288,6 +4305,14 @@ impl DracWm {
         let (bx, by) = (self.width / 2, 4);
         if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
             return Err("live desktop: ember bar pixel wrong".to_string());
+        }
+        // The installer window's own bar, at the top of its tiled
+        // rectangle below the desk panel (Phase 14 M3, guest run
+        // 2: the bar was hidden under the panel until the live
+        // work area moved below it).
+        let (ix, iy) = (self.width / 2, DESK_PANEL_HEIGHT as u32 + 4);
+        if pixel_at(rgba, self.width, ix, iy) != COLOR_EMBER {
+            return Err("live desktop: installer ember bar pixel wrong".to_string());
         }
         let mut content_px = 0usize;
         for px in rgba.chunks_exact(4) {

@@ -896,6 +896,26 @@ fn control_stop(services: &mut [RunningService], idx: usize, log: &Logger) -> co
     if services[idx].unit.service.is_none() {
         return control::Reply::err(format!("'{}' is not a service", services[idx].name()));
     }
+    // Phase 14 M3, guest run 2: a stop must cancel a pending
+    // restart. A Restart=always service that exited on its own
+    // (SIGTERM to the pid, crash) sits in RestartPending with a
+    // timer armed; the old code answered "already stopped
+    // (restart-pending)" and left the timer armed, so the service
+    // respawned ~1 s later — "stop" did not stop it. Cancelling
+    // the timer makes stop mean stop; a later manual start still
+    // works (control_start clears the rate-limit history).
+    if services[idx].state == State::RestartPending {
+        services[idx].restart_at = None;
+        services[idx].state = State::Done;
+        log.info(
+            "dracinit",
+            &format!(
+                "control: stopping {} (pending restart cancelled)",
+                services[idx].name()
+            ),
+        );
+        return control::Reply::ok("stopped".to_string());
+    }
     if services[idx].state != State::Running {
         return control::Reply::ok(format!("already stopped ({})", state_label(&services[idx])));
     }
@@ -1910,6 +1930,26 @@ mod tests {
         );
         let (unit, _) = parse_unit(name, &text).unwrap();
         RunningService::new(unit)
+    }
+
+    /// Phase 14 M3, guest run 2: `ctl stop` on a restart-pending
+    /// service must cancel the pending restart, not answer
+    /// "already stopped" and let it respawn a second later.
+    #[test]
+    fn control_stop_cancels_pending_restart() {
+        let log = Logger::console_only(Level::Info);
+        let mut services = vec![lock_test_unit(
+            "live-desktop.service",
+            "/usr/bin/dracwm --live-desktop",
+            "always",
+        )];
+        services[0].state = State::RestartPending;
+        services[0].restart_at = Some(Instant::now() + Duration::from_secs(1));
+        let reply = control_stop(&mut services, 0, &log);
+        assert!(reply.ok);
+        assert_eq!(reply.text, "stopped");
+        assert_eq!(services[0].state, State::Done);
+        assert!(services[0].restart_at.is_none());
     }
 
     /// A supervisor table for the lock tests: the session service

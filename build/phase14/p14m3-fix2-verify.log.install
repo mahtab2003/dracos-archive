@@ -1,0 +1,214 @@
+INSTALL-TEST-DIR=/tmp/dracinstall-gui-install-test
+CLIENT: INSTALL-START disks=1 disk_error=None fake_install=true
+SESSION-TEST: client connected
+CLIENT: INSTALL-STATE step=Welcome username="drac" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-WINDOW-CREATED
+CLIENT: INSTALL-CONFIGURE 1280x720
+CLIENT: INSTALL-READY 1280x720
+CLIENT: INSTALL-PAINTED 1280x720
+CLIENT: INSTALL-KEYMAP-OK size=64354
+CLIENT: INSTALL-CONFIGURE 1280x712
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-FOCUS-ENTER
+SESSION-TEST: install window mapped at layout size
+CLIENT: INSTALL-KEY-RECEIVED key=28 sym=0xff0d utf8="\r"
+CLIENT: INSTALL-STATE step=Edition username="drac" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=28 sym=0xff0d utf8="\r"
+CLIENT: INSTALL-STATE step=Disk username="drac" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=28 sym=0xff0d utf8="\r"
+CLIENT: INSTALL-STATE step=Layout username="drac" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=28 sym=0xff0d utf8="\r"
+CLIENT: INSTALL-STATE step=User username="drac" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=14 sym=0xff08 utf8="\u{8}"
+CLIENT: INSTALL-STATE step=User username="dra" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=14 sym=0xff08 utf8="\u{8}"
+CLIENT: INSTALL-STATE step=User username="dr" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=14 sym=0xff08 utf8="\u{8}"
+CLIENT: INSTALL-STATE step=User username="d" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=14 sym=0xff08 utf8="\u{8}"
+CLIENT: INSTALL-STATE step=User username="" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=32 sym=0x64 utf8="d"
+CLIENT: INSTALL-STATE step=User username="d" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: INSTALL-STATE step=User username="dr" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=30 sym=0x61 utf8="a"
+CLIENT: INSTALL-STATE step=User username="dra" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=46 sym=0x63 utf8="c"
+CLIENT: INSTALL-STATE step=User username="drac" field=Username phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=15 sym=0xff09 utf8="\t"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=46 sym=0x63 utf8="c"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+SESSION-TEST: install keys typed (57 keys)
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=24 sym=0x6f utf8="o"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=18 sym=0x65 utf8="e"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=46 sym=0x63 utf8="c"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=20 sym=0x74 utf8="t"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=12 sym=0x2d utf8="-"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=35 sym=0x68 utf8="h"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=24 sym=0x6f utf8="o"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=31 sym=0x73 utf8="s"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=18 sym=0x65 utf8="e"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=12 sym=0x2d utf8="-"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=48 sym=0x62 utf8="b"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=30 sym=0x61 utf8="a"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=20 sym=0x74 utf8="t"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=20 sym=0x74 utf8="t"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=18 sym=0x65 utf8="e"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=21 sym=0x79 utf8="y"
+CLIENT: INSTALL-STATE step=User username="drac" field=Password phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=15 sym=0xff09 utf8="\t"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=46 sym=0x63 utf8="c"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=24 sym=0x6f utf8="o"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=18 sym=0x65 utf8="e"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=46 sym=0x63 utf8="c"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=20 sym=0x74 utf8="t"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=12 sym=0x2d utf8="-"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=35 sym=0x68 utf8="h"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=24 sym=0x6f utf8="o"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=31 sym=0x73 utf8="s"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=18 sym=0x65 utf8="e"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=12 sym=0x2d utf8="-"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=48 sym=0x62 utf8="b"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=30 sym=0x61 utf8="a"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=20 sym=0x74 utf8="t"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=20 sym=0x74 utf8="t"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=18 sym=0x65 utf8="e"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=19 sym=0x72 utf8="r"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=21 sym=0x79 utf8="y"
+CLIENT: INSTALL-STATE step=User username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-KEY-RECEIVED key=28 sym=0xff0d utf8="\r"
+CLIENT: INSTALL-STATE step=Summary username="drac" field=PasswordConfirm phase="-" errors=0 status=""
+SESSION-TEST: install echoed all 57 keys, Summary username drac, 0 errors
+CLIENT: INSTALL-PAINTED 1280x712
+SESSION-TEST: install summary frame settled
+FRAME-PNG=frame-m2-install-summary.png 1280x720
+SESSION-TEST: install summary frame validated (frame-m2-install-summary.png)
+SESSION-TEST: Enter sent on install Summary (fake install)
+CLIENT: INSTALL-KEY-RECEIVED key=28 sym=0xff0d utf8="\r"
+CLIENT: INSTALL-STATE step=Installing username="drac" field=PasswordConfirm phase="-" errors=0 status="installing"
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-STATE step=Installing username="drac" field=PasswordConfirm phase="apply_layout" errors=0 status="installing"
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-STATE step=Installing username="drac" field=PasswordConfirm phase="apply_layout" errors=0 status="installing"
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-STATE step=Installing username="drac" field=PasswordConfirm phase="apply_layout" errors=0 status="installing"
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-STATE step=Installing username="drac" field=PasswordConfirm phase="-" errors=0 status="installing"
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-STATE step=Installing username="drac" field=PasswordConfirm phase="packages" errors=0 status="installing"
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-STATE step=Installing username="drac" field=PasswordConfirm phase="packages" errors=0 status="installing"
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-STATE step=Installing username="drac" field=PasswordConfirm phase="-" errors=0 status="installing"
+CLIENT: INSTALL-PAINTED 1280x712
+CLIENT: INSTALL-STATE step=Done username="drac" field=PasswordConfirm phase="-" errors=0 status="installation complete"
+SESSION-TEST: install reached Done (fake install)
+CLIENT: INSTALL-PAINTED 1280x712
+SESSION-TEST: install done frame settled
+FRAME-PNG=frame-m2-install-done.png 1280x720
+SESSION-TEST: install done frame validated (frame-m2-install-done.png)
+SESSION-TEST-OK
