@@ -98,7 +98,8 @@ fn parse_edition(s: &str) -> Result<Edition, String> {
     match s {
         "core" => Ok(Edition::Core),
         "tui" => Ok(Edition::Tui),
-        _ => Err(format!("unknown edition '{s}' (core, tui)")),
+        "desktop" => Ok(Edition::Desktop),
+        _ => Err(format!("unknown edition '{s}' (core, tui, desktop)")),
     }
 }
 
@@ -256,6 +257,16 @@ mod tests {
         assert_eq!(p.root_fs, Filesystem::Ext4);
         assert_eq!(p.edition, Edition::Tui);
         assert!(matches!(p.layout, LayoutKind::EraseDisk));
+        assert!(validate(&p).is_ok());
+    }
+
+    /// Phase 14 M1: the Desktop edition parses from plan JSON.
+    #[test]
+    fn desktop_edition_parses() {
+        let p = load(
+            r#"{"disk": "vda", "disk_size_bytes": 17179869184, "user_password": "correct-horse", "edition": "desktop"}"#,
+        );
+        assert_eq!(p.edition, Edition::Desktop);
         assert!(validate(&p).is_ok());
     }
 

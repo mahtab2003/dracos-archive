@@ -1,0 +1,45 @@
+P14M1-VERIFY-START 2026-12-02T06:17:11Z
+   Compiling dracinstall v0.1.0 (/home/ubuntu/dracos/crates/dracinstall)
+   Compiling dracinstall-gui v0.1.0 (/home/ubuntu/dracos/crates/dracinstall-gui)
+warning: unused dependency `dracpkg`
+  --> crates/dracinstall-gui/Cargo.toml:20:1
+   |
+20 | dracpkg = { path = "../dracpkg" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `dracpkg`
+warning: `dracinstall-gui` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 49.91s
+P14M1-BUILD-EXIT=0
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P14M1-FMT-EXIT=0
+warning: unused dependency `dracpkg`
+  --> crates/dracinstall-gui/Cargo.toml:20:1
+   |
+20 | dracpkg = { path = "../dracpkg" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `dracpkg`
+warning: `dracinstall-gui` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.97s
+P14M1-BUILD2-EXIT=0
+INSTALL-SELFTEST: disks sda — 4.0 GB — blank — 0 partitions / vda — 8.0 GB — mbr — 2 partitions
+INSTALL-FRAME-OK welcome -> build/phase14/frame-m1-welcome.png
+INSTALL-FRAME-OK edition -> build/phase14/frame-m1-edition.png
+INSTALL-FRAME-OK disk -> build/phase14/frame-m1-disk.png
+INSTALL-FRAME-OK layout -> build/phase14/frame-m1-layout.png
+INSTALL-FRAME-OK summary -> build/phase14/frame-m1-summary.png
+INSTALL-FRAME-OK installing -> build/phase14/frame-m1-installing.png
+INSTALL-FRAME-OK done -> build/phase14/frame-m1-done.png
+INSTALL-FRAME-OK failed -> build/phase14/frame-m1-failed.png
+INSTALL-FRAME-OK summary-error -> build/phase14/frame-m1-summary-error.png
+INSTALL-SELFTEST-OK
+P14M1-SELFTEST-EXIT=0
+P14M1-VERIFY-DONE 2026-12-02T06:20:15Z

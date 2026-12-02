@@ -1,0 +1,39 @@
+P14M1-VERIFY2-START 2026-12-02T06:22:06Z
+   Compiling dracinstall-gui v0.1.0 (/home/ubuntu/dracos/crates/dracinstall-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.86s
+P14M1-BUILD-EXIT=0
+running 115 tests
+test tui::tests::esc_during_running_install_is_refused ... ok
+test result: ok. 115 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 4 tests
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+running 6 tests
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+P14M1-ENGINE-TEST-DONE
+running 27 tests
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.89s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+P14M1-GUI-TEST-DONE
+P14M1-FMT-EXIT=0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.47s
+P14M1-BUILD2-EXIT=0
+INSTALL-SELFTEST: disks sda — 4.0 GB — blank — 0 partitions / vda — 8.0 GB — mbr — 2 partitions
+INSTALL-FRAME-OK welcome -> build/phase14/frame-m1-welcome.png
+INSTALL-FRAME-OK edition -> build/phase14/frame-m1-edition.png
+INSTALL-FRAME-OK disk -> build/phase14/frame-m1-disk.png
+INSTALL-FRAME-OK layout -> build/phase14/frame-m1-layout.png
+INSTALL-FRAME-OK summary -> build/phase14/frame-m1-summary.png
+INSTALL-FRAME-OK installing -> build/phase14/frame-m1-installing.png
+INSTALL-FRAME-OK done -> build/phase14/frame-m1-done.png
+INSTALL-FRAME-OK failed -> build/phase14/frame-m1-failed.png
+INSTALL-FRAME-OK summary-error -> build/phase14/frame-m1-summary-error.png
+INSTALL-SELFTEST-OK
+P14M1-SELFTEST-EXIT=0
+P14M1-VERIFY2-DONE 2026-12-02T06:23:26Z

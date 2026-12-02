@@ -1,0 +1,23 @@
+[package]
+name = "dracinstall-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "dracOS graphical installer (dracinstall-gui) — edition picker, disk probe, guided layout, summary from a real InstallPlan + validate(), engine progress in a worker thread; offscreen render first, live xdg-shell client in M2 (Phase 14 M1)"
+
+[[bin]]
+name = "dracinstall-gui"
+path = "src/main.rs"
+
+[lib]
+name = "dracinstall_gui"
+path = "src/lib.rs"
+
+[dependencies]
+dracinstall = { path = "../dracinstall" }
+dractheme = { path = "../dractheme" }
+# Text rendering (design D1): fontdue + DejaVu Sans loaded from a path
+# at runtime — never embedded, never fontconfig. Same pair as the
+# greeter/lock/settings offscreen renders.
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }

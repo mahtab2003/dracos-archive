@@ -55,6 +55,10 @@ pub const CORE_GROUP: &str = "drac-core";
 /// Package group installed for the TUI edition.
 pub const TUI_GROUP: &str = "drac-tui";
 
+/// Package group installed for the Desktop edition (Phase 14:
+/// on top of `drac-tui` — see [`Edition::extra_groups`]).
+pub const GUI_GROUP: &str = "drac-gui";
+
 /// Runtime configuration for [`install_system`]. `--repo`,
 /// `--pubkey` and `--dracpkg-bin` are test/CLI overrides; the
 /// live installer runs with the media repo and the shipped
@@ -241,19 +245,29 @@ fn client_flags(cfg: &InstallConfig, target_root: &Path) -> Vec<String> {
 }
 
 /// The package groups for the plan's edition, in install
-/// order: Core always, then `drac-tui` for the TUI edition.
+/// order: Core always, then the edition's extra groups
+/// (`drac-tui` for TUI; `drac-tui` + `drac-gui` for Desktop).
 fn planned_groups(plan: &InstallPlan) -> Vec<String> {
     let mut groups = vec![CORE_GROUP.to_string()];
-    if plan.edition.group().is_some() {
-        groups.push(TUI_GROUP.to_string());
+    for extra in plan.edition.extra_groups() {
+        // The group names are constants from the edition
+        // definition, not free text — but assert the mapping
+        // stays inside the known set so a typo in plan.rs
+        // fails here, not at install time in the guest.
+        debug_assert!(
+            *extra == TUI_GROUP || *extra == GUI_GROUP,
+            "unknown extra group {extra}"
+        );
+        groups.push((*extra).to_string());
     }
     groups
 }
 
 /// Install the packages for the plan's edition into the target
 /// root: `dracpkg update`, then `group install drac-core`, then
-/// `group install drac-tui` for the TUI edition. Returns the
-/// groups installed, in order.
+/// the edition's extra groups (`drac-tui` for TUI, `drac-tui` +
+/// `drac-gui` for Desktop). Returns the groups installed, in
+/// order.
 fn install_packages(
     plan: &InstallPlan,
     target_root: &Path,
@@ -801,6 +815,7 @@ pub fn install_system(
 mod tests {
     use super::*;
     use crate::apply::AppliedPartition;
+    use crate::plan::Edition;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -901,6 +916,25 @@ mod tests {
         let mut p = InstallPlan::guided("vda", 8 * 1024 * 1024 * 1024, true);
         p.user_password = "correct-horse".to_string();
         p
+    }
+
+    /// Phase 14 M1: the Desktop edition installs Core, then the
+    /// TUI group, then the GUI group — in that order. Core and
+    /// TUI keep their Phase 9 group lists.
+    #[test]
+    fn planned_groups_covers_all_editions() {
+        let mut core = good_plan();
+        core.edition = Edition::Core;
+        assert_eq!(planned_groups(&core), vec!["drac-core"]);
+        let mut tui = good_plan();
+        tui.edition = Edition::Tui;
+        assert_eq!(planned_groups(&tui), vec!["drac-core", "drac-tui"]);
+        let mut desktop = good_plan();
+        desktop.edition = Edition::Desktop;
+        assert_eq!(
+            planned_groups(&desktop),
+            vec!["drac-core", "drac-tui", "drac-gui"]
+        );
     }
 
     fn applied_part(

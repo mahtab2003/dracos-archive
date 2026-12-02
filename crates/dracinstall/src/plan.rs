@@ -26,6 +26,11 @@ pub const MIN_ROOT_MIB_CORE: u64 = 1024;
 /// budget: Core+TUI ≤ 1.1 GB).
 pub const MIN_ROOT_MIB_TUI: u64 = 1536;
 
+/// Minimum root partition for a Core+TUI+GUI install (Phase 14
+/// D3: GUI stack over TUI ≈ +500 MiB — compositor, 18 apps,
+/// fonts, xkb, zoneinfo, GUI .so closure).
+pub const MIN_ROOT_MIB_DESKTOP: u64 = 2048;
+
 /// EFI system partition size (FAT32), per the UEFI spec's
 /// practical minimum for a bootloader + kernel(s).
 pub const EFI_MIB: u64 = 512;
@@ -79,15 +84,21 @@ pub enum Edition {
     Core,
     /// Core + the `drac-tui` package group.
     Tui,
+    /// Core + `drac-tui` + the `drac-gui` package group (Phase 14:
+    /// the Desktop edition — the full §9 first-party set over the
+    /// identical Core).
+    Desktop,
 }
 
 impl Edition {
-    /// The `dracpkg` group installed for this edition, if any
-    /// beyond the Core package set.
-    pub fn group(&self) -> Option<&'static str> {
+    /// The `dracpkg` groups installed for this edition beyond the
+    /// Core package set, in install order. Desktop installs the
+    /// TUI group too: the §9 parity set includes the TUI tools.
+    pub fn extra_groups(&self) -> &[&'static str] {
         match self {
-            Edition::Core => None,
-            Edition::Tui => Some("drac-tui"),
+            Edition::Core => &[],
+            Edition::Tui => &["drac-tui"],
+            Edition::Desktop => &["drac-tui", "drac-gui"],
         }
     }
 
@@ -96,6 +107,7 @@ impl Edition {
         match self {
             Edition::Core => MIN_ROOT_MIB_CORE,
             Edition::Tui => MIN_ROOT_MIB_TUI,
+            Edition::Desktop => MIN_ROOT_MIB_DESKTOP,
         }
     }
 }
@@ -619,6 +631,30 @@ mod tests {
     #[test]
     fn guided_defaults_validate() {
         assert!(validate(&good_plan()).is_ok());
+    }
+
+    /// Phase 14 M1: the Desktop edition's group list and minimum
+    /// root size, and the validation that enforces the minimum
+    /// through the disk size (an 8 GiB disk fits; a 2 GiB disk
+    /// does not — fixed partitions + 2048 MiB root).
+    #[test]
+    fn desktop_edition_groups_and_min_root() {
+        assert_eq!(Edition::Core.extra_groups(), &[] as &[&str]);
+        assert_eq!(Edition::Tui.extra_groups(), &["drac-tui"]);
+        assert_eq!(Edition::Desktop.extra_groups(), &["drac-tui", "drac-gui"]);
+        assert_eq!(Edition::Core.min_root_mib(), 1024);
+        assert_eq!(Edition::Tui.min_root_mib(), 1536);
+        assert_eq!(Edition::Desktop.min_root_mib(), 2048);
+        let mut desktop = good_plan();
+        desktop.edition = Edition::Desktop;
+        assert!(validate(&desktop).is_ok());
+        let mut small = InstallPlan::guided("vda", 2 * 1024 * 1024 * 1024, true);
+        small.edition = Edition::Desktop;
+        let errs = validate(&small).unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.contains("2048")),
+            "expected a 2048 MiB root complaint, got {errs:?}"
+        );
     }
 
     #[test]

@@ -460,6 +460,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dracinstall-gui"
+version = "0.1.0"
+dependencies = [
+ "dracinstall",
+ "dractheme",
+ "fontdue",
+ "image",
+]
+
+[[package]]
 name = "drackey"
 version = "0.1.0"
 dependencies = [
