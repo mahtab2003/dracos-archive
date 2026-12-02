@@ -1,0 +1,43 @@
+iso: /home/ubuntu/dracos/images/x86_64/dracos-live-0.1.0-x86_64.iso (300535808 B)
+mode: bios
+QEMU: qemu-system-x86_64 -m 512 -cdrom /home/ubuntu/dracos/images/x86_64/dracos-live-0.1.0-x86_64.iso -display none -serial unix:/tmp/dracos-p14m3-live-serial.sock,server,nowait -monitor none -net none -device virtio-gpu-pci -boot order=d
+PASS QEMU started (serial socket up)
+PASS kernel banner (GRUB loaded the kernel)
+PASS boot target live.target
+DRM mode: 1024x768
+PASS DRM mode is a sane desktop size (>= 800x600)
+PASS LIVE-DESKTOP-READY on serial
+PASS LIVE-DESKTOP-RUNTIME-DIR /run/dracwm (fix ran)
+PASS installer parsed the keymap (INSTALL-KEYMAP-OK)
+PASS desk shell parsed the keymap (DESK-KEYMAP-OK)
+PASS getty prompt for root
+PASS password prompt for root
+PASS shell for root
+PASS live marker names the graphical session
+PASS GUI binaries exist in the live rootfs
+PASS live-desktop.service staged with the compositor ExecStart
+PASS installer-tty1.service is NOT in the live rootfs
+PASS live.target wants live-desktop.service
+PASS fonts + xkb + zoneinfo + installer .desktop present
+PASS live frame exists at the compositor cwd (/)
+FRAME-PNG build/phase14/p14m3-guest-bios3/frame-p14m3-live-bios.png 81795 B
+PASS live frame extracted from guest
+PASS frame opens as a PNG
+PASS frame size is the DRM mode (1024x768)
+PASS compositor ember bar at top centre
+FRAME panel surface pixels: 38756/40960 (0.95)
+PASS desk panel surface present (rows 8..48)
+FRAME work-area ember pixels: 8192
+PASS installer window ember bar below the panel
+FRAME non-background pixels: 75099/786432 (0.095)
+PASS frame is not blank (>0.1% non-background)
+PASS live-desktop.service running (ctl STATUS)
+PASS SIGTERM to dracwm prints LIVE-DESKTOP-OK (exit 0)
+PASS live-desktop.service stopped (no respawn)
+PASS live-desktop.service stopped (no respawn) (output shows stopped)
+PASS no dracwm/dracdesk/dracinstall-gui processes left
+PASS no zombie processes left
+PASS PID 1 SIGTERM acted on (dracdev stopped)
+PASS clean poweroff (QEMU exit 0)
+SUMMARY 33/33
+P14M3-GUEST-BIOS3-SCREEN-EXIT=0

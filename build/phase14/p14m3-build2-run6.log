@@ -1,0 +1,160 @@
+M5-BUILD-START 2026-12-02T10:01:15Z
+M5-PRECONDITIONS-OK
+FMT-EXIT=0
+    Checking dracinit v0.1.0 (/home/ubuntu/dracos/crates/dracinit)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.51s
+WORKSPACE-CHECK-EXIT=0
+   Compiling dracinit v0.1.0 (/home/ubuntu/dracos/crates/dracinit)
+    Finished `release` profile [optimized] target(s) in 14.16s
+M5-BUILD-EXIT=0
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+M5-DRACGETTY-TEST-EXIT=0
+dracmedia-gui: 1664360 bytes
+dracpdf-gui: 1610912 bytes
+SYSROOT BUILD DONE
+M5-SYSROOT-BUILD-EXIT=0
+=== Phase 14 GUI installer selftest (sysroot loader) ===
+dracinstall-gui --selftest under sysroot loader: OK (INSTALL-SELFTEST-OK)
+=== SYSROOT VERIFY DONE ===
+M5-SYSROOT-VERIFY-EXIT=0
+M5-GETTY-EXEC-EXIT=2/0 (expect 2/0)
+make[2]: Leaving directory '/home/ubuntu/dracos/build/phase4/src/cryptsetup-2.8.9'
+make[1]: Leaving directory '/home/ubuntu/dracos/build/phase4/src/cryptsetup-2.8.9'
+CRYPTSETUP DONE: cryptsetup/veritysetup/integritysetup staged (reencrypt is a cryptsetup subcommand in 2.8.9); libcryptsetup.so.12 in sysroot
+M5-CRYPTSETUP-BUILD-EXIT=0
+M5-CRYPTSETUP-VER-EXIT=0/0 (expect 0/0)
+staging copied from p7m6 rootfs: 693 entries
+refreshed Core binaries from sysroot: drac-coreutils dracbox dracdev dracdisk dracdo dracdod dracgetty dracinit drackey draclog draclogin dracnet dracpkg dracpol
+installed /usr/bin/dracinstall from sysroot
+installed /usr/sbin/cryptsetup 2.8.9; blkid + zstd present
+installed mkfs.ext4 + mkfs.btrfs + mkfs.xfs + e2fsck/fsck.ext4 + resize2fs + btrfs + xfs_repair/xfs_growfs from Phase 4 staging
+installed real blkid 2.42.4 (/usr/bin + /sbin, was busybox) + wipefs
+installed GUI binaries from sysroot: dracwm dracdesk dracinstall-gui
+installed DejaVuSans.ttf + DejaVuSansMono.ttf
+installed xkb data: 4.1M
+installed zoneinfo: 5.7M (1865 entries); /etc/localtime -> /usr/share/zoneinfo/Asia/Karachi
+installed /usr/share/dracos/applications/dracinstall-gui.desktop
+installed /etc/dracinit/services/live-desktop.service
+pubkey present: /usr/share/dracpkg/dracos-repo-signing.pub
+runtime libs in /lib64: ld-linux-x86-64.so.2 libXau.so.6 libXdmcp.so.6 libblkid.so.1 libbsd.so.0 libc.so.6 libcap-ng.so.0 libcap.so.2 libcrypt.so.1 libcryptsetup.so.12 libdevmapper.so.1.02 libdrm.so.2 libedit.so.0 libelf.so.1 libexpat.so.1 libffi.so.8 libgbm.so.1 libgcc_s.so.1 libgcrypt.so.20 libgpg-error.so.0 libjson-c.so.5 liblz4.so.1 liblzma.so.5 libm.so.6 libmbedcrypto.so.16 libmbedtls.so.21 libmbedx509.so.7 libmd.so.0 libmnl.so.0 libncursesw.so.6 libnftables.so.1 libnftnl.so.11 libnl-3.so.200 libnl-genl-3.so.200 libnl-route-3.so.200 libpixman-1.so.0 libpopt.so.0 libseat.so.1 libsmartcols.so.1 libsystemd.so.0 libtinfo.so.6 liburcu.so.8 libuuid.so.1 libwayland-server.so.0 libxcb-randr.so.0 libxcb.so.1 libxkbcommon.so.0 libz.so.1 libzstd.so.1 
+busybox intact: 2599072 bytes
+  GUI load-check ok: dracwm (26 libs, all resolvable in staging)
+  GUI load-check ok: dracdesk (5 libs, all resolvable in staging)
+  GUI load-check ok: dracinstall-gui (6 libs, all resolvable in staging)
+units using --exec: /home/ubuntu/dracos/rootfs-live/x86_64/etc/dracinit/services/rescue-tty2.service 
+NORMALIZE-OK /home/drac is 1000:1000:755 (got 1000:1000:755)
+NORMALIZE-OK /etc/shadow is 0:0:600 (got 0:0:600)
+NORMALIZE-OK test scripts gone from /root
+normalize-rootfs: 168 dirs, 1882 files normalized
+NORMALIZE-RESULT OK
+M5-NORMALIZE-EXIT=0
+chroot smoke: dracinstall --help + dracgetty --exec in help + cryptsetup 2.8.9 + blkid 2.42.4 (/usr/bin + /sbin) + wipefs 2.42.4 + mkfs.ext4 1.47.4 + mkfs.btrfs 7.3 + mkfs.xfs 7.3.0 + e2fsck 1.47.4 + dracwm --help + dracinstall-gui --help all run
+rootfs-live entries: 2940, size: 161M
+cpio+gzip exit=0
+packed live initramfs contains the live target + dracinstall + cryptsetup + real blkid 2.42.4 + wipefs + mkfs.ext4/btrfs/xfs + e2fsck + pubkey + GUI stack (dracwm/dracdesk/dracinstall-gui, fonts, xkb, zoneinfo, installer .desktop, live-desktop.service); no installer-tty1.service
+OWNERSHIP-OK: /bin + /etc root-owned, not group/other-writable; /etc/shadow 0600 root-owned
+packed initramfs ownership proof: OK
+initramfs-live: 66M (69087846 bytes)
+built glibc 2.44.0: 8062868 bytes
+  util-linux lib libblkid.so.1 <- /home/ubuntu/dracos/build/phase4/staging/storage/usr/lib64/libblkid.so.1
+  util-linux lib libuuid.so.1 <- /home/ubuntu/dracos/build/phase4/staging/storage/usr/lib64/libuuid.so.1
+  util-linux lib libmount.so.1 <- /home/ubuntu/dracos/build/phase4/staging/storage/usr/lib64/libmount.so.1
+  util-linux lib libsmartcols.so.1 <- /home/ubuntu/dracos/build/phase4/staging/storage/usr/lib64/libsmartcols.so.1
+  util-linux lib libtinfo.so.6 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libtinfo.so.6
+built util-linux 2.42.4: 3031587 bytes
+  dracinit: extra files from /home/ubuntu/dracos/etc/dracinit/services -> etc/dracinit/services
+built dracinit 0.1.0: 378978 bytes
+built dracgetty 0.1.0: 210153 bytes
+built draclogin 0.1.0: 311198 bytes
+built dracdev 0.1.0: 230991 bytes
+built dracsh 0.1.0: 541233 bytes
+built drac-coreutils 0.1.0: 620864 bytes
+drac-coreutils: 50 applet symlinks in package
+built dracpkg 0.1.0: 650400 bytes
+built dracnet 0.1.0: 479867 bytes
+built dracdisk 0.1.0: 476786 bytes
+built draclog 0.1.0: 272557 bytes
+built dracbuild 0.1.0: 196561 bytes
+built drackey 0.1.0: 283461 bytes
+built dracpol 0.1.0: 304296 bytes
+built dracbox 0.1.0: 238779 bytes
+built dracdo 0.1.0: 211587 bytes
+built dracdod 0.1.0: 331654 bytes
+built dracfm-tui 0.1.0: 319892 bytes
+built dracedit 0.1.0: 249150 bytes
+built dracmon-tui 0.1.0: 290062 bytes
+built dracsettings-tui 0.1.0: 394476 bytes
+built dracwm 0.1.0: 1696169 bytes
+built dracdesk 0.1.0: 683098 bytes
+built dracinstall-gui 0.1.0: 872990 bytes
+built dracgreeter 0.1.0: 654810 bytes
+built draclock 0.1.0: 648469 bytes
+built dracsettings-gui 0.1.0: 690578 bytes
+built dracfm-gui 0.1.0: 617095 bytes
+built dracterm 0.1.0: 606745 bytes
+built dracstore-gui 0.1.0: 677289 bytes
+built dracnotifyd 0.1.0: 221536 bytes
+built draccalc-gui 0.1.0: 592555 bytes
+built dracedit-gui 0.1.0: 602605 bytes
+built dracimage-gui 0.1.0: 770887 bytes
+built dracarchive-gui 0.1.0: 613287 bytes
+built dractask-gui 0.1.0: 633585 bytes
+built draclog-gui 0.1.0: 611371 bytes
+built dracdisk-gui 0.1.0: 613640 bytes
+built dracupdate-gui 0.1.0: 660078 bytes
+built dracbackup-gui 0.1.0: 604556 bytes
+built drackey-gui 0.1.0: 610604 bytes
+built dracnet-gui 0.1.0: 628433 bytes
+built draccal-gui 0.1.0: 600909 bytes
+built draccontacts-gui 0.1.0: 594562 bytes
+built dracclip-gui 0.1.0: 597936 bytes
+built dracfont-gui 0.1.0: 602156 bytes
+built dracshot-gui 0.1.0: 604385 bytes
+built dracmedia-gui 0.1.0: 610795 bytes
+built dracpdf-gui 0.1.0: 584664 bytes
+  drac-gui-libs libgbm.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libgbm.so.1
+  drac-gui-libs libseat.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libseat.so.1
+  drac-gui-libs libpixman-1.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libpixman-1.so.0
+  drac-gui-libs libxkbcommon.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libxkbcommon.so.0
+  drac-gui-libs libdrm.so.2 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libdrm.so.2
+  drac-gui-libs libwayland-server.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libwayland-server.so.0
+  drac-gui-libs libexpat.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libexpat.so.1
+  drac-gui-libs libxcb-randr.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0
+  drac-gui-libs libsystemd.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libsystemd.so.0
+  drac-gui-libs liblzma.so.5 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/liblzma.so.5
+  drac-gui-libs libzstd.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libzstd.so.1
+  drac-gui-libs liblz4.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/liblz4.so.1
+  drac-gui-libs libcap.so.2 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libcap.so.2
+  drac-gui-libs libgcrypt.so.20 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libgcrypt.so.20
+  drac-gui-libs libffi.so.8 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libffi.so.8
+  drac-gui-libs libxcb.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libxcb.so.1
+  drac-gui-libs libgpg-error.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libgpg-error.so.0
+  drac-gui-libs libXau.so.6 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libXau.so.6
+  drac-gui-libs libXdmcp.so.6 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libXdmcp.so.6
+  drac-gui-libs libbsd.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libbsd.so.0
+  drac-gui-libs libmd.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libmd.so.0
+built drac-gui-libs 0.1.0: 4586134 bytes
+drac-gui-libs: 21 libs in package
+  drac-gui-data desktop: dracinstall-gui.desktop
+built drac-gui-data 0.1.0: 1290733 bytes
+drac-gui NEEDED proof: all 28 GUI binaries resolve from drac-gui-libs + glibc
+CORE: glibc util-linux dracinit dracgetty draclogin dracdev dracsh drac-coreutils dracpkg dracnet dracdisk draclog dracbuild drackey dracpol dracbox dracdo dracdod
+TUI: dracfm-tui dracedit dracmon-tui dracsettings-tui
+GUI: dracwm dracdesk dracinstall-gui dracgreeter draclock dracsettings-gui dracfm-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui drac-gui-libs drac-gui-data
+M5-REPO-PACKAGES=52 (index signed + verified, groups signed + verified)
+M5-ELTORITO-EXIT=0
+M5-BOOTX64-EXIT=0
+M5-MFORMAT-EXIT=0
+M5-ESP-FILL-EXIT=0
+ESP image: 64M, BOOTX64.EFI 872448 bytes
+Written to medium : 146746 sectors at LBA 0
+Writing to 'stdio:/home/ubuntu/dracos/images/x86_64/dracos-live-0.1.0-x86_64.iso' completed successfully.
+
+M5-XORRISO-EXIT=0
+M5-ISO-BYTES=300535808 (287M)
+M5-ELTORITO-REPORT-OK (BIOS + UEFI boot images in the catalog)
+M5-ISO-DRAC-COUNT=52 (expect 52)
+M5-ISO-NESTED pc/pc=0 efi/efi=0 (expect 0/0)
+M5-GPT-HYBRID-OK
+M5-BUILD-EXIT=0
+P14M3-BUILD2-RUN6-SCREEN-EXIT=0
