@@ -54,8 +54,9 @@
 
 use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::os::fd::{AsFd, AsRawFd};
+use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -456,13 +457,31 @@ impl Dispatch<WlKeyboard, ()> for LiveState {
                     eprintln!("INSTALL-ERROR: unsupported keymap format {format:?}");
                     return;
                 }
-                let mut file = File::from(fd);
-                let mut text = String::new();
-                if file.read_to_string(&mut text).is_err() {
+                // Positioned read at offset 0 for exactly `size`
+                // bytes: the keymap fd arrives over SCM_RIGHTS, so
+                // every client shares one open file description —
+                // a plain read starts wherever the last reader left
+                // the offset, and a second client binding mid-read
+                // can rewind it (live guest run 1: the installer
+                // read a duplicated prefix and failed to parse the
+                // same keymap the desk shell parsed). `read_exact_at`
+                // never moves the shared offset, so each client
+                // reads the keymap cleanly whatever the others do.
+                // `size` is the compositor's own byte count; cap it
+                // so a corrupt size cannot ask for a huge buffer.
+                if size > 1_048_576 {
+                    eprintln!("INSTALL-ERROR: keymap size {size} over cap");
+                    return;
+                }
+                let file = File::from(fd);
+                let mut bytes = vec![0u8; size as usize];
+                if file.read_exact_at(&mut bytes, 0).is_err() {
                     eprintln!("INSTALL-ERROR: reading keymap fd");
                     return;
                 }
-                let text = text.trim_end_matches('\0').to_string();
+                let text = String::from_utf8_lossy(&bytes)
+                    .trim_end_matches('\0')
+                    .to_string();
                 match xkb::Keymap::new_from_string(
                     &state.xkb_context,
                     text,

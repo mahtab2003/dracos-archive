@@ -42,8 +42,9 @@
 //! does not exist yet (debt).
 
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::os::fd::{AsFd, AsRawFd};
+use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -566,13 +567,31 @@ impl Dispatch<WlKeyboard, ()> for LiveState {
                     eprintln!("DESK-ERROR: unsupported keymap format {format:?}");
                     return;
                 }
-                let mut file = File::from(fd);
-                let mut text = String::new();
-                if file.read_to_string(&mut text).is_err() {
+                // Positioned read at offset 0 for exactly `size`
+                // bytes: the keymap fd arrives over SCM_RIGHTS, so
+                // every client shares one open file description —
+                // a plain read starts wherever the last reader left
+                // the offset, and a second client binding mid-read
+                // can rewind it (live guest run 1: the installer
+                // read a duplicated prefix and failed to parse the
+                // same keymap this client parsed). `read_exact_at`
+                // never moves the shared offset, so each client
+                // reads the keymap cleanly whatever the others do.
+                // `size` is the compositor's own byte count; cap it
+                // so a corrupt size cannot ask for a huge buffer.
+                if size > 1_048_576 {
+                    eprintln!("DESK-ERROR: keymap size {size} over cap");
+                    return;
+                }
+                let file = File::from(fd);
+                let mut bytes = vec![0u8; size as usize];
+                if file.read_exact_at(&mut bytes, 0).is_err() {
                     eprintln!("DESK-ERROR: reading keymap fd");
                     return;
                 }
-                let text = text.trim_end_matches('\0').to_string();
+                let text = String::from_utf8_lossy(&bytes)
+                    .trim_end_matches('\0')
+                    .to_string();
                 match xkb::Keymap::new_from_string(
                     &state.xkb_context,
                     text,
@@ -716,6 +735,12 @@ pub struct LiveArgs {
     /// notification producer yet, so a live run would always show
     /// the empty centre).
     pub fixture: bool,
+    /// Start with the launcher closed (the live-desktop path:
+    /// the installer toplevel must be visible at boot — the
+    /// launcher is a fullscreen layer surface and hides it while
+    /// open). Default (false) keeps the old behaviour: the live
+    /// shell starts with the launcher open, ready to type.
+    pub no_launcher: bool,
 }
 
 pub fn run_live(args: LiveArgs) -> Result<(), String> {
@@ -732,8 +757,12 @@ pub fn run_live(args: LiveArgs) -> Result<(), String> {
     // The live shell starts with the launcher open (there is no
     // compositor keybinding to open it yet — debt, see the module
     // docs): the first thing a session shows is the panel plus the
-    // launcher, ready to type.
-    desk.launcher_open = true;
+    // launcher, ready to type. The live-desktop path passes
+    // --no-launcher instead: the installer toplevel is the session's
+    // foreground window at boot, and a fullscreen launcher surface
+    // would hide it (live guest run 1 proved exactly that — the
+    // frame showed the launcher, not the installer).
+    desk.launcher_open = !args.no_launcher;
     let font = load_font(&args.font_path)?;
     println!(
         "DESK-APPS apps={} skipped={} clock={}",

@@ -7929,11 +7929,20 @@ impl DracWm {
                 }
             }
             TestPhase::WaitLiveDesktopMap => {
-                // dracdesk maps 2 layer surfaces (panel + launcher);
-                // the installer maps 1 toplevel window. Counts only —
-                // the frame validation after the settle is what proves
-                // the content painted.
-                if self.layer_mapped.len() == 2 && self.space.elements().count() == 1 {
+                // The desk shell maps its panel layer surface and
+                // prints DESK-READY once panel + launcher are both
+                // configured; the installer maps 1 toplevel window.
+                // The launcher surface itself is NOT required here:
+                // the live desktop starts it closed (--no-launcher),
+                // so it never attaches a buffer and never counts as
+                // mapped — requiring 2 layers would time out (guest
+                // run 1's shape, with the launcher open, is the only
+                // case that ever had 2). Counts + the DESK-READY
+                // line only — the frame validation after the settle
+                // is what proves the content painted.
+                let desk_ready = self.test.client_lines.iter().any(|l| l == "DESK-READY");
+                if self.layer_mapped.len() >= 1 && self.space.elements().count() == 1 && desk_ready
+                {
                     println!("LIVE-DESKTOP: desk layers + installer window mapped");
                     self.test.phase = TestPhase::WaitLiveDesktopSettle;
                     self.test.phase_started = Instant::now();
@@ -8930,6 +8939,11 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             // --exit-after bound is the decade constant, not
             // client_exit_after (unused in this mode) — the session
             // ends by signal, never by a client timeout.
+            // --no-launcher: the installer toplevel is the session's
+            // foreground window at boot — a fullscreen launcher
+            // surface would hide it (guest run 1 proved exactly
+            // that: the READY frame showed the launcher, not the
+            // installer).
             let apps_dir = config
                 .desk_apps_dir
                 .clone()
@@ -8940,6 +8954,7 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                     "--live".to_string(),
                     "--apps-dir".to_string(),
                     apps_dir.to_string_lossy().into_owned(),
+                    "--no-launcher".to_string(),
                     "--exit-after".to_string(),
                     LIVE_DESKTOP_EXIT_AFTER_SECS.to_string(),
                 ],

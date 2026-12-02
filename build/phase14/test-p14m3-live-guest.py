@@ -35,11 +35,11 @@ build/phase9/test-m5-live.py. The QEMU flags are m5's exact set
 needs a real DRM node, /dev/dri/card0).
 
 Known geometry (grounded, not assumed): QEMU virtio-gpu's first
-mode is 1280x800 — the Phase 11 M3 DRM guest frames are
-1280x800, not the 1280x720 of the offscreen selftests. The driver
+mode on this host is 1024x768 (BIOS guest run 1); Phase 11 M3's
+1280x800 was that run's mode list, not a requirement. The driver
 reads the real mode from the `DRM-OUTPUT ... mode=WxH` serial
-line and pixel-checks the frame at that size; if the mode ever
-differs it fails with the actual value in the detail.
+line, requires a sane desktop size (>= 800x600), and
+pixel-checks the frame at that size.
 
 The frame refreshes every 30 s while the session runs, so the
 extraction copies it to /tmp first and retries once past a
@@ -405,17 +405,20 @@ def main():
             (r"boot target=live\.target", "boot target live.target"),
         ]:
             chk.record(name, guest.expect(pat, timeout=180))
-        # The DRM mode the compositor picked (virtio-gpu's first
-        # mode — 1280x800 in the Phase 11 M3 guest runs, NOT the
-        # 1280x720 of the offscreen selftests).
+        # The DRM mode the compositor picked (the connector's first
+        # mode — 1024x768 on this QEMU virtio-gpu; Phase 11 M3's
+        # 1280x800 was that run's mode list, not a requirement).
+        # Accept whatever mode the compositor reports, as long as it
+        # is a sane desktop size; the frame is pixel-checked at
+        # that size below.
         m = None
         if guest.expect(r"DRM-OUTPUT .* mode=(\d+)x(\d+)", timeout=120):
             m = re.search(rb"DRM-OUTPUT .* mode=(\d+)x(\d+)", guest.buf)
         if m:
             width, height = int(m.group(1)), int(m.group(2))
             print(f"DRM mode: {width}x{height}", flush=True)
-            chk.record("DRM mode is 1280x800 (virtio-gpu first mode)",
-                       (width, height) == (1280, 800),
+            chk.record("DRM mode is a sane desktop size (>= 800x600)",
+                       width >= 800 and height >= 600,
                        f"mode={width}x{height}")
         else:
             chk.record("DRM-OUTPUT mode line seen", False)
@@ -427,6 +430,14 @@ def main():
         chk.record("LIVE-DESKTOP-RUNTIME-DIR /run/dracwm (fix ran)",
                    guest.expect(r"LIVE-DESKTOP-RUNTIME-DIR /run/dracwm",
                                 timeout=30))
+        # Both live clients parsed the compositor's keymap (guest
+        # run 1: the installer read a duplicated prefix and failed
+        # to parse, which would have left it ignoring every key).
+        # Checked after READY — both lines are in the buffer by then.
+        chk.record("installer parsed the keymap (INSTALL-KEYMAP-OK)",
+                   guest.expect(r"INSTALL-KEYMAP-OK", timeout=5))
+        chk.record("desk shell parsed the keymap (DESK-KEYMAP-OK)",
+                   guest.expect(r"DESK-KEYMAP-OK", timeout=5))
         if guest.expect(r"LIVE-DESKTOP-FAIL", timeout=5):
             chk.record("no LIVE-DESKTOP-FAIL", False,
                        "compositor failed (see serial log)")
@@ -475,7 +486,7 @@ def main():
         # the service so Restart=always cannot respawn it, then
         # prove no compositor/client process is left.
         start = len(guest.buf)
-        guest.send("dracinit ctl STATUS live-desktop.service\n")
+        guest.send("dracinit ctl status live-desktop.service\n")
         m = None
         end = time.time() + 30
         while time.time() < end:
@@ -496,9 +507,9 @@ def main():
         else:
             chk.record("live-desktop.service running (ctl STATUS)",
                        False, "no running pid in STATUS output")
-        run_rc(guest, chk, "dracinit ctl STOP live-desktop.service",
+        run_rc(guest, chk, "dracinit ctl stop live-desktop.service",
                "live-desktop.service stopped (no respawn)",
-               expect_pat=r"OK stopped", timeout=60)
+               expect_pat=r"stopped", timeout=60)
         run_rc(guest, chk,
                "ps -o pid,stat,args | grep -E 'dracwm|dracdesk|dracinstall-gui' | grep -v grep; test $? -eq 1",
                "no dracwm/dracdesk/dracinstall-gui processes left",

@@ -1106,7 +1106,12 @@ mkpkg_gui_data() { # the GUI data: fonts + xkb + zoneinfo + .desktop files.
   echo "built $name $ver: $(stat -c %s "$REPO_WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
   "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_${ver}_x86_64.drac" 2>/dev/null | tar t 2>/dev/null > "$REPO_WORK/drac-gui-data-contents.txt" \
     || { echo "drac-gui-data: cannot list package contents"; FAIL=1; return 1; }
-  for need in usr/share/fonts/truetype/dejavu/DejaVuSans.ttf usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf usr/share/X11/xkb/rules usr/share/zoneinfo/Asia/Karachi; do
+  # `usr/share/X11/xkb/rules` is a DIRECTORY, not a file: tar lists
+  # it as `usr/share/X11/xkb/rules/` (trailing slash), so the exact
+  # file-entry check below can never match it — runs 2+3 failed here
+  # on a package that was in fact complete. Check for the canonical
+  # rules file inside the directory instead (proves the tree shipped).
+  for need in usr/share/fonts/truetype/dejavu/DejaVuSans.ttf usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf usr/share/X11/xkb/rules/base usr/share/zoneinfo/Asia/Karachi; do
     grep -qx -e "./$need" -e "$need" "$REPO_WORK/drac-gui-data-contents.txt" \
       || { echo "drac-gui-data package is missing $need"; FAIL=1; return 1; }
   done

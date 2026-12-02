@@ -132,7 +132,8 @@ installed desktop's launcher shows only the installer;
 `/etc/localtime` is a live-media symlink only — the installed
 system stays UTC until the installer collects a timezone
 (Phase 9 debt); the live frame is at the DRM mode size
-(1280x800 on QEMU virtio-gpu, not 1280x720).
+(1024x768 on this QEMU virtio-gpu in the BIOS guest run, not
+1280x720 — the compositor takes the connector's first mode).
 
 ## 3. M1 recipe (this run)
 
