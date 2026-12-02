@@ -1,0 +1,37 @@
+P14M4-FIX-VERIFY-START 10:56:48Z
+P14M4-FIX-VERIFY-DRIVER-PYCOMPILE-EXIT=0
+f7dbf0c3fed654d8cf3a1546a87d8157  crates/dracwm/src/drm.rs
+067bbdc579cbe7c23c6e2e4320d21785  build/phase14/test-p14m4-guest.py
+Diff in /home/ubuntu/dracos/crates/dracwm/src/drm.rs:57:
+ use rustix::fs::OFlags;
+ use smithay::backend::allocator::dmabuf::{AsDmabuf, Dmabuf};
+ use smithay::backend::allocator::dumb::DumbAllocator;
+[31m-use smithay::backend::drm::compositor::{DrmCompositor, FrameError, FrameFlags, PrimaryPlaneElement};
+[m[32m+use smithay::backend::drm::compositor::{
+[m[32m+    DrmCompositor, FrameError, FrameFlags, PrimaryPlaneElement,
+[m[32m+};
+[m use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier};
+ use smithay::backend::renderer::pixman::PixmanRenderer;
+ use smithay::backend::renderer::{Bind, Color32F, Frame as _, ImportDma, Renderer};
+P14M4-FIX-VERIFY-FMT-EXIT=1
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 24s
+P14M4-FIX-VERIFY-BUILD-EXIT=0
+test tests::centered_rect_is_centred ... ok
+test tests::missing_accent_bar_rejected ... ok
+test tests::pixel_at_reads_the_right_pixel ... ok
+test tests::tile_layout_single_window_fills_area ... ok
+test tests::tile_layout_three_windows_cover_area_without_gaps ... ok
+test tests::tile_layout_two_windows_split_evenly ... ok
+test tests::tile_layout_zero_windows_is_empty ... ok
+test tests::valid_frame_passes ... ok
+test tests::work_area_excludes_accent_bar ... ok
+test tests::wrong_size_rejected ... ok
+test tests::zero_size_rejected ... ok
+test session::tests::touch_last_input_writes_unix_time ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+
+P14M4-FIX-VERIFY-TEST-EXIT=0
+P14M4-FIX-VERIFY-SCREEN-EXIT=0
+P14M4-FIX-VERIFY-SCREEN-EXIT=0

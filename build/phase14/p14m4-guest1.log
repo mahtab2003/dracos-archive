@@ -1,0 +1,29 @@
+iso: /home/ubuntu/dracos/images/x86_64/dracos-live-0.1.0-x86_64.iso (300535808 B)
+image: /home/ubuntu/dracos/images/x86_64/p14m4-target-desktop.raw (8589934592 B)
+mode: bios
+install password: 'correct horse battery staple' (matches the greeter test)
+QEMU: qemu-system-x86_64 -m 512 -drive file=/home/ubuntu/dracos/images/x86_64/p14m4-target-desktop.raw,format=raw,if=virtio -display none -serial unix:/tmp/dracos-p14m4-live-serial.sock,server,nowait -net none -device virtio-gpu-pci -cdrom /home/ubuntu/dracos/images/x86_64/dracos-live-0.1.0-x86_64.iso -qmp unix:/tmp/dracos-p14m4-live-qmp.sock,server,nowait -boot order=d
+PASS QEMU started (serial + QMP up)
+PASS kernel banner (GRUB loaded the kernel)
+PASS boot target live.target
+DRM mode: 1024x768
+PASS DRM mode is a sane desktop size (>= 800x600)
+PASS LIVE-DESKTOP-READY on serial
+PASS installer parsed the keymap (INSTALL-KEYMAP-OK)
+PASS desk shell parsed the keymap (DESK-KEYMAP-OK)
+PASS getty prompt for root
+PASS password prompt for root
+PASS shell for root
+PASS target disk + cdrom visible
+FAIL live media provides /repo (signed index) command exited RC=1
+FAIL live rootfs carries the GRUB BIOS tree command exited RC=1
+FAIL live rootfs carries the kernel command exited RC=1
+FAIL HARNESS: ISO mounted at /repo (signed index present) command exited RC=1
+FAIL HARNESS: on-media repo pool listed command exited RC=1
+PASS HARNESS: GRUB trees bind-mounted from the ISO
+PASS HARNESS: /boot bind-mounted from the ISO
+FAIL GUI install defaults all resolve (repo + grub + kernel) command exited RC=1
+PASS keys: Welcome -> Edition (Enter)
+FAIL Welcome -> Edition (Enter) 
+SUMMARY 14/21
+P14M4-LIVE-BIOS-EXIT=1 (live phase failed)

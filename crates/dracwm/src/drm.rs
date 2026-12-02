@@ -57,7 +57,9 @@ use drm::control::{
 use rustix::fs::OFlags;
 use smithay::backend::allocator::dmabuf::{AsDmabuf, Dmabuf};
 use smithay::backend::allocator::dumb::DumbAllocator;
-use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement};
+use smithay::backend::drm::compositor::{
+    DrmCompositor, FrameError, FrameFlags, PrimaryPlaneElement,
+};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier};
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::{Bind, Color32F, Frame as _, ImportDma, Renderer};
@@ -680,10 +682,25 @@ impl DrmBackend {
         // Dropping the result releases the swapchain slot reference; the
         // prepared frame itself lives in the compositor until queue_frame.
         drop(result);
-        self.compositor
-            .queue_frame(())
-            .map_err(|e| format!("DrmCompositor::queue_frame: {e:?}"))?;
-        println!("DRM-QUEUE-OK frame queued for scanout");
+        // `queue_frame` returns `EmptyFrame` when the render produced
+        // no damage: smithay only stores a next frame if it contains
+        // changes (or a commit is pending). On an idle desktop the
+        // 30 s live refresh re-renders an unchanged scene, so there
+        // is nothing new to present and the previously queued frame
+        // correctly stays on scanout. That is a benign no-op, not a
+        // failure — the PNG above already holds the current desktop
+        // (the swapchain buffer still carries the last presented
+        // frame). Treating it as fatal killed the live compositor on
+        // every idle refresh (Phase 14 M4 guest run 1: the second
+        // refresh, with no damage, exited the session and dracinit
+        // restarted it mid-install-drive).
+        match self.compositor.queue_frame(()) {
+            Ok(()) => println!("DRM-QUEUE-OK frame queued for scanout"),
+            Err(FrameError::EmptyFrame) => {
+                println!("DRM-QUEUE-EMPTY no damage, previous frame stands")
+            }
+            Err(e) => return Err(format!("DrmCompositor::queue_frame: {e:?}")),
+        }
         image::save_buffer(
             filename,
             &rgba,

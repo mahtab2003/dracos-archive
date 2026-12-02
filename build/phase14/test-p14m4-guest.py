@@ -20,11 +20,25 @@ installs end to end:
      unresolvable in the live rootfs (initramfs has no /boot, no
      /repo, no grub trees; nothing mounts the ISO cdrom). The
      driver records the three absences, then mounts the ISO at
-     /repo + bind-mounts the grub trees + /boot from it, as
-     explicit HARNESS steps (the M5/M6 precedent: the TUI driver
-     mounted the ISO at /mnt/cdrom and the TUI defaults to
-     file:///mnt/cdrom/repo). The product fix — the live media
-     mounting its own repo at boot — is M4 debt, not hidden.
+     /mnt/cdrom (the M5/M6 TUI convention) and bind-mounts the
+     repo root + grub trees + /boot from it, as explicit HARNESS
+     steps. ISO layout, proven by xorriso on the M3 ISO: the ISO
+     root carries `repo/` (the repo root:
+     `repo/stable/x86_64/index.json` + `pool/`, 52 .drac files),
+     `boot/` and `usr/share/dracos/grub/`. The GUI default is
+     `file:///repo`, so the repo root is bound to /repo — run 1
+     mounted the ISO at /repo itself and then looked for
+     /repo/stable/..., one level too shallow. The product fix —
+     the live media mounting its own repo at boot — is M4 debt,
+     not hidden.
+     BLOCKER (guest run 1): the live desktop takes NO real
+     keyboard input — dracwm has no libinput backend (Phase 11
+     design records it as known debt: "no input backend exists
+     yet; all input so far is synthetic"), so QMP send-key can
+     never reach the installer (0 INSTALL-KEY-RECEIVED in run 1).
+     The key drive below is gated on M4a (the libinput backend);
+     until it lands, the live phase can only prove boot + harness
+     mounts, not the install drive.
   5. the installer is driven Welcome -> Edition -> Disk -> Layout
      -> User -> Summary by keyboard (the M2 key sequence, 57 keys
      + the Summary Enter), with INSTALL-STATE proving every step
@@ -633,20 +647,34 @@ def live_phase(guest, chk, logdir, width, height):
     ]:
         probe[label] = run_rc(guest, chk, f"test -e {path}", label)
     if not probe["live media provides /repo (signed index)"]:
+        # ISO layout (proven by xorriso on the M3 ISO): the ISO root
+        # carries `repo/` (the repo root), `boot/` and
+        # `usr/share/dracos/grub/`. The GUI default is file:///repo,
+        # so the ISO goes to /mnt/cdrom (the TUI convention) and the
+        # repo root is bind-mounted to /repo. (Run 1 mounted the ISO
+        # at /repo itself and then looked for /repo/stable/... — one
+        # level too shallow, because the ISO root has repo/, not
+        # stable/.)
         run_rc(guest, chk,
-               "mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json",
-               "HARNESS: ISO mounted at /repo (signed index present)")
+               "mkdir -p /mnt/cdrom && mount -t iso9660 /dev/sr0 /mnt/cdrom && ls /mnt/cdrom/repo/stable/x86_64/index.json",
+               "HARNESS: ISO mounted at /mnt/cdrom (signed index present)")
+        run_rc(guest, chk,
+               "mount | grep /mnt/cdrom",
+               "HARNESS: /mnt/cdrom is a mounted ISO")
+        run_rc(guest, chk,
+               "mkdir -p /repo && mount --bind /mnt/cdrom/repo /repo && ls /repo/stable/x86_64/index.json",
+               "HARNESS: repo root bind-mounted to /repo (GUI default)")
         run_rc(guest, chk,
                "ls /repo/stable/x86_64/pool/ | grep -c '\\\\.drac$'",
                "HARNESS: on-media repo pool listed",
                expect_pat=r"(?m)^\s*52\s*$")
     if not probe["live rootfs carries the GRUB BIOS tree"]:
         run_rc(guest, chk,
-               "mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage",
+               "mkdir -p /usr/share/dracos/grub && mount --bind /mnt/cdrom/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage",
                "HARNESS: GRUB trees bind-mounted from the ISO")
     if not probe["live rootfs carries the kernel"]:
         run_rc(guest, chk,
-               "mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos",
+               "mkdir -p /boot && mount --bind /mnt/cdrom/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos",
                "HARNESS: /boot bind-mounted from the ISO")
     run_rc(guest, chk,
            "ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos",
@@ -775,7 +803,7 @@ def live_phase(guest, chk, logdir, width, height):
     run_cmd(guest, chk, "unmount target root",
             "umount /mnt/dracos-install")
     run_cmd(guest, chk, "unmount harness binds + /repo + sync",
-            "umount /boot /usr/share/dracos/grub /repo; sync")
+            "umount /boot /usr/share/dracos/grub /repo /mnt/cdrom; sync")
     guest.send("kill -TERM 1\n")
     ok_log = guest.expect(r"stopping dracdev\.service \(SIGTERM\)",
                           timeout=30)

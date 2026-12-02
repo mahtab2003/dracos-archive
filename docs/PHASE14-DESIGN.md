@@ -74,7 +74,36 @@ media: edition picker, GUI install path = TUI engine". Phase 13 DONE
 | M2 | Live xdg-shell client (`dracinstall-gui --live`) + `dracwm --install-test` SESSION-TEST-OK (drive Edition → Disk → Summary by keyboard, prove the Installing step renders engine progress from a scripted fake channel — no disk writes in the compositor test) + timezone/locale/keyboard fields if D10 allows | lib + live tests, live frames, session-test log |
 | M3 | Live Desktop media: `build-live-media.sh` extended (GUI stack in the live rootfs: dracwm, dracdesk, dracinstall-gui, fonts, xkb, zoneinfo, GUI .so closure; `drac-gui` group in the on-media signed repo; graphical live target) — ISO boots in QEMU (BIOS + UEFI) to the desktop with the installer open | BIOS/UEFI boot checks, desktop + installer frames, ISO size + md5 |
 | M4 | Guest proof: GUI install of the Desktop edition end-to-end in QEMU (erase install, ext4, disk boot to greeter → desktop, installed GUI apps present) + corrupt-index refusal through the GUI + LUKS Desktop install | guest run checks, disk-boot proof, frames |
+| M4a | **Real input backend in dracwm (gates the M4 key drive):** libinput + udev device discovery over the libseat session, keyboard + pointer events fed into the compositor seat (evdev codes → the existing `send_key_state` / pointer paths), xkb keymap loaded from the system xkb tree, idle feed touches `/run/dracwm/last-input` on every delivered input; the synthetic-injection path stays for the session tests. Without it the live desktop accepts no real keyboard/pointer input at all (guest run 1: 0 INSTALL-KEY-RECEIVED). | host build + fmt + lib tests; guest proof: QMP send-key drives the live installer Welcome → Edition (INSTALL-KEY-RECEIVED ≥ 1, INSTALL-STATE step=Edition); greeter password typed on the real keyboard in the disk-boot phase |
 | M5 | Gate: fmt, workspace host suite, sysroot build + verify (GUI installer in the sysroot set), headless compositor + installer run in the QEMU guest + PNG, break-it (kill installer mid-install + re-run same plan, corrupt index, full disk, bad passphrase file, killed compositor mid-install), security review, PHASE14-REPORT.md + commit | gate log, report, commit |
+
+**M4a — real input backend (opened 2026-12-02 by M4 guest run 1).**
+Phase 11 recorded as known debt that "no input backend exists yet;
+all input so far is synthetic" and that the full dracinit-driven
+login "needs a libinput keyboard backend in dracwm". M4 guest run 1
+proved the consequence on the live media: the compositor never
+opens any `/dev/input` device (no `libinput` dependency, no udev
+discovery, no calloop input source — the only input path is the
+test tick's `send_synthetic_input`), so the QMP `send-key` Enter
+never reached the installer (0 `INSTALL-KEY-RECEIVED` on the
+serial; the installer sat at Welcome with focus entered). The M4
+key drive is therefore impossible until this milestone lands; no
+ISO rebuild for M4 is useful before it. Scope: smithay
+`backend_libinput` feature + the `input` crate, `LibinputInputBackend`
+over udev with the existing libseat session (`LibSeatSession` as
+the `Session`), keyboard + pointer events into the seat (reuse the
+`send_key_state` evdev→xkb path and the pointer focus path the
+synthetic drive uses), xkb keymap from the system tree (xkbcommon
+0.8 is already a workspace dependency via the GUI clients), and
+the idle feed (`/run/dracwm/last-input`) touched on real input as
+well as synthetic. The synthetic path stays: every session test
+keeps driving through it, and the new backend must not change any
+session-test outcome. The sysroot + live-media builds gain the
+libinput/udev `.so` closure (the host `libinput-dev`/`libudev-dev`
+packages are already installed per the Phase 11 list). Gate: host
+build + fmt + lib tests, then the M4 guest run re-drive (keys echo,
+`step=Edition` reached) — the guest is the proof; a host run can
+only prove honest failure without input devices.
 
 **M3 live-desktop mode (`dracwm --live-desktop`, step 1).** The
 persistent compositor mode the live media boots into: it builds the

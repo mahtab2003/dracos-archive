@@ -1,0 +1,489 @@
+[    0.000000] Linux version 6.18.65-dracos (ubuntu@instance-20260517-1406) (gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0, GNU ld (GNU Binutils) 2.45) #5 SMP PREEMPT_DYNAMIC 2026-11-24
+[    0.000000] Command line: BOOT_IMAGE=(cd)/boot/vmlinuz-6.18.65-dracos dracos.target=live.tat console=ttyS0 ro
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff] usable
+[    0.000000] BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000000f0000-0xfdcfff] usable
+[    0.000000] BIOS-e820: [mem 0x000000001ffdd000-0x000000001fffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff] reserved
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized    0.000000] DMI: QEMU Standard PC (i440FX + PIIX, 1996), BIOS 1.15.0-1 04/01/2014
+[    0.000000] DMI: Memory slots populated: 1/1
+[    0.000000] last_pfn = 0x1ffdd max_arch_pfn = 0x400000000
+[    0.000000] MTRR map: 4 entries (3 fixed + 1 variable; max 19), built from 8 vaiable MTRRs
+[    0.000000] x86/PAT: Configuration [0-7]: WB  WC  UC- UC  WB  WP  UC- WT  
+[    0.000000] found SMP MP-table at [mem 0x000f5b90-0x000f5b9f]
+[    0.000000] RAMDISK: [mem 0x1add3000-0x1efb6fff]
+[    0.000000] ACPI: Early table checksum verification disabled
+[ 00014 (v00 BOCHS )
+[    0.000000] ACPI: RSDT 0x000000001FFE18E4 000034 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: FACP 0x000000001FFE1798 000074 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: DSDT 0x000000001FFE0040 001758 (v01 BOCHSPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: FACS 0x000000001FFE0000 000040
+[    0.000000] ACPI: APIC 0x000000001FFE180C 000078 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: HPET 0x000000001FFE1884 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: Reserving FACP table memory at [mem 0x1ffe1798-0x1ffe180b]
+[    0.000000] ACPI: Reserving DSDT table memory at [mem 0x1ffe0040-0x1ffe1797]
+[    0.000000] ACPI: Reserving FACS table memory at [mem 0x1ffe00.000000] ACPI: Reserving APIC table memory at [mem 0x1ffe180c-0x1ffe1883]
+[    0.000000] ACPI: Reserving HPET table memory at [mem 0x1ffe1884-0x1ffe18bb]
+[    0.000000] ACPI: Reserving WAET table memory at [mem 0x1ffe18bc-0x1ffe18e3]
+[    0.000000] No NUMA configuration founm 0x0000000000000000-0x000000001ffdcfff]
+[    0.000000] NODE_DATA(0) allocated [mem 0x1ffd9800-0x1ffdcfff]
+[    0.000000] Zone ranges:
+[    0.000000]   DMA      [mem 0x0000000000001000-0x0000000000ffffff]
+[    0.000000]   DMA32    [mem 0x0000000001000000-0x000000001ffdcfff]00] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000000001000-0x000000000009efff]
+[    0.000000]   node   0: [mem 0x0000000000100000-0x000000001ffdcfff]
+[    0.000000] Initmem setup node 0 [mem 0x00000000000000000001ffdcfff]
+[    0.000000] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA: 97 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA32: 35 pages in unavailable ranges
+[    0.000000] ACPI: PM-Timer IO Port: 0x608
+[    0.00t[0x1])
+[    0.000000] IOAPIC[0]: apic_id 0, version 32, address 0xfec00000, GSI 0-23
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq9 high level)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+[    0.000000] ACPI: Using ACPI (MADT) for SMP configuration information
+[    0.000000] ACPI: HPET id: 0x8Max. logical packages:   1
+[    0.000000] CPU topo: Max. logical dies:       1
+[    0.000000] CPU topo: Max. dies per package:   1
+[    0.000000] CPU topo: Max. threads per core:   1
+[    0.000000] CPU topo: Num. cores per package:     1
+[    0.000000] CPU topo: Num. threaper package:   1
+[    0.000000] CPU topo: Allowing 1 present CPUs plus 0 hotplug CPUs
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x00000000-0x00000fff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x0009f000-0x000fffff]
+[    0.000000] [es
+[    0.000000] Booting paravirtualized kernel on bare hardware
+[    0.000000] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1910969940391419 ns
+[    0.000000] setup_percpu: NR_CPUS:64 nr_cpumask_bits:1 nr_cpu_ids:1 nr_node_ids:1
+[   1144 u2097152
+[    0.000000] Kernel command line: BOOT_IMAGE=(cd)/boot/vmlinuz-6.18.65-dracos dracos.target=live.target console=ttyS0 ro
+[    0.000000] printk: log buffer data + meta data: 262144 + 917504 = 1179648 bytes
+[    0.000000] Dentry cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 32768 (order: 6, 262144 bytes, linear)
+[    0.000000] Fallback order for Node 0: 0 
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 130939
+[    0.000000] Policy zone: DMA32
+[    0.000000] mem auto-init: staLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=1, Nodes=1
+[    0.000000] Dynamic Preempt: voluntary
+[    0.000000] rcu: Preemptible hierarchical RCU implementation.
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=64 to nr_cpu_ids=1.
+[    0.000000] 	Trampoline variant o   0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 100 jiffies.
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=1
+[    0.000000] RCU Tasks: Setting shift to 0 and lim to 1 rcu_ids=1.
+[    0.000000] RCU Tasks Trace: Setting shift to 0 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=1.
+[    0.000000] NR_IRQS: 4352, nr_irqs: 256, preallocated irqs: 16
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.000000] cfffffff, max_idle_ns: 1911260446275000 ns
+[    0.000000] Console: colour VGA+ 80x25
+[    0.000000] printk: legacy console [ttyS0] enabled
+[    0.000000] ACPI: Core revision 20250807
+[    0.000000] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.004000] APIC: Switch to symmetric I/O mode setup
+[    0.012000] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.020000] tsc: Unable to calibrate against PIT
+[    0.021000] tsc: using HPET reference calibration
+[    0.021000] tsc: Detected 1993.077 MHz processor
+[    0.000877] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x3975447bf00, max_idle_ns: 881590416974 ns
+[    0.002899] Calibrating delay loop (skipped), value calculated using timer frequency.. 3986.15 BogoMIPS (lpj=1993077)
+[    0.009256] Last level iTLB entri2, 2MB 255, 4MB 127
+[    0.010809] Last level dTLB entries: 4KB 512, 2MB 255, 4MB 127, 1GB 0
+[    0.011726] mitigations: Enabled attack vectors: user_kernel, user_user, SMT mitigations: auto
+[    0.012646] Spectre V2 : Mitigation: Retpolines
+[    0.012857] Spectre V1 : Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+[    0.013861] Spectre V2 : Spectre v2 / SpectreRSB: Filling RSB on context switch and VMEXIT
+[    0.018076] x86/fpu: x87 FPU will use FXSAVE
+[    0.942668] Freeing SMP alternatives memory: 60K
+[    0.944742] pid_max: default: 32768 minimum: 301
+[    0.956334] LSM: initializing lsm=capability,selinux
+[    0.959672] SELinux:  Initializing.
+[    0.966241] VFS: Disk quotas dquot_6.6.0
+[    0.966797] VFS: Dquot-cache hash table entries: 512 (order 0, 4096 bytes)
+[    0.970505] Mount-cache hash table entries: 1024 (order: 1, 8192 bytes, linear)
+[    0.971094] Mountpoint-cache hash table entries: 1024 (order: 1, 8192 bytes, linear)
+[    1.073646] smpboot: CPU0: AMD QEMU Virtual CPU version 2.5+ (family: 0xf, model: 0x6b, stepping: 0x1)
+[    1.092955] Performance Events: PMU not available due to virtualization, using software events only.
+[    1.096140] signal: max sigframe size: 1440
+[    1.100877] rcu: Hierarchical SRCU implementation.
+[    1.101198] rcu: 	Max phase no-delay instances is 400.
+[    1.109664] smp: Bringing up secondary CPUs ...
+[    1.116780] smp: Brought up 1 node, 1 CPU
+[    1.117229] smpboot: Total of 1 processors activated (3986.15 Bo
+[    1.134539] Memory: 398148K/523756K available (22168K kernel code, 3402K rwdata, 7184K rodata, 3208K init, 672K bss, 122400K reserved, 0K cma-reserved)
+[    1.157463] devtmpfs: initialized
+[    1.171828] posixtimers hash table entries: 512 (order: 1, 8192 bytes, linear)
+[    1.172970] futex hash table entries: 256 (16384 bytes on 1 NUMA nodes, total 16 KiB, linear).
+[    1.180695] PM: RTC time: 10:38:10, date: 2026-12-02
+[    1.190628] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    1.196264] audit: initializing netlink subsys (disabled)
+[    1.199270] audit: type=2000 audit(1796207886.218:1): state=initialized audit_enabled=0 res=1
+[    1.210590] thermal_sys: Registered thermal governor 'step_wise'
+[    1.212050] cpuidle: using governor menu
+[    1.219646] PCI: Using configuration type 1 for base access
+[    1.225891] kprobes: kprobe jump-optimization is enabled. All kprobes are optimized if possible.
+[    1.238032] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    1.238424] HugeTLB: 28 KiB vmemmap can be freed for a 2.00 MiB page
+[    1.267819] raid6: sse2x4   gen()   309 MB/s
+[    1.284697] raid6: sse2x2   gen()   407 MB/s
+[    1.301733] raid6: sse2x1   gen()   284 MB/s
+[    1.302115] raid6: using algorithm sse2x2 gen() 407 MB/s
+[    1.319787] raid6: .... xor() 248 MB/s, rmw enabled
+[    1.320306] raid6: using intx1 recovery algorithm
+[    1.395161] ACPI: Added _OSI(Module Device)
+[    1.395506] ACPI: Added _OSI(Processor Device)
+[    1.396889] ACPI: Added _OSI(Processor Aggregator Device)
+[    1.486646] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    1.570313] ACPI: Interpreter enabled
+[    1.572646] ACPI: PM: (supports S0 S3 S4 S5)
+[    1.572646] ACPI: Using IOAPIC for interrupt routing
+[    1.572646] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    1.572646] PCI: Using 20 reservations for host bridge windows
+[    1.579886] ACPI: Enabled 2 GPEs in block 00 to 0F
+[    1.784788] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    1.790741] acpi PNP0A03:00: _OSC: OS supports [ASPM ClockPM Segments MSI HPX-Type3]
+[    1.791646] acpi PNP0A03:00: _OSC: not requesting OS control; OS requires [ExtendedConfig ASPM ClockPM MSI]
+[    1.795753] acpi PNP0A03:00: fail to add MMCONFIG information, can't accessed configuration space under this bridge
+[    1.813083] PCI host bridge to bus 0000:00
+[    1.816364] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    1.817113] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    1.820039] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    1.820743] pci_bus 0000:00: root bus resource [mem 0x20000000-0xfebfffff window]
+[    1.821099] pci_bus 0000:00: root bus resource [mem 0x100000000-0x17fffffff window]
+[    1.822007] pci_bus 0000:00: root bus resource [buf]
+[    1.831005] pci 0000:00:00.0: [8086:1237] type 00 class 0x060000 conventional PCI endpoint
+[    1.885567] pci 0000:00:01.0: [8086:7000] type 00 class 0x060100 conventional PCI endpoint
+[    1.889703] pci 0000:00:01.1: [8086:7010] type 00 class 0x010180 conventional PCI endpoint
+[    1.892173] pci 0000:00:01.1: BAR 4 [io  0xc080-0xc08f]
+[    1.892646] pci 0000:00:011: BAR 0 [io  0x01f0-0x01f7]: legacy IDE quirk
+[    1.892872] pci 0000:00:01.1: BAR 1 [io  0x03f6]: legacy IDE quirk
+[    1.894410] pci 0000:00:01.1: BAR 2 [io  0x0170-0x0177]: legacy IDE quirk
+[    1.894739] pci 0000:00:01.1: BAR 3 [io  0x0376]: legacy IDE quirk
+[    1.9065] pci 0000:00:01.3: [8086:7113] type 00 class 0x068000 conventional PCI endpoint
+[    1.908209] pci 0000:00:01.3: quirk: [io  0x0600-0x063f] claimed by PIIX4 ACPI
+[    1.908832] pci 0000:00:01.3: quirk: [io  0x0700-0x070f] claimed by PIIX4 SMB
+[    1.915835] pci 0000:00:02.0: [1234:1111] type 00 class 0x030000 conventional PCI endpoint
+[    1.917646] pci 0000:00:02.0: BAR 0 [mem 0xfd000000-0xfdffffff pref]
+[    1.917646] pci 0000:00:02.0: BAR 2 [mem 0xfebf0000-0xfebf0fff]
+[    1.917646] pci 0000:00:02.0: ROM [mem 0xfebe0000-0xfebeffff pref]
+[ 1.920689] pci 0000:00:02.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    1.946503] pci 0000:00:03.0: [1af4:1050] type 00 class 0x038000 conventional PCI endpoint
+[    1.948356] pci 0000:00:03.0: BAR 1 [mem 0xfebf1000-0xfebf1fff]
+[    1.949797] pci 0000:00:03.0: BAR 4 [mem 0xfe000000-0xfe003fff 64bit pref]
+[    1.985401] pci 0000:00:04.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    1.987713] pci 0000:00:04.0: BAR 0 [io  0xc000-0xc07f]
+[    1.988026] pci 0000:00:04.0: BAR 1 [mem 0xfebf2000-0xfebf2fff]
+[    1.988327] pci 0000:00:04.0: BAR 4 [mem 0xfe004000-0fe007fff 64bit pref]
+[    2.035539] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    2.043976] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    2.047766] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    2.051221] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    2.053594] ACPI: P: Interrupt link LNKS configured for IRQ 9
+[    2.067849] iommu: Default domain type: Translated
+[    2.068209] iommu: DMA domain TLB invalidation policy: lazy mode
+[    2.075341] SCSI subsystem initialized
+[    2.083779] ACPI: bus type USB registered
+[    2.086988] usbcore: registered new interface driver usbfs
+[    2.087916] usbcore: registered new interface driver hub
+[    2.088424] usbcore: registered new device driver usb
+[    2.091395] pps_core: LinuxPPS API ver. 1 registd
+[    2.091763] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    2.094990] PTP clock support registered
+[    2.104206] Advanced Linux Sound Architecture Driver Initialized.
+[    2.141646] NetLabel: Initializing
+[    2.141646] NetLabel:  domain hash size = 128
+[    2.141705] NetLabel:  protocols = UNLABELED CIPSOv4 CALIPSO
+[    2.146446] NetLabel:  unlabeled traffic allowed by default
+[    2.165381] PCI: Using ACPI for IRQ routing
+[    2.171604] pci 0000:00:02.0: vgaarb: setting as boot VGA device
+[    2.171646] pci 0000:00:02.0: vgaarb: bridge control possible
+[    2.171646] pci 0000:00:02.0: vgaarb: VGA device added: decodes=io+mem,owns=io+mem,locks=none   2.172678] vgaarb: loaded
+[    2.185979] hpet: 3 channels of 0 reserved for per-cpu timers
+[    2.186747] hpet0: at MMIO 0xfed00000, IRQs 2, 8, 0
+[    2.187344] hpet0: 3 comparators, 64-bit 100.000000 MHz counter
+[    2.201254] clocksource: Switched to clocksource tsc-early
+[    5.740430] pnp: PnP ACPI init
+[    5.803889] pnp: PnP ACPI: found 5 devices
+[    5.903836] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    5.905977] NET: Registered PF_INET protocol family
+[    5.908533] IP idents hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    5.948125] tcp_listen_portaddr_hash hash table entries: 256 (order: 0, 4096 bytes, linear)
+[    5.951369] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    5.951806] TCP established hash table entries: 4096 (order: 3, 32768 bytes, linear)
+[    5.952536] TCP bind hash table entries6 (order: 5, 131072 bytes, linear)
+[    6.002417] TCP: Hash tables configured (established 4096 bind 4096)
+[    6.004129] UDP hash table entries: 256 (order: 2, 16384 bytes, linear)
+[    6.004956] UDP-Lite hash table entries: 256 (order: 2, 16384 bytes, linear)
+[    6.00792egistered PF_UNIX/PF_LOCAL protocol family
+[    6.104768] RPC: Registered named UNIX socket transport module.
+[    6.105242] RPC: Registered udp transport module.
+[    6.105503] RPC: Registered tcp transport module.
+[    6.105738] RPC: Registered tcp-with-tls transport module.
+[    6.107776] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    6.117732] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    6.118162] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    6.118583] pci_bus 0000:00: resource 6 [mem 0x000a000bffff window]
+[    6.201087] pci_bus 0000:00: resource 7 [mem 0x20000000-0xfebfffff window]
+[    6.201424] pci_bus 0000:00: resource 8 [mem 0x100000000-0x17fffffff window]
+[    6.203044] pci 0000:00:01.0: PIIX3: Enabling Passive Release
+[    6.203572] pci 0000:00:00.0: Limiting direct PCI/ers
+[    6.300780] pci 0000:00:00.0: quirk_natoma+0x0/0x40 took 94933 usecs
+[    6.301826] PCI: CLS 0 bytes, default 64
+[    6.315158] Trying to unpack rootfs image as initramfs...
+[    6.329184] Initialise system trusted keyrings
+[    6.335775] workingset: timestamp_bits=56 max_order=17 bucket_order=0
+[    6.503547] NFS: Registering the id_resolver key type
+[    6.504521] Key type id_resolver registered
+[    6.504762] Key type id_legacy registered
+[    6.508868] SGI XFS with security attributes, scrub, repair, no debug enabled
+[    6.517749] 9p: Installing v9fs 9p2000 fil support
+[    7.343210] xor: measuring software checksum speed
+[    7.347145]    prefetch64-sse  :   949 MB/sec
+[    7.403125]    generic_sse     :    58 MB/sec
+[    7.403537] xor: using function: prefetch64-sse (949 MB/sec)
+[    7.503036] Key type asymmetric registered
+[    7.503424] Asymmetric key parser 'x509' registered
+[    7.504361] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 251)
+[    7.505481] io scheduler mq-deadline registered
+[    7.505853] io scheduler kyber regis    7.535646] input: Power Button as /devices/platform/LNXPWRBN:00/input/input0
+[    7.704831] ACPI: button: Power Button [PWRF]
+[    8.740268] tsc: Refined TSC clocksource calibration: 1996.223 MHz
+[    8.741405] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x398c7c87362, max_idle_ns: 881590574140 ns
+[    8.743273] clocksource: Switched to clocksource tsc
+[    9.620506] ACPI: \_SB_.LNKC: Enabled at IRQ 11
+[   11.625287] ACPI: \_SB_.LNKD: Enabled at IRQ 10
+[   11.635834] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[   11.644444] 00:04: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[   11.814847] Non-volatile memory driver v1.3
+[   11.815173] Linux agpgart interface v0.103
+[   11.822360] ACPI: bus type drm_connector registered
+[   11.833000] [drm] pci: virtio-gpu-pci detected at 0000:00:03.0
+[   11.836376] [drm] features: -virgl +edid -resource_blob -h_visible
+[   11.836424] [drm] features: -context_init
+[   12.023861] [drm] number of scanouts: 1
+[   12.024770] [drm] number of cap sets: 0
+[   12.106218] [drm] Initialized virtio_gpu 0.1.0 for 0000:00:03.0 on minor 0
+[   12.340651] brd: module loaded
+[   12.532189] loop: module loaded
+[   12.535492] virtio_blk virtio1: 1/0/0 default/read/poll queues
+[   12.604478] virtio_blk virtio1: [vda] 16777216 512-byte logical blocks (8.59 GB/8.00 GiB)
+[   12.981963] zram: Added device: zram0
+[   13.046134] scsi host0: ata_piix
+[   13.050397] scsi host1: ata_piix
+[   13.051470] ata1: PATA max MWDMA2 cmd 0x1f0 ctl 0x3f6 bmdma 0xc080 irq 14 lpm-pol 0
+[   13.051976] ata2: PATA max MWDMA2 cmd 0x170 ctl 0x376 bmdma 0xc088 irq 15 lpm-pol 0
+[   13.111266] wireguard: WireGuard 1.0.0 loaded. See www.wireguard.com for information.
+[   13.111804] wireguard: Copyright (C) 2015-2019 Jason A. Donenfeld <Jason@zx2c4.com>. All Rights Reserved.
+[   13.122122] tun: Universal TUN/TAP device driver, 1.6
+[   13.137937] e100: el(R) PRO/100 Network Driver
+[   13.204559] e100: Copyright(c) 1999-2006 Intel Corporation
+[   13.308137] ata2: found unknown device (class 0)
+[   13.313587] e1000: Intel(R) PRO/1000 Network Driver
+[   13.314044] e1000: Copyright (c) 1999-2006 Intel Corporation.
+[   13.314577] e1000e: Intel(R) PRO/1000 Network Driver
+[   13.314962] e1000e: Copyright(c) 1999 - 2015oration.
+[   13.439887] ata2.00: ATAPI: QEMU DVD-ROM, 2.5+, max UDMA/100
+[   13.504941] sky2: driver version 1.30
+[   13.507037] mac80211_hwsim: initializing netlink
+[   13.705899] scsi 1:0:0:0: CD-ROM            QEMU     QEMU DVD-ROM     2.5+ PQ: 0 ANSI: 5
+[   13.734391] usbcore: registered new interface driver usblp
+[   13.735170] usbcore: registered new interface driver usb-storage
+[   13.743275] i8042: PNP: PS/2 Controller [PNP0303:KBD,PNP0f13:MOU] at 0x60,0x64 irq 1,12
+[   13.840571] sr 1:0:0:0: [sr0] scsi3-mmc drive: 4x/4x cd/rw xa/form2 tray
+[   13.909798] serio: i8042 KBD port at 0x60,0x64 irq 1
+[   13.910475] serio: i8042 AUX port at 0x60,0x64 irq 12
+[   13.916819] rtc_cmos PNP0B00:00: RTC can wake from S4
+[   13.929486] rtc_cmos PNP0B00:00: registered as rtc0
+[   13.931893] rtc_cmos PNP0B00:00: alarms up to oy, y3k, 242 bytes nvram, hpet irqs
+[   14.004331] hpet: Lost 4 RTC interrupts
+[   14.107722] device-mapper: ioctl: 4.50.0-ioctl (2025-04-28) initialised: dm-devel@lists.linux.dev
+[   14.107722] amd_pstate: the _CPC object is not present in SBIOS or ACPI disabled
+[   14.107722] hid: raw HID events driver (C) Jiri Kosina
+[   14.124698] cdrom: Uniform CD-OM driver Revision: 3.20
+[   14.213845] usbcore: registered new interface driver usbhid
+[   14.214198] usbhid: USB HID core driver
+[   14.408913] Initializing XFRM netlink socket
+[   14.408913] NET: Registered PF_INET6 protocol family
+[   14.504965] input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input2
+[   14.515695] input: AT Translated Set 2 keyboard as /devices/platform/i8042/serio0/input/input3
+[   14.607221] Segment Routing with IPv6
+[   14.607803] In-situ OAM (IOAM) with IPv6
+[   14.609821] sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+[   14.620549] NET: Registered PF_PACKET protocol family
+[   14.624213] 9pnet: Installing 9P2000 support
+[   14.627195] Key type dns_resolver registered
+[   14.806127] sr 1:0:0:0: Attached scsi generic sg0 type 5
+[   14.810364] IPI shorthand broadcast: enabled
+[   15.213256] sched_clock: Marking stable (15234057744, -21353761)->(21030484684, -5817780701)
+[   15.219951] registered taskstats version 1
+[   15.220238] Loading compiled-in X.509 certificates
+[   15.316832] Demotion targets for Node 0: null
+[   15.322498] Btrfs loaded, zoned=no, fsverity=no
+[   15.328268] PM:   Magic number: 6:826:627
+[   15.329093] netconsole: network logging started
+[   15.333229] cfg80211: Loading compiled-in X.509 certificates for regulatory ase
+[   25.617005] Freeing initrd memory: 67472K
+[   26.105439] Loaded X.509 cert 'sforshee: 00b28ddf47aef9cea7'
+[   26.107301] Loaded X.509 cert 'wens: 61c038651aabdcf94bd0ac7ff06c7248db18c600'
+[   26.110897] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[   26.111655] cfg80211: failedlatory.db
+[   26.205484] ALSA device list:
+[   26.205876]   No soundcards found.
+[   26.416812] Freeing unused kernel image (initmem) memory: 3208K
+[   26.419416] Write protecting the kernel read-only data: 30720k
+[   26.428263] Freeing unused kernel image (text/rodata gap) memory: 356K
+[   26.430506] Freeing unused kernel image (rodata/data gap) memory: 1008K
+[   27.222347] x86/mm: Checked W+X mappings: passed, no W+X pages found.
+[   27.223978] Run /init as init process
+2026-12-02T10:38:32.365646Z [INFO] dracinit: dracOS dracinit 0.1.0 starting (PID 1)
+2026-12-02T10:38:32.429953Z [INFO] dracinit: mounted /proc (proc)
+2026-12-02T10:38:32.434022Z [INFO] dracinit: mounted /sys (sysfs)
+2026-12-02T10:38:32.434972Z [INFO] dracinit: mounted /dev (devtmpfs)
+2026-12-02T10:38:32.438268Z [INFO] dracinit: mounted /dev/pts (devpts)
+2026-12-02T10:38:32.441325Z [INFO] dracinit: mounted /run (tmpfs)
+2026-12-02T10:38:32.443727Z [INFO] dracinit: /var/run ready
+2026-12-02T10:38:32.527546Z [INFO] dracinit: loopback lo up
+2026-12-02T10:38:32.534517Z [INFO] dracinit: boot target=live.target rescue=false log=INFO
+2026-12-02T10:38:32.537191Z [WARN] dracinit: ignoring malformed /etc/hostname
+2026-12-02T10:38:32.759698Z [INFO] dracinit: sysupgrade boot-check: no sysupgrade pending
+2026-12-02T10:38:32.842532Z [INFO] dracinit: loaded 10 unit file(s) from /etc/dracinit/services
+2026-12-02T10:38:32.856555Z [INFO] dracinit: starting 6 service(s)
+[   28.240107] zram0: detected capacity change from 0 to 473400
+[   29.018395] random: crng init done
+[   29.111116] Adding 236696k swap on /dev/zram0.  Priority:-2 extents:1 across:236696k SS
+2026-12-02T10:38:34.143861Z [INFO] dracinit: zram.service finished (oneshot, exit 0)
+2026-12-02T10:38:34.459892Z [INFO] dracinit: all services started — supervising
+dracOS 0.3.0 (Phase 3) test image
+
+2026-12-02T10:38:35.026675Z [INFO] dracinit: sysupgrade confirm-boot: no sysupgrade pending
+2026-12-02T10:38:35.042532Z [INFO] dracinit: control channel listening on /run/dracinit.sock
+dracos login: LIVE-DESKTOP-RUNTIME-DIR /run/dracwm
+DRM-DEVICE=/dev/dri/card0
+DRM-SESSION=libseat seat=seat0
+DRM-DEVICE-OK atomic=true crtcs=1
+DRM-CONNECTOR id=connector::Handle(38) state=Connected modes=24 encoders=[encoder::Handle(39)]
+DRM-MODE connector=connector::Handle(38) 1024x768@75
+DRM-OUTPUT connector=connector::Handle(38) crtc=crtc::Handle(37) mode=1024x768
+DRM-SURFACE-OK plane=plane::Handle(33)
+DRM-ALLOCATOR-OK dumb (Linear dmabufs for Pixman)
+DRM-COMPOSITOR-OK format=DrmFourcc(XR24) modifiers=[Invalid]
+LIVE-DESKTOP-START 1024x768
+SESSION-TEST: dracinstall-gui child spawned
+CLIENT: INSTALL-START disks=1 disk_error=None fake_install=false
+CLIENT: DESK-APPS apps=1 skipped=0 clock=15:38
+SESSION-TEST: client connected
+CLIENT: DESK-LAYER-CREATED dracdesk-panel
+CLIENT: DESK-LAYER-CREATED dracdesk-launcher
+CLIENT: DESK-STARTED
+SESSION-TEST: new layer surface layer=Top namespace=dracdesk-panel
+SESSION-TEST: new layer surface layer=Top namespace=dracdesk-launcher
+SESSION-TEST: client connected
+CLIENT: DESK-CONFIGURE panel 1024x48
+CLIENT: INSTALL-STATE step=Welcome username="drac" field=Username phase="-" errors=0 status=""
+CLIENT: DESK-PAINTED dracdesk-panel 1024x48
+CLIENT: DESK-CONFIGURE launcher 1024x768
+CLIENT: DESK-READY
+CLIENT: INSTALL-WINDOW-CREATED
+SESSION-TEST: layer surface mapped (1 mapped)
+CLIENT: INSTALL-CONFIGURE 1280x720
+CLIENT: DESK-KEYMAP-OK size=64354
+CLIENT: INSTALL-READY 1280x720
+CLIENT: INSTALL-PAINTED 1280x720
+LIVE-DESKTOP: desk layers + installer window mapped
+CLIENT: INSTALL-KEYMAP-OK size=64354
+CLIENT: INSTALL-CONFIGURE 1024x720
+CLIENT: INSTALL-PAINTED 1024x720
+CLIENT: INSTALL-FOCUS-ENTER
+LIVE-DESKTOP: settled, rendering first frame
+DRM-QUEUE-OK frame queued for scanout
+DRM-FRAME=frame-live-desktop.png 1024x768
+SESSION-TEST: frame 1 validated (frame-live-desktop.png)
+DRM-VBLANK crtc=crtc::Handle(37)
+DRM-FLIP-OK flips=1 (queued frame presented)
+SESSION-TEST: page flip confirmed
+LIVE-DESKTOP-READY
+root
+Password: 
+[Kdracos# [Kdracos# e[Kdracos# ec[Kdracos# ech[Kdracos# echo[Kdracos# echo [Kdracos# echo P[Kdracos# echo P1[Kdracos# echo P14[Kdracos# echo P14M[Kdracos# echo P14M4[Kdracos# echo P14M4-[Kdracos# echo P14M4-L[Kdracos# echo P14M4-LI[Kdracos# echo P14M4-LIV[Kdracos# echo P14M4-LIVE[Kdracos# echo P14M4-LIVE-[Kdracos# echo P14M4-LIVE-O[Kdracos# echo P14M4-LIVE-OK
+P14M4-LIVE-OK
+[Kdracos# [Kdracos# e[Kdracos# ex[Kdracos# exp[Kdracos# expo[Kdracos# expor[Kdracos# export[Kdracos# export [Kdracos# export P[Kdracos# export PA[Kdracos# export PAT[Kdracos# export PATH[Kdracos# export PATH=[Kdracos# export PATH=/[Kdracos# export PATH=/u[Kdracos# export PATH=/us[Kdracos# export PATH=/usr[Kdracos# export PATH=/usr/[Kdracos# export PATH=/usr/b[Kdracos# export PATH=/usr/bi[Kdracos# export PATH=/usr/bin[Kdracos# export PATH=/usr/bin:[Kdracos# export PATH=/usr/bin:/[Kdracos# export PATH=/usr/bin:/b[Kdracos# export PATH=/usr/bin:/bi[Kdracos# export PATH=/usr/bin:/bin[Kdracos# export PATH=/usr/bin:/bin:[Kdracos# export PATH=/usr/bin:/bin:/[Kdracos# export PATH=/usr/bin:/bin:/s[Kdracos# export PATH=/usr/bin:/bin:/sb[Kdracos# export PATH=/usr/bin:/bin:/sbi[Kdracos# export PATH=/usr/bin:/bin:/sbin[Kdracos# export PATH=/usr/bin:/bin:/sbin:[Kdracos# export PATH=/usr/bin:/bin:/sbin:/[Kdracos# export PATH=/usr/bin:/bin:/sbin:/u[Kdracos# export PATH=/usr/bin:/bin:/sbin:/us[Kdracos# export PATH=/usr/bin:/bin:/sbin:/usr[Kdracos# export PATH=/usr/bin:/bin:/sbin:/usr/[Kdracos# export PATH=/usr/bin:/bin:/sbin:/usr/s[Kdracos# export PATH=/usr/bin:/bin:/sbin:/usr/sb[Kdracos# export PATH=/usr/bin:/bin:/sbin:/usr/sbi[Kdracos# export PATH=/usr/bin:/bin:/sbin:/usr/sbin
+[Kdracos# [Kdracos# l[Kdracos# ls[Kdracos# ls [Kdracos# ls /[Kdracos# ls /d[Kdracos# ls /de[Kdracos# ls /dev[Kdracos# ls /dev/[Kdracos# ls /dev/v[Kdracos# ls /dev/vd[Kdracos# ls /dev/vda[Kdracos# ls /dev/vda [Kdracos# ls /dev/vda /[Kdracos# ls /dev/vda /d[Kdracos# ls /dev/vda /de[Kdracos# ls /dev/vda /dev[Kdracos# ls /dev/vda /dev/[Kdracos# ls /dev/vda /dev/s[Kdracos# ls /dev/vda /dev/sr[Kdracos# ls /dev/vda /dev/sr0[Kdracos# ls /dev/vda /dev/sr0;[Kdracos# ls /dev/vda /dev/sr0; [Kdracos# ls /dev/vda /dev/sr0; e[Kdracos# ls /dev/vda /dev/sr0; ec[Kdracos# ls /dev/vda /dev/sr0; ech[Kdracos# ls /dev/vda /dev/sr0; echo[Kdracos# ls /dev/vda /dev/sr0; echo [Kdracos# ls /dev/vda /dev/sr0; echo R[Kdracos# ls /dev/vda /dev/sr0; echo RC[Kdracos# ls /dev/vda /dev/sr0; echo RC=[Kdracos# ls /dev/vda /dev/sr0; echo RC=$[Kdracos# ls /dev/vda /dev/sr0; echo RC=$?
+/dev/sr0  /dev/vda
+RC=0
+[Kdracos# [Kdracos# t[Kdracos# te[Kdracos# tes[Kdracos# test[Kdracos# test [Kdracos# test -[Kdracos# test -e[Kdracos# test -e [Kdracos# test -e /[Kdracos# test -e /r[Kdracos# test -e /re[Kdracos# test -e /rep[Kdracos# test -e /repo[Kdracos# test -e /repo/[Kdracos# test -e /repo/s[Kdracos# test -e /repo/st[Kdracos# test -e /repo/sta[Kdracos# test -e /repo/stab[Kdracos# test -e /repo/stabl[Kdracos# test -e /repo/stable[Kdracos# test -e /repo/stable/[Kdracos# test -e /repo/stable/x[Kdracos# test -e /repo/stable/x8[Kdracos# test -e /repo/stable/x86[Kdracos# test -e /repo/stable/x86_[Kdracos# test -e /repo/stable/x86_6[Kdracos# test -e /repo/stable/x86_64[Kdracos# test -e /repo/stable/x86_64/[Kdracos# test -e /repo/stable/x86_64/i[Kdracos# test -e /repo/stable/x86_64/in[Kdracos# test -e /repo/stable/x86_64/ind[Kdracos# test -e /repo/stable/x86_64/inde[Kdracos# test -e /repo/stable/x86_64/index[Kdracos# test -e /repo/stable/x86_64/index.[Kdracos# test -e /repo/stable/x86_64/index.j[Kdracos# test -e /repo/stable/x86_64/index.js[Kdracos# test -e /repo/stable/x86_64/index.jso[Kdracos# test -e /repo/stable/x86_64/index.json[Kdracos# test -e /repo/stable/x86_64/index.json;[Kdracos# test -e /repo/stable/x86_64/index.json; [Kdracos# test -e /repo/stable/x86_64/index.json; e[Kdracos# test -e /repo/stable/x86_64/index.json; ec[Kdracos# test -e /repo/stable/x86_64/index.json; ech[Kdracos# test -e /repo/stable/x86_64/index.json; echo[Kdracos# test -e /repo/stable/x86_64/index.json; echo [Kdracos# test -e /repo/stable/x86_64/index.json; echo R[Kdracos# test -e /repo/stable/x86_64/index.json; echo RC[Kdracos# test -e /repo/stable/x86_64/index.json; echo RC=[Kdracos# test -e /repo/stable/x86_64/index.json; echo RC=$[Kdracos# test -e /repo/stable/x86_64/index.json; echo RC=$?
+RC=1
+[Kdracos# [Kdracos# t[Kdracos# te[Kdracos# tes[Kdracos# test[Kdracos# test [Kdracos# test -[Kdracos# test -e[Kdracos# test -e [Kdracos# test -e /[Kdracos# test -e /u[Kdracos# test -e /us[Kdracos# test -e /usr[Kdracos# test -e /usr/[Kdracos# test -e /usr/s[Kdracos# test -e /usr/sh[Kdracos# test -e /usr/sha[Kdracos# test -e /usr/shar[Kdracos# test -e /usr/share[Kdracos# test -e /usr/share/[Kdracos# test -e /usr/share/d[Kdracos# test -e /usr/share/dr[Kdracos# test -e /usr/share/dra[Kdracos# test -e /usr/share/drac[Kdracos# test -e /usr/share/draco[Kdracos# test -e /usr/share/dracos[Kdracos# test -e /usr/share/dracos/[Kdracos# test -e /usr/share/dracos/g[Kdracos# test -e /usr/share/dracos/gr[Kdracos# test -e /usr/share/dracos/gru[Kdracos# test -e /usr/share/dracos/grub[Kdracos# test -e /usr/share/dracos/grub/[Kdracos# test -e /usr/share/dracos/grub/p[Kdracos# test -e /usr/share/dracos/grub/pc[Kdracos# test -e /usr/share/dracos/grub/pc/[Kdracos# test -e /usr/share/dracos/grub/pc/s[Kdracos# test -e /usr/share/dracos/grub/pc/sb[Kdracos# test -e /usr/share/dracos/grub/pc/sbi[Kdracos# test -e /usr/share/dracos/grub/pc/sbin[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/g[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/gr[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/gru[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-i[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-in[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-ins[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-inst[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-insta[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-instal[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install;[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; [Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; e[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; ec[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; ech[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; echo[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; echo [Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; echo R[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; echo RC[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; echo RC=[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; echo RC=$[Kdracos# test -e /usr/share/dracos/grub/pc/sbin/grub-install; echo RC=$?
+RC=1
+[Kdracos# [Kdracos# t[Kdracos# te[Kdracos# tes[Kdracos# test[Kdracos# test [Kdracos# test -[Kdracos# test -e[Kdracos# test -e [Kdracos# test -e /[Kdracos# test -e /b[Kdracos# test -e /bo[Kdracos# test -e /boo[Kdracos# test -e /boot[Kdracos# test -e /boot/[Kdracos# test -e /boot/v[Kdracos# test -e /boot/vm[Kdracos# test -e /boot/vml[Kdracos# test -e /boot/vmli[Kdracos# test -e /boot/vmlin[Kdracos# test -e /boot/vmlinu[Kdracos# test -e /boot/vmlinuz[Kdracos# test -e /boot/vmlinuz-[Kdracos# test -e /boot/vmlinuz-6[Kdracos# test -e /boot/vmlinuz-6.[Kdracos# test -e /boot/vmlinuz-6.1[Kdracos# test -e /boot/vmlinuz-6.18[Kdracos# test -e /boot/vmlinuz-6.18.[Kdracos# test -e /boot/vmlinuz-6.18.6[Kdracos# test -e /boot/vmlinuz-6.18.65[Kdracos# test -e /boot/vmlinuz-6.18.65-[Kdracos# test -e /boot/vmlinuz-6.18.65-d[Kdracos# test -e /boot/vmlinuz-6.18.65-dr[Kdracos# test -e /boot/vmlinuz-6.18.65-dra[Kdracos# test -e /boot/vmlinuz-6.18.65-drac[Kdracos# test -e /boot/vmlinuz-6.18.65-draco[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos;[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; [Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; e[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; ec[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; ech[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; echo[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; echo [Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; echo R[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; echo RC[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; echo RC=[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; echo RC=$[Kdracos# test -e /boot/vmlinuz-6.18.65-dracos; echo RC=$?
+RC=1
+[Kdracos# [Kdracos# m[Kdracos# mk[Kdracos# mkd[Kdracos# mkdi[Kdracos# mkdir[Kdracos# mkdir [Kdracos# mkdir -[Kdracos# mkdir -p[Kdracos# mkdir -p [Kdracos# mkdir -p /[Kdracos# mkdir -p /r[Kdracos# mkdir -p /re[Kdracos# mkdir -p /rep[Kdracos# mkdir -p /repo[Kdracos# mkdir -p /repo [Kdracos# mkdir -p /repo &[Kdracos# mkdir -p /repo &&[Kdracos# mkdir -p /repo && [Kdracos# mkdir -p /repo && m[Kdracos# mkdir -p /repo && mo[Kdracos# mkdir -p /repo && mou[Kdracos# mkdir -p /repo && moun[Kdracos# mkdir -p /repo && mount[Kdracos# mkdir -p /repo && mount [Kdracos# mkdir -p /repo && mount -[Kdracos# mkdir -p /repo && mount -t[Kdracos# mkdir -p /repo && mount -t [Kdracos# mkdir -p /repo && mount -t i[Kdracos# mkdir -p /repo && mount -t is[Kdracos# mkdir -p /repo && mount -t iso[Kdracos# mkdir -p /repo && mount -t iso9[Kdracos# mkdir -p /repo && mount -t iso96[Kdracos# mkdir -p /repo && mount -t iso966[Kdracos# mkdir -p /repo && mount -t iso9660[Kdracos# mkdir -p /repo && mount -t iso9660 [Kdracos# mkdir -p /repo && mount -t iso9660 /[Kdracos# mkdir -p /repo && mount -t iso9660 /d[Kdracos# mkdir -p /repo && mount -t iso9660 /de[Kdracos# mkdir -p /repo && mount -t iso9660 /dev[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/s[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 [Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /r[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /re[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /rep[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo [Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo &[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo &&[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && [Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && l[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls [Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /r[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /re[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /rep[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/s[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/st[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/sta[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stab[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stabl[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x8[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_6[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/i[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/in[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/ind[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/inde[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.j[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.js[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.jso[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json;[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; [Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; e[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; ec[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; ech[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; echo[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; echo [Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; echo R[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; echo RC[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; echo RC=[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; echo RC=$[Kdracos# mkdir -p /repo && mount -t iso9660 /dev/sr0 /repo && ls /repo/stable/x86_64/index.json; echo RC=$?
+[   52.422426] /dev/sr0: Can't open blockdev
+ls: /repo/stable/x86_64/index.json: No such file or directory
+RC=1
+[Kdracos# [Kdracos# l[Kdracos# ls[Kdracos# ls [Kdracos# ls /[Kdracos# ls /r[Kdracos# ls /re[Kdracos# ls /rep[Kdracos# ls /repo[Kdracos# ls /repo/[Kdracos# ls /repo/s[Kdracos# ls /repo/st[Kdracos# ls /repo/sta[Kdracos# ls /repo/stab[Kdracos# ls /repo/stabl[Kdracos# ls /repo/stable[Kdracos# ls /repo/stable/[Kdracos# ls /repo/stable/x[Kdracos# ls /repo/stable/x8[Kdracos# ls /repo/stable/x86[Kdracos# ls /repo/stable/x86_[Kdracos# ls /repo/stable/x86_6[Kdracos# ls /repo/stable/x86_64[Kdracos# ls /repo/stable/x86_64/[Kdracos# ls /repo/stable/x86_64/p[Kdracos# ls /repo/stable/x86_64/po[Kdracos# ls /repo/stable/x86_64/poo[Kdracos# ls /repo/stable/x86_64/pool[Kdracos# ls /repo/stable/x86_64/pool/[Kdracos# ls /repo/stable/x86_64/pool/ [Kdracos# ls /repo/stable/x86_64/pool/ |[Kdracos# ls /repo/stable/x86_64/pool/ | [Kdracos# ls /repo/stable/x86_64/pool/ | g[Kdracos# ls /repo/stable/x86_64/pool/ | gr[Kdracos# ls /repo/stable/x86_64/pool/ | gre[Kdracos# ls /repo/stable/x86_64/pool/ | grep[Kdracos# ls /repo/stable/x86_64/pool/ | grep [Kdracos# ls /repo/stable/x86_64/pool/ | grep -[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c [Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.d[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.dr[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.dra[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$';[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; [Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; e[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; ec[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; ech[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; echo[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; echo [Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; echo R[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; echo RC[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; echo RC=[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; echo RC=$[Kdracos# ls /repo/stable/x86_64/pool/ | grep -c '\\.drac$'; echo RC=$?
+ls: /repo/stable/x86_64/pool/: No such file or directory
+0
+RC=1
+[Kdracos# [Kdracos# m[Kdracos# mk[Kdracos# mkd[Kdracos# mkdi[Kdracos# mkdir[Kdracos# mkdir [Kdracos# mkdir -[Kdracos# mkdir -p[Kdracos# mkdir -p [Kdracos# mkdir -p /[Kdracos# mkdir -p /u[Kdracos# mkdir -p /us[Kdracos# mkdir -p /usr[Kdracos# mkdir -p /usr/[Kdracos# mkdir -p /usr/s[Kdracos# mkdir -p /usr/sh[Kdracos# mkdir -p /usr/sha[Kdracos# mkdir -p /usr/shar[Kdracos# mkdir -p /usr/share[Kdracos# mkdir -p /usr/share/[Kdracos# mkdir -p /usr/share/d[Kdracos# mkdir -p /usr/share/dr[Kdracos# mkdir -p /usr/share/dra[Kdracos# mkdir -p /usr/share/drac[Kdracos# mkdir -p /usr/share/draco[Kdracos# mkdir -p /usr/share/dracos[Kdracos# mkdir -p /usr/share/dracos/[Kdracos# mkdir -p /usr/share/dracos/g[Kdracos# mkdir -p /usr/share/dracos/gr[Kdracos# mkdir -p /usr/share/dracos/gru[Kdracos# mkdir -p /usr/share/dracos/grub[Kdracos# mkdir -p /usr/share/dracos/grub [Kdracos# mkdir -p /usr/share/dracos/grub &[Kdracos# mkdir -p /usr/share/dracos/grub &&[Kdracos# mkdir -p /usr/share/dracos/grub && [Kdracos# mkdir -p /usr/share/dracos/grub && m[Kdracos# mkdir -p /usr/share/dracos/grub && mo[Kdracos# mkdir -p /usr/share/dracos/grub && mou[Kdracos# mkdir -p /usr/share/dracos/grub && moun[Kdracos# mkdir -p /usr/share/dracos/grub && mount[Kdracos# mkdir -p /usr/share/dracos/grub && mount [Kdracos# mkdir -p /usr/share/dracos/grub && mount -[Kdracos# mkdir -p /usr/share/dracos/grub && mount --[Kdracos# mkdir -p /usr/share/dracos/grub && mount --b[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bi[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bin[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind [Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /r[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /re[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /rep[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/u[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/us[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/s[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/sh[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/sha[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/shar[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/d[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dra[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/drac[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/draco[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/g[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/gr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/gru[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub [Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /u[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /us[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/s[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/sh[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/sha[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/shar[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/d[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dra[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/drac[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/draco[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/g[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/gr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/gru[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub [Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub &[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub &&[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && [Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && l[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls [Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /u[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /us[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/s[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/sh[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/sha[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/shar[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/d[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dra[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/drac[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/draco[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/g[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/gr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/gru[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/p[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/s[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sb[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbi[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/g[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/gr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/gru[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-i[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-in[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-ins[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-inst[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-insta[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-instal[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install [Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /u[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /us[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/s[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/sh[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/sha[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/shar[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/d[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dra[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/drac[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/draco[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/g[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/gr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/gru[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/e[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/ef[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/b[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bi[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/g[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/gr[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/gru[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-m[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mk[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mki[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkim[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkima[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimag[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage;[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; [Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; e[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; ec[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; ech[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; echo[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; echo [Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; echo R[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; echo RC[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; echo RC=[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; echo RC=$[Kdracos# mkdir -p /usr/share/dracos/grub && mount --bind /repo/usr/share/dracos/grub /usr/share/dracos/grub && ls /usr/share/dracos/grub/pc/sbin/grub-install /usr/share/dracos/grub/efi/bin/grub-mkimage; echo RC=$?
+/usr/share/dracos/grub/efi/bin/grub-mkimage
+/usr/share/dracos/grub/pc/sbin/grub-install
+RC=0
+[Kdracos# [Kdracos# m[Kdracos# mk[Kdracos# mkd[Kdracos# mkdi[Kdracos# mkdir[Kdracos# mkdir [Kdracos# mkdir -[Kdracos# mkdir -p[Kdracos# mkdir -p [Kdracos# mkdir -p /[Kdracos# mkdir -p /b[Kdracos# mkdir -p /bo[Kdracos# mkdir -p /boo[Kdracos# mkdir -p /boot[Kdracos# mkdir -p /boot [Kdracos# mkdir -p /boot &[Kdracos# mkdir -p /boot &&[Kdracos# mkdir -p /boot && [Kdracos# mkdir -p /boot && m[Kdracos# mkdir -p /boot && mo[Kdracos# mkdir -p /boot && mou[Kdracos# mkdir -p /boot && moun[Kdracos# mkdir -p /boot && mount[Kdracos# mkdir -p /boot && mount [Kdracos# mkdir -p /boot && mount -[Kdracos# mkdir -p /boot && mount --[Kdracos# mkdir -p /boot && mount --b[Kdracos# mkdir -p /boot && mount --bi[Kdracos# mkdir -p /boot && mount --bin[Kdracos# mkdir -p /boot && mount --bind[Kdracos# mkdir -p /boot && mount --bind [Kdracos# mkdir -p /boot && mount --bind /[Kdracos# mkdir -p /boot && mount --bind /r[Kdracos# mkdir -p /boot && mount --bind /re[Kdracos# mkdir -p /boot && mount --bind /rep[Kdracos# mkdir -p /boot && mount --bind /repo[Kdracos# mkdir -p /boot && mount --bind /repo/[Kdracos# mkdir -p /boot && mount --bind /repo/b[Kdracos# mkdir -p /boot && mount --bind /repo/bo[Kdracos# mkdir -p /boot && mount --bind /repo/boo[Kdracos# mkdir -p /boot && mount --bind /repo/boot[Kdracos# mkdir -p /boot && mount --bind /repo/boot [Kdracos# mkdir -p /boot && mount --bind /repo/boot /[Kdracos# mkdir -p /boot && mount --bind /repo/boot /b[Kdracos# mkdir -p /boot && mount --bind /repo/boot /bo[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boo[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot [Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot &[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot &&[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && [Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && l[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls [Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /b[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /bo[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boo[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/v[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vm[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vml[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmli[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlin[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinu[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.1[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.6[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-d[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dr[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dra[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-drac[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-draco[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos [Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /b[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /bo[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boo[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/i[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/in[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/ini[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/init[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initr[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.i[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.im[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.1[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.6[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-d[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dr[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dra[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-drac[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-draco[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos;[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; [Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; e[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; ec[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; ech[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; echo[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; echo [Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; echo R[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; echo RC[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; echo RC=[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; echo RC=$[Kdracos# mkdir -p /boot && mount --bind /repo/boot /boot && ls /boot/vmlinuz-6.18.65-dracos /boot/initrd.img-6.18.65-dracos; echo RC=$?
+/boot/initrd.img-6.18.65-dracos  /boot/vmlinuz-6.18.65-dracos
+RC=0
+[Kdracos# [Kdracos# l[Kdracos# ls[Kdracos# ls [Kdracos# ls /[Kdracos# ls /r[Kdracos# ls /re[Kdracos# ls /rep[Kdracos# ls /repo[Kdracos# ls /repo/[Kdracos# ls /repo/s[Kdracos# ls /repo/st[Kdracos# ls /repo/sta[Kdracos# ls /repo/stab[Kdracos# ls /repo/stabl[Kdracos# ls /repo/stable[Kdracos# ls /repo/stable/[Kdracos# ls /repo/stable/x[Kdracos# ls /repo/stable/x8[Kdracos# ls /repo/stable/x86[Kdracos# ls /repo/stable/x86_[Kdracos# ls /repo/stable/x86_6[Kdracos# ls /repo/stable/x86_64[Kdracos# ls /repo/stable/x86_64/[Kdracos# ls /repo/stable/x86_64/i[Kdracos# ls /repo/stable/x86_64/in[Kdracos# ls /repo/stable/x86_64/ind[Kdracos# ls /repo/stable/x86_64/inde[Kdracos# ls /repo/stable/x86_64/index[Kdracos# ls /repo/stable/x86_64/index.[Kdracos# ls /repo/stable/x86_64/index.j[Kdracos# ls /repo/stable/x86_64/index.js[Kdracos# ls /repo/stable/x86_64/index.jso[Kdracos# ls /repo/stable/x86_64/index.json[Kdracos# ls /repo/stable/x86_64/index.json [Kdracos# ls /repo/stable/x86_64/index.json /[Kdracos# ls /repo/stable/x86_64/index.json /u[Kdracos# ls /repo/stable/x86_64/index.json /us[Kdracos# ls /repo/stable/x86_64/index.json /usr[Kdracos# ls /repo/stable/x86_64/index.json /usr/[Kdracos# ls /repo/stable/x86_64/index.json /usr/s[Kdracos# ls /repo/stable/x86_64/index.json /usr/sh[Kdracos# ls /repo/stable/x86_64/index.json /usr/sha[Kdracos# ls /repo/stable/x86_64/index.json /usr/shar[Kdracos# ls /repo/stable/x86_64/index.json /usr/share[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/d[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dr[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dra[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/drac[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/draco[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/g[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/gr[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/gru[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/p[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/s[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sb[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbi[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/g[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/gr[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/gru[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-i[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-in[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-ins[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-inst[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-insta[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-instal[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install [Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /b[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /bo[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boo[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/v[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vm[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vml[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmli[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlin[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinu[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.1[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.6[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-d[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dr[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dra[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-drac[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-draco[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos;[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; [Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; e[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; ec[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; ech[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; echo[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; echo [Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; echo R[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; echo RC[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; echo RC=[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; echo RC=$[Kdracos# ls /repo/stable/x86_64/index.json /usr/share/dracos/grub/pc/sbin/grub-install /boot/vmlinuz-6.18.65-dracos; echo RC=$?
+ls: /repo/stable/x86_64/index.json: No such file or directory
+/boot/vmlinuz-6.18.65-dracos
+/usr/share/dracos/grub/pc/sbin/grub-install
+RC=1
+[Kdracos# DRM-QUEUE-OK frame queued for scanout
+DRM-FRAME=frame-live-desktop.png 1024x768
+LIVE-DESKTOP-FRAME refreshed (frame-live-desktop.png)
+DRM-VBLANK crtc=crtc::Handle(37)
+DRM-FLIP-OK flips=2 (queued frame presented)
+SESSION-TEST-FAIL: live desktop frame refresh: DrmCompositor::queue_frame: EmptyFrame
+LIVE-DESKTOP-FAIL: session test failed: live desktop frame refresh: DrmCompositor::queue_frame: EmptyFrame
+2026-12-02T10:39:53.245905Z [WARN] dracinit: live-desktop.service exited (exit 1) — restarting in 1 s
+2026-12-02T10:39:54.263659Z [INFO] dracinit: restarting live-desktop.service
+LIVE-DESKTOP-RUNTIME-DIR /run/dracwm
+DRM-DEVICE=/dev/dri/card0
+DRM-SESSION=libseat seat=seat0
+DRM-DEVICE-OK atomic=true crtcs=1
+DRM-CONNECTOR id=connector::Handle(38) state=Connected modes=24 encoders=[encoder::Handle(39)]
+DRM-MODE connector=connector::Handle(38) 1024x768@75
+DRM-OUTPUT connector=connector::Handle(38) crtc=crtc::Handle(37) mode=1024x768
+DRM-SURFACE-OK plane=plane::Handle(33)
+DRM-ALLOCATOR-OK dumb (Linear dmabufs for Pixman)
+DRM-COMPOSITOR-OK format=DrmFourcc(XR24) modifiers=[Invalid]
+LIVE-DESKTOP-START 1024x768
+SESSION-TEST: dracinstall-gui child spawned
+CLIENT: INSTALL-START disks=1 disk_error=None fake_install=false
+SESSION-TEST: client connected
+CLIENT: INSTALL-STATE step=Welcome username="drac" field=Username phase="-" errors=0 status=""
+CLIENT: DESK-APPS apps=1 skipped=0 clock=15:39
+SESSION-TEST: client connected
+CLIENT: INSTALL-WINDOW-CREATED
+CLIENT: INSTALL-CONFIGURE 1280x720
+CLIENT: DESK-LAYER-CREATED dracdesk-panel
+CLIENT: DESK-LAYER-CREATED dracdesk-launcher
+CLIENT: DESK-STARTED
+SESSION-TEST: new layer surface layer=Top namespace=dracdesk-panel
+SESSION-TEST: new layer surface layer=Top namespace=dracdesk-launcher
+CLIENT: DESK-CONFIGURE panel 1024x48
+CLIENT: DESK-PAINTED dracdesk-panel 1024x48
+CLIENT: DESK-CONFIGURE launcher 1024x768
+CLIENT: DESK-READY
+SESSION-TEST: layer surface mapped (1 mapped)
+CLIENT: DESK-KEYMAP-OK size=64354
+CLIENT: INSTALL-READY 1280x720
+CLIENT: INSTALL-PAINTED 1280x720
+LIVE-DESKTOP: desk layers + installer window mapped
+CLIENT: INSTALL-KEYMAP-OK size=64354
+CLIENT: INSTALL-CONFIGURE 1024x720
+CLIENT: INSTALL-PAINTED 1024x720
+CLIENT: INSTALL-FOCUS-ENTER
