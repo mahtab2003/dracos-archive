@@ -301,6 +301,10 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("usage: dracwm [--selftest | --session-test | --greeter-test | --lock-test | --greeter-test-drm | --drm-test | --drm-session-test | --lock-test-drm | --desk-test | --fm-test | --term-test | --store-test | --calc-test | --edit-test | --image-test | --archive-test | --task-test | --log-test | --disk-test | --update-test | --backup-test | --key-test | --net-test | --cal-test | --contacts-test | --clip-test | --font-test | --shot-test | --media-test | --pdf-test | --install-test | --live-desktop | --version]");
+        return ExitCode::SUCCESS;
+    }
     if args.iter().any(|a| a == "--live-desktop") {
         return match dracwm::drm::run_live_desktop() {
             Ok(()) => ExitCode::SUCCESS,

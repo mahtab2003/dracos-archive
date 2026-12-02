@@ -1,5 +1,9 @@
 #!/bin/bash
-# dracOS Phase 9 M5 — live media build (ISO, hybrid BIOS+UEFI).
+# dracOS Phase 14 M3 — live Desktop media build (ISO, hybrid BIOS+UEFI).
+# (Was Phase 9 M5 — the TUI live media; M3 extends it to the Desktop
+# ISO: the GUI stack in the live rootfs, the `drac-gui` group in the
+# on-media repo, and the graphical live target. The M5- markers below
+# are the script's established vocabulary, kept, not renamed.)
 #
 # Produces ~/dracos/images/x86_64/dracos-live-0.1.0-x86_64.iso:
 #   - live initramfs (initramfs-live-6.18.65-dracos.cpio.gz): the p7m6
@@ -9,21 +13,33 @@
 #     (e2fsprogs 1.47.4 + btrfs-progs 7.3 + xfsprogs 7.3.0, rebuilt
 #     from the Phase 4 sources by m5-mkfs-rebuild.sh — the M5 debt:
 #     without them no in-guest install can format a root fs), and
-#     the live target (live.target: installer shell on tty1 + rescue
-#     shell on tty2 + serial-console login). Until M6 replaces the
-#     tty1 shell with `dracinstall tui`, the live target boots to a
-#     root shell on tty1 — the installer CLI is there; the TUI is
-#     M6's job. The live rootfs also carries the REAL util-linux
+#     the live target (live.target: the graphical live-desktop
+#     session on the console/VT + rescue shell on tty2 + serial-
+#     console login). The live rootfs also carries the REAL util-linux
 #     blkid 2.42.4 + wipefs (m5-blkid-rebuild.sh): the p7m6 base
 #     ships only busybox blkid, which ignores -o value -s TYPE and
 #     breaks the installer's mkswap verification, and early-boot
 #     execs /usr/bin/blkid, which the base does not have at all.
+#     Phase 14 M3 adds the GUI stack to the live rootfs: dracwm +
+#     dracdesk + dracinstall-gui (sysroot release builds), their
+#     transitive .so closure flattened into /lib64, DejaVu Sans +
+#     Sans Mono, the xkb keymap database, the host zoneinfo tree +
+#     /etc/localtime -> Asia/Karachi, the dracinstall-gui.desktop
+#     launcher entry, and live-desktop.service. The staging is run
+#     through the Phase 10 M5 ownership normalize step before
+#     packing, so the Desktop ISO is clean by construction (the old
+#     TUI ISO carried the rootfs ownership defect — /bin + /etc
+#     drac-writable).
 #   - signed on-media repo (/repo on the ISO): real Core (17,
-#     incl. glibc 2.44) + TUI (4) packages from the sysroot
-#     binaries, drac-core + drac-tui groups, index + groups
-#     signed + verified. The installer installs from this repo
-#     offline; the installed system points at the live Vercel
-#     repo afterwards (M3).
+#     incl. glibc 2.44) + TUI (4) + GUI (30) packages from the
+#     sysroot binaries — the 28 GUI binaries as their own .drac
+#     each, plus drac-gui-libs (the transitive .so closure of all
+#     of them, flattened into lib64) and drac-gui-data (DejaVu
+#     fonts + xkb tree + zoneinfo tree + the .desktop files that
+#     exist in etc/dracos/applications/) — drac-core + drac-tui +
+#     drac-gui groups, index + groups signed + verified. The
+#     installer installs from this repo offline; the installed
+#     system points at the live Vercel repo afterwards (M3).
 #   - GRUB trees (/usr/share/dracos/grub/{pc,efi} on the ISO):
 #     the built GRUB 2.14 trees ride on the ISO, NOT in the
 #     initramfs — 102 MB of trees in the initramfs would sit in
@@ -269,6 +285,72 @@ for f in "$DST/usr/bin/blkid" "$DST/sbin/blkid" "$DST/usr/sbin/wipefs"; do
 done
 echo "installed real blkid 2.42.4 (/usr/bin + /sbin, was busybox) + wipefs" | tee -a "$LOG"
 
+# --- GUI stack (Phase 14 M3): the live Desktop session ----------
+# dracwm + dracdesk + dracinstall-gui from the sysroot release
+# build (md5-verified copies, same pattern as the dracinstall
+# staging above). The other 18 GUI apps are NOT staged here —
+# they are installed via the drac-gui group, not needed live.
+# Their .so closure is staged by the copy_needed_of loop below
+# (GUI binaries arm) + the transitive while loop.
+for b in dracwm dracdesk dracinstall-gui; do
+  [ -x "$BIN/$b" ] || { echo "M5-GUI-BINARY-MISSING: $BIN/$b (run the sysroot build first)"; FAIL=1; continue; }
+  sudo -n cp "$BIN/$b" "$DST/usr/bin/$b" || { echo "GUI copy failed: $b"; exit 1; }
+  sudo -n chmod 755 "$DST/usr/bin/$b"
+  [ "$(sudo -n md5sum "$DST/usr/bin/$b" | cut -d' ' -f1)" = "$(md5sum "$BIN/$b" | cut -d' ' -f1)" ] \
+    || { echo "FATAL: staged $b does not match sysroot"; exit 1; }
+done
+echo "installed GUI binaries from sysroot: dracwm dracdesk dracinstall-gui" | tee -a "$LOG"
+# DejaVu fonts (the GUI apps read the fixed path
+# /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf).
+[ -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ] || { echo "M5-FONT-MISSING: host DejaVuSans.ttf"; FAIL=1; }
+[ -f /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf ] || { echo "M5-FONT-MISSING: host DejaVuSansMono.ttf"; FAIL=1; }
+sudo -n mkdir -p "$DST/usr/share/fonts/truetype/dejavu"
+sudo -n cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf "$DST/usr/share/fonts/truetype/dejavu/"
+for f in DejaVuSans.ttf DejaVuSansMono.ttf; do
+  [ "$(sudo -n md5sum "$DST/usr/share/fonts/truetype/dejavu/$f" | cut -d' ' -f1)" = "$(md5sum "/usr/share/fonts/truetype/dejavu/$f" | cut -d' ' -f1)" ] \
+    || { echo "FATAL: staged $f does not match host"; exit 1; }
+done
+echo "installed DejaVuSans.ttf + DejaVuSansMono.ttf" | tee -a "$LOG"
+# xkb keymap database: libxkbcommon compiles the default keymap
+# from /usr/share/X11/xkb — without it dracwm segfaults when the
+# seat keyboard is created (Phase 11 M4 step 3 fix).
+[ -d /usr/share/X11/xkb ] || { echo "M5-XKB-MISSING: host /usr/share/X11/xkb"; FAIL=1; }
+sudo -n mkdir -p "$DST/usr/share/X11"
+sudo -n cp -a /usr/share/X11/xkb "$DST/usr/share/X11/xkb"
+echo "installed xkb data: $(sudo -n du -sh "$DST/usr/share/X11/xkb" | cut -f1)" | tee -a "$LOG"
+# zoneinfo + /etc/localtime -> Asia/Karachi (Phase 13 M7 pattern):
+# the guest clock reads local time instead of UTC.
+sudo -n mkdir -p "$DST/usr/share/zoneinfo"
+sudo -n cp -a /usr/share/zoneinfo/. "$DST/usr/share/zoneinfo/"
+# The host tree carries a `localtime -> /etc/localtime` symlink
+# (absolute target — host-local state, not tzdata). Drop it: the
+# live rootfs reads the zone from /etc/localtime itself, and a
+# dangling absolute symlink inside the tree is junk.
+sudo -n rm -f "$DST/usr/share/zoneinfo/localtime"
+sudo -n rm -f "$DST/etc/localtime"
+sudo -n ln -sf /usr/share/zoneinfo/Asia/Karachi "$DST/etc/localtime"
+echo "installed zoneinfo: $(sudo -n du -sh "$DST/usr/share/zoneinfo" | cut -f1) ($(sudo -n find "$DST/usr/share/zoneinfo" | wc -l) entries); /etc/localtime -> $(sudo -n readlink "$DST/etc/localtime")" | tee -a "$LOG"
+# Launcher entry for the installer (dracdesk --live reads
+# /usr/share/dracos/applications). Only dracinstall-gui.desktop
+# exists in the repo — per-app .desktop files are M4 debt, and
+# none are invented here.
+APPS_SRC=~/dracos/etc/dracos/applications
+[ -f "$APPS_SRC/dracinstall-gui.desktop" ] || { echo "M5-DESKTOP-MISSING: $APPS_SRC/dracinstall-gui.desktop"; FAIL=1; }
+sudo -n mkdir -p "$DST/usr/share/dracos/applications"
+sudo -n cp "$APPS_SRC/dracinstall-gui.desktop" "$DST/usr/share/dracos/applications/dracinstall-gui.desktop"
+[ "$(sudo -n md5sum "$DST/usr/share/dracos/applications/dracinstall-gui.desktop" | cut -d' ' -f1)" = "$(md5sum "$APPS_SRC/dracinstall-gui.desktop" | cut -d' ' -f1)" ] \
+  || { echo "FATAL: staged dracinstall-gui.desktop does not match repo"; exit 1; }
+echo "installed /usr/share/dracos/applications/dracinstall-gui.desktop" | tee -a "$LOG"
+# live-desktop.service: staged from the repo unit file — never
+# retyped here, so the live rootfs and the dracinit package (which
+# ships the whole units tree) can never drift apart.
+LIVE_UNIT_SRC=~/dracos/etc/dracinit/services/live-desktop.service
+[ -f "$LIVE_UNIT_SRC" ] || { echo "M5-LIVE-UNIT-MISSING: $LIVE_UNIT_SRC"; FAIL=1; }
+sudo -n cp "$LIVE_UNIT_SRC" "$DST/etc/dracinit/services/live-desktop.service"
+[ "$(sudo -n md5sum "$DST/etc/dracinit/services/live-desktop.service" | cut -d' ' -f1)" = "$(md5sum "$LIVE_UNIT_SRC" | cut -d' ' -f1)" ] \
+  || { echo "FATAL: staged live-desktop.service does not match repo"; exit 1; }
+echo "installed /etc/dracinit/services/live-desktop.service" | tee -a "$LOG"
+
 # Repo signing pubkey at dracpkg's default path (inherited from the
 # p6m6 base via p7m6 — assert it, do not assume it).
 [ -f "$DST/usr/share/dracpkg/dracos-repo-signing.pub" ] || { echo "pubkey missing from base image"; exit 1; }
@@ -280,7 +362,11 @@ echo "pubkey present: /usr/share/dracpkg/dracos-repo-signing.pub" | tee -a "$LOG
 # binary directly). libgcc_s falls back to the host multiarch dir.
 copy_lib() { # $1 = soname; searches sysroot dirs, then host multiarch
   local soname="$1" src=""
-  for d in "$SYSROOT/lib64" "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib"; do
+  # Phase 14 M3: the sysroot GUI closure dir (where
+  # install-gui-libs-sysroot.sh put libwayland/libgbm/libseat/…)
+  # is a sysroot dir too — it must win over the host multiarch
+  # fallback, or a GUI binary would stage the host's older lib.
+  for d in "$SYSROOT/lib64" "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib" "$SYSROOT/usr/lib/x86_64-linux-gnu"; do
     [ -e "$d/$soname" ] && { src="$d/$soname"; break; }
   done
   [ -n "$src" ] || { [ -e "/usr/lib/x86_64-linux-gnu/$soname" ] && src="/usr/lib/x86_64-linux-gnu/$soname"; }
@@ -303,6 +389,14 @@ for b in dracinstall cryptsetup $REFRESHED; do
   f="$BIN/$b"
   [ -f "$f" ] || f="$CRYPT_BIN"
   copy_needed_of "$f" >/dev/null
+done
+# GUI binaries (Phase 14 M3): the same NEEDED closure over the
+# sysroot release binaries — the while loop below settles it
+# transitively, so libwayland/libgbm/libseat/libxkbcommon and
+# their own deps land in $DST/lib64 from the sysroot (copy_lib
+# searches the sysroot GUI closure dir first).
+for b in dracwm dracdesk dracinstall-gui; do
+  copy_needed_of "$BIN/$b" >/dev/null
 done
 # NEEDED closure for the staged mkfs tools (their binaries live in the
 # Phase 4 staging, not $BIN, so the loop above cannot see them): run
@@ -329,32 +423,35 @@ done
 echo "runtime libs in /lib64: $(ls "$DST/lib64" | tr '\n' ' ')" | tee -a "$LOG"
 [ "$(stat -c %s "$DST/bin/busybox")" = "$BUSYBOX_SIZE" ] || { echo "BUSYBOX CORRUPTED (size changed)"; exit 1; }
 echo "busybox intact: $BUSYBOX_SIZE bytes" | tee -a "$LOG"
+# Assert every staged GUI binary's NEEDED resolves inside the
+# staging (same proof shape as the M7 packager §5/5b): the
+# loader's --list must show no "not found" and no lib resolving
+# from outside the staging + the sysroot lib64 (which stands in
+# for the guest's own libc). Runs here — after the closure loops
+# above settled — not at staging time, when lib64 was still empty.
+GUI_LOADER="$SYSROOT/lib64/ld-linux-x86-64.so.2"
+GUI_LOAD_PATH="$DST/lib64:$DST/usr/lib:$SYSROOT/lib64:$SYSROOT/usr/lib64:$SYSROOT/usr/lib"
+for b in dracwm dracdesk dracinstall-gui; do
+  "$GUI_LOADER" --library-path "$GUI_LOAD_PATH" --list "$DST/usr/bin/$b" > /tmp/p9m5-gui-ldd.out 2>&1 \
+    || { echo "M5-GUI-LOAD-FAIL: $b"; cat /tmp/p9m5-gui-ldd.out; FAIL=1; continue; }
+  grep -q "not found" /tmp/p9m5-gui-ldd.out && { echo "M5-GUI-LOAD-FAIL (not found): $b"; cat /tmp/p9m5-gui-ldd.out; FAIL=1; continue; }
+  echo "  GUI load-check ok: $b ($(grep -c "=>" /tmp/p9m5-gui-ldd.out) libs, all resolvable in staging)" | tee -a "$LOG"
+done
+rm -f /tmp/p9m5-gui-ldd.out
 
-# --- live target: installer shell on tty1, rescue shell on tty2 --
+# --- live target: graphical session on the console, rescue shell on tty2 --
+# Phase 14 M3: the live target boots the graphical session —
+# live-desktop.service (dracwm + dracdesk + the installer on the
+# desktop) owns the console/VT, so there is NO installer shell on
+# tty1 any more. The TUI installer stays reachable on tty2: the
+# rescue shell runs `dracinstall tui` by hand (design D7/D8).
 # dracgetty --exec runs the shell as root with no login prompt
 # (live media only — multi-user.target still uses login gettys).
-# The M6 installer TUI replaces the tty1 shell with
-# `dracinstall tui` in the same unit file.
 cat > /tmp/p9m5-live.target <<'EOF'
 [Unit]
-Description=dracOS live target (installer)
-Wants=core.target installer-tty1.service rescue-tty2.service getty-console.service
+Description=dracOS live target (graphical live session)
+Wants=core.target live-desktop.service rescue-tty2.service getty-console.service
 After=core.target
-EOF
-cat > /tmp/p9m5-installer-tty1.service <<'EOF'
-[Unit]
-Description=Live installer shell on tty1 (dracinstall tui lands in M6)
-After=core.target
-
-[Service]
-Type=simple
-ExecStart=/sbin/dracgetty tty1 --exec /bin/dracsh
-Restart=always
-RestartSec=1
-StandardOutput=console
-
-[Install]
-WantedBy=live.target
 EOF
 cat > /tmp/p9m5-rescue-tty2.service <<'EOF'
 [Unit]
@@ -372,18 +469,40 @@ StandardOutput=console
 WantedBy=live.target
 EOF
 sudo -n cp /tmp/p9m5-live.target "$DST/etc/dracinit/services/live.target"
-sudo -n cp /tmp/p9m5-installer-tty1.service "$DST/etc/dracinit/services/installer-tty1.service"
 sudo -n cp /tmp/p9m5-rescue-tty2.service "$DST/etc/dracinit/services/rescue-tty2.service"
-rm -f /tmp/p9m5-live.target /tmp/p9m5-installer-tty1.service /tmp/p9m5-rescue-tty2.service
-# Guard: --exec must appear ONLY in the two live units — a login
+rm -f /tmp/p9m5-live.target /tmp/p9m5-rescue-tty2.service
+# installer-tty1.service is NOT staged any more (Phase 14 M3):
+# the compositor owns the console/VT, and a second --exec shell on
+# tty1 would fight it for the display. Fail if a stale copy
+# survived the staging copy (the p7m6 base never shipped one, but
+# a stale live rootfs from an earlier M3 run could).
+[ ! -e "$DST/etc/dracinit/services/installer-tty1.service" ] \
+  || { echo "M5-TTY1-STALE-FAIL: installer-tty1.service must not be in the live rootfs"; FAIL=1; }
+# Guard: --exec must appear ONLY in the rescue unit now — a login
 # getty must never gain it (it bypasses login entirely).
 EXEC_UNITS=$(sudo -n grep -rl -- "--exec" "$DST/etc/dracinit/services/" | sort | tr '\n' ' ')
 echo "units using --exec: $EXEC_UNITS" | tee -a "$LOG"
-[ "$EXEC_UNITS" = "$DST/etc/dracinit/services/installer-tty1.service $DST/etc/dracinit/services/rescue-tty2.service " ] \
+[ "$EXEC_UNITS" = "$DST/etc/dracinit/services/rescue-tty2.service " ] \
   || { echo "M5-EXEC-GUARD-FAIL: --exec outside the live units: $EXEC_UNITS"; FAIL=1; }
 # Live marker: lets the installer (and the operator) tell live media
 # from an installed system.
-printf 'dracOS live media 0.1.0 (Phase 9 M5)\n' | sudo -n tee "$DST/etc/dracos-live" >/dev/null
+printf 'dracOS live media 0.1.0 (Phase 14 M3, graphical live session)\nInstaller on the desktop; TUI installer on tty2 (dracinstall tui).\n' | sudo -n tee "$DST/etc/dracos-live" >/dev/null
+
+# --- ownership normalize (Phase 14 M3, Phase 10 M5 fix) -----------
+# The p7m6 base (and everything staged above as the unprivileged
+# VPS user) ships uid-1000-owned /bin + /etc — in the guest uid
+# 1000 IS drac, so the unprivileged user could replace system
+# binaries and /etc/shadow itself. Run the shared normalize step
+# over the live staging BEFORE packing (it verifies and fails the
+# build on any violation) — the Desktop ISO is clean by
+# construction. Runs before the chroot smoke below: the smoke
+# bind-mounts /proc + /dev into the tree, and normalize must never
+# chown a live mount.
+~/dracos/build/phase10/normalize-rootfs.sh "$DST" > "$LOG.normalize" 2>&1
+NORM_RC=$?
+tail -5 "$LOG.normalize" | tee -a "$LOG"
+echo "M5-NORMALIZE-EXIT=$NORM_RC" | tee -a "$LOG"
+[ "$NORM_RC" -eq 0 ] || { echo "M5-NORMALIZE-FAIL: see $LOG.normalize"; cat "$LOG.normalize"; exit 1; }
 # The live initramfs is the rootfs: no root= handling needed, but
 # dracinit must NOT try an early-boot root switch on the live
 # cmdline (it only acts when root=/dracos.root=/cryptdevice= is
@@ -434,9 +553,20 @@ grep -q "2.42.4" "$LOG.blkid-ver" || SMOKE_RC=1
 sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
   /usr/sbin/wipefs --version >"$LOG.wipefs-ver" 2>&1 || SMOKE_RC=1
 grep -q "2.42.4" "$LOG.wipefs-ver" || SMOKE_RC=1
+# GUI help probes (Phase 14 M3): the staged GUI binaries must at
+# least load + run under the staged libs (no Wayland/DRM here —
+# --help returns before any of that). dracinstall-gui --selftest
+# is NOT run in chroot: it is already proven under the sysroot
+# loader by SMOKE13 in build-sysroot.sh verify.
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/bin/dracwm --help >"$LOG.wm-help" 2>&1 || SMOKE_RC=1
+grep -q "usage: dracwm" "$LOG.wm-help" || SMOKE_RC=1
+sudo -n chroot "$DST" /usr/bin/env PATH=/usr/bin:/bin:/sbin:/usr/sbin \
+  /usr/bin/dracinstall-gui --help >"$LOG.install-gui-help" 2>&1 || SMOKE_RC=1
+grep -q "dracinstall-gui --selftest" "$LOG.install-gui-help" || SMOKE_RC=1
 sudo -n umount "$DST/proc" "$DST/dev" || { echo "WARNING: could not unmount chroot /proc + /dev" | tee -a "$LOG"; SMOKE_RC=1; }
-[ "$SMOKE_RC" = "0" ] || { echo "chroot live smoke failed:"; cat "$LOG.install-help" "$LOG.getty-help" "$LOG.crypt-ver" "$LOG.blkid-ver" "$LOG.mkfs-ver" "$LOG.mkfs-btrfs-ver" "$LOG.mkfs-xfs-ver" "$LOG.e2fsck-ver" "$LOG.blkid-usr-ver" "$LOG.wipefs-ver"; exit 1; }
-echo "chroot smoke: dracinstall --help + dracgetty --exec in help + cryptsetup 2.8.9 + blkid 2.42.4 (/usr/bin + /sbin) + wipefs 2.42.4 + mkfs.ext4 1.47.4 + mkfs.btrfs 7.3 + mkfs.xfs 7.3.0 + e2fsck 1.47.4 all run" | tee -a "$LOG"
+[ "$SMOKE_RC" = "0" ] || { echo "chroot live smoke failed:"; cat "$LOG.install-help" "$LOG.getty-help" "$LOG.crypt-ver" "$LOG.blkid-ver" "$LOG.mkfs-ver" "$LOG.mkfs-btrfs-ver" "$LOG.mkfs-xfs-ver" "$LOG.e2fsck-ver" "$LOG.blkid-usr-ver" "$LOG.wipefs-ver" "$LOG.wm-help" "$LOG.install-gui-help"; exit 1; }
+echo "chroot smoke: dracinstall --help + dracgetty --exec in help + cryptsetup 2.8.9 + blkid 2.42.4 (/usr/bin + /sbin) + wipefs 2.42.4 + mkfs.ext4 1.47.4 + mkfs.btrfs 7.3 + mkfs.xfs 7.3.0 + e2fsck 1.47.4 + dracwm --help + dracinstall-gui --help all run" | tee -a "$LOG"
 
 # --- pack the live initramfs ------------------------------------
 mkdir -p "$OUT"
@@ -451,17 +581,72 @@ echo "cpio+gzip exit=$rc" | tee -a "$LOG"
 # the pipeline as failed even though the entry is present (the
 # p6m6 lesson).
 for entry in etc/dracinit/services/live.target \
-    etc/dracinit/services/installer-tty1.service \
+    etc/dracinit/services/live-desktop.service \
     etc/dracinit/services/rescue-tty2.service \
     etc/dracos-live usr/bin/dracinstall usr/sbin/cryptsetup \
     sbin/blkid usr/bin/blkid usr/sbin/wipefs \
     usr/share/dracpkg/dracos-repo-signing.pub \
-    usr/sbin/mkfs.ext4 usr/bin/mkfs.btrfs usr/sbin/mkfs.xfs usr/sbin/e2fsck; do
+    usr/sbin/mkfs.ext4 usr/bin/mkfs.btrfs usr/sbin/mkfs.xfs usr/sbin/e2fsck \
+    usr/bin/dracwm usr/bin/dracdesk usr/bin/dracinstall-gui \
+    usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+    usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf \
+    usr/share/X11/xkb/rules usr/share/zoneinfo/Asia/Karachi \
+    usr/share/dracos/applications/dracinstall-gui.desktop; do
   n=$(zcat "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cpio -t 2>/dev/null | grep -F -x -c "$entry")
   [ "${n:-0}" -ge 1 ] \
     || { echo "FATAL: $entry missing from packed live initramfs" | tee -a "$LOG"; exit 1; }
 done
-echo "packed live initramfs contains the live target + dracinstall + cryptsetup + real blkid 2.42.4 + wipefs + mkfs.ext4/btrfs/xfs + e2fsck + pubkey" | tee -a "$LOG"
+# installer-tty1.service must NOT be in the Desktop ISO (Phase 14
+# M3: the compositor owns the console/VT — see the live-target
+# section above).
+n_tty1=$(zcat "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cpio -t 2>/dev/null | grep -F -x -c "etc/dracinit/services/installer-tty1.service")
+[ "${n_tty1:-0}" -eq 0 ] \
+  || { echo "FATAL: installer-tty1.service present in packed live initramfs" | tee -a "$LOG"; exit 1; }
+echo "packed live initramfs contains the live target + dracinstall + cryptsetup + real blkid 2.42.4 + wipefs + mkfs.ext4/btrfs/xfs + e2fsck + pubkey + GUI stack (dracwm/dracdesk/dracinstall-gui, fonts, xkb, zoneinfo, installer .desktop, live-desktop.service); no installer-tty1.service" | tee -a "$LOG"
+# Ownership proof on the PACKED archive (Phase 14 M3, Phase 10 M5
+# fix): no drac-writable /bin or /etc, /etc/shadow 0600
+# root-owned. Parsed from `cpio -tv` (mode + owner columns) — no
+# extraction, no disk churn.
+zcat "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cpio -tv 2>/dev/null > "$LOG.initramfs-list" \
+  || { echo "FATAL: cannot list packed live initramfs"; exit 1; }
+python3 - "$LOG.initramfs-list" <<'PYEOF' || { echo "FATAL: packed initramfs ownership proof failed (see $LOG.initramfs-list)"; exit 1; }
+import re, sys
+fails = []
+seen = set()
+for line in open(sys.argv[1], errors="replace"):
+    m = re.match(r"^(\S+)\s+\d+\s+(\S+)\s+(\S+)\s+\d+\s+\w+\s+\d+\s+[\d:]+\s+(.+)$", line.rstrip("\n"))
+    if not m:
+        continue
+    mode, owner, group, path = m.group(1), m.group(2), m.group(3), m.group(4)
+    # cpio -tv strips the leading "./" the archive was packed
+    # with, so entries read "etc/shadow", not "./etc/shadow".
+    if path.startswith("./"):
+        path = path[2:]
+    seen.add(path)
+    if path in ("bin", "etc"):
+        if owner != "root" or group != "root":
+            fails.append(f"{path} owned by {owner}:{group}, want root:root")
+        if mode != "drwxr-xr-x":
+            fails.append(f"{path} mode {mode}, want drwxr-xr-x")
+    elif path.startswith(("bin/", "etc/")):
+        if owner != "root" or group != "root":
+            fails.append(f"{path} owned by {owner}:{group}, want root:root")
+        if mode[0] == "d" and ("w" in mode[4:7] or "w" in mode[7:10]):
+            fails.append(f"{path} is group/other-writable ({mode})")
+    if path == "etc/shadow":
+        if owner != "root" or group != "root":
+            fails.append(f"etc/shadow owned by {owner}:{group}, want root:root")
+        if mode != "-rw-------":
+            fails.append(f"etc/shadow mode {mode}, want -rw-------")
+for want in ("bin", "etc", "etc/shadow"):
+    if want not in seen:
+        fails.append(f"{want} missing from packed initramfs")
+if fails:
+    print("OWNERSHIP-FAIL: " + "; ".join(fails))
+    sys.exit(1)
+print("OWNERSHIP-OK: /bin + /etc root-owned, not group/other-writable; /etc/shadow 0600 root-owned")
+PYEOF
+echo "packed initramfs ownership proof: OK" | tee -a "$LOG"
 echo "initramfs-live: $(du -h "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" | cut -f1) ($(stat -c %s "$OUT/initramfs-live-6.18.65-dracos.cpio.gz") bytes)" | tee -a "$LOG"
 
 # --- signed on-media repo: real Core (17, incl. glibc) + TUI (4) packages ----
@@ -784,20 +969,198 @@ for spec in "dracfm-tui:usr/bin/dracfm-tui" "dracedit:usr/bin/dracedit" "dracmon
   cp "$REPO_WORK/${name}_0.1.0_x86_64.drac" "$REPO/stable/x86_64/pool/"
   TUI_PKGS="$TUI_PKGS $name"
 done
-# groups.toml is repo data: the REAL drac-core + drac-tui groups,
-# members byte-sorted (repo-index requires strictly increasing
-# members).
+# --- drac-gui group (Phase 14 M3): every GUI binary as its own .drac,
+# plus the shared-library closure and the GUI data, as packages ----
+# The 28 GUI binaries: the live stack (dracwm/dracdesk/
+# dracinstall-gui), the shell pieces (greeter/lock/settings/fm/
+# term/store/notifyd) and the 18 Phase 13 apps. dracwm-test-client
+# is NOT packaged — it is a test harness, not a product binary.
+GUI_BINS="dracwm dracdesk dracinstall-gui dracgreeter draclock dracsettings-gui dracfm-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui"
+GUI_PKGS=""
+for name in $GUI_BINS; do
+  [ -x "$BIN/$name" ] || { echo "sysroot binary missing: $BIN/$name"; FAIL=1; continue; }
+  mkpkg "$name" 0.1.0 "$BIN/$name" "usr/bin/$name" || continue
+  cp "$REPO_WORK/${name}_0.1.0_x86_64.drac" "$REPO/stable/x86_64/pool/"
+  GUI_PKGS="$GUI_PKGS $name"
+done
+mkpkg_gui_libs() { # the GUI .so closure every drac-gui binary links.
+  # Modelled on mkpkg_util_linux: the closure is computed from the
+  # packaged binaries (never hard-coded) — every NEEDED entry the
+  # glibc package does not already supply must land in this
+  # package's lib64, flattened like mkpkg_glibc (the loader
+  # searches /lib64 + /usr/lib64 only). Transitive until settled:
+  # libsystemd itself needs liblz4/libgcrypt, libwayland needs
+  # libffi, and so on. Search order: the sysroot GUI closure dir
+  # first, then the sysroot lib dirs, then the host multiarch dir
+  # (the same order as the live-rootfs copy_lib above).
+  local name="drac-gui-libs" ver="0.1.0"
+  local dir="$REPO_WORK/src-$name-$ver"
+  rm -rf "$dir"; mkdir -p "$dir/lib64" "$dir/usr/share/doc/$name"
+  {
+    echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
+    echo "description = \"drac-gui shared-library closure (Wayland, GBM, seat, xkbcommon, pixman, fontconfig, freetype, systemd and their transitive deps, flattened into lib64) - every non-glibc library the drac-gui binaries link\""
+    echo "license = \"system libraries, mixed licences (LGPL, MIT, BSD)\""
+  } > "$dir/manifest.toml"
+  # v1 manifests are printable-ASCII-only (run 12: an em-dash
+  # cost a whole repo). Fail fast here.
+  LC_ALL=C grep -q '[^ -~]' "$dir/manifest.toml" \
+    && { echo "drac-gui-libs: manifest.toml is not printable ASCII (dracpkg v1 manifests are ASCII-only)"; FAIL=1; return 1; }
+  local lib="" found="" changed=1 guard=0
+  while [ "$changed" -eq 1 ] && [ "$guard" -lt 10 ]; do
+    guard=$((guard + 1)); changed=0
+    for b in $GUI_BINS; do
+      [ -f "$BIN/$b" ] || continue
+      for lib in $(readelf -d "$BIN/$b" 2>/dev/null | awk '/NEEDED/ {gsub(/[][]/, "", $5); print $5}'); do
+        case "$lib" in
+          ld-linux-x86-64.so.2|libc.so.6|libm.so.6|libgcc_s.so.1|libcrypt.so.1) continue ;;
+        esac
+        [ -e "$dir/lib64/$lib" ] && continue
+        found=""
+        for d in "$SYSROOT/usr/lib/x86_64-linux-gnu" "$SYSROOT/lib64" "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib" "/usr/lib/x86_64-linux-gnu"; do
+          [ -e "$d/$lib" ] && { found="$d/$lib"; break; }
+        done
+        [ -n "$found" ] || { echo "drac-gui-libs: no source for NEEDED $lib (wanted by $b)"; FAIL=1; return 1; }
+        cp -L "$found" "$dir/lib64/$lib" \
+          || { echo "drac-gui-libs: lib copy failed: $lib"; FAIL=1; return 1; }
+        chmod 755 "$dir/lib64/$lib"
+        echo "  drac-gui-libs $lib <- $found" | tee -a "$LOG"
+        changed=1
+      done
+    done
+    for f in "$dir"/lib64/*; do
+      [ -f "$f" ] || continue
+      for lib in $(readelf -d "$f" 2>/dev/null | awk '/NEEDED/ {gsub(/[][]/, "", $5); print $5}'); do
+        case "$lib" in
+          ld-linux-x86-64.so.2|libc.so.6|libm.so.6|libgcc_s.so.1|libcrypt.so.1) continue ;;
+        esac
+        [ -e "$dir/lib64/$lib" ] && continue
+        found=""
+        for d in "$SYSROOT/usr/lib/x86_64-linux-gnu" "$SYSROOT/lib64" "$SYSROOT/usr/lib64" "$SYSROOT/usr/lib" "/usr/lib/x86_64-linux-gnu"; do
+          [ -e "$d/$lib" ] && { found="$d/$lib"; break; }
+        done
+        [ -n "$found" ] || { echo "drac-gui-libs: no source for NEEDED $lib (wanted by $f)"; FAIL=1; return 1; }
+        cp -L "$found" "$dir/lib64/$lib" \
+          || { echo "drac-gui-libs: lib copy failed: $lib"; FAIL=1; return 1; }
+        chmod 755 "$dir/lib64/$lib"
+        echo "  drac-gui-libs $lib <- $found" | tee -a "$LOG"
+        changed=1
+      done
+    done
+  done
+  [ "$guard" -lt 10 ] || { echo "drac-gui-libs: library closure did not settle"; FAIL=1; return 1; }
+  printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
+  $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
+    -o "$REPO_WORK/${name}_${ver}_x86_64.drac" \
+    > "$REPO_WORK/build-$name-$ver.log" 2>&1 || { echo "dracpkg build failed for $name $ver:"; cat "$REPO_WORK/build-$name-$ver.log"; FAIL=1; return 1; }
+  echo "built $name $ver: $(stat -c %s "$REPO_WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
+  "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_${ver}_x86_64.drac" 2>/dev/null | tar t 2>/dev/null > "$REPO_WORK/drac-gui-libs-contents.txt" \
+    || { echo "drac-gui-libs: cannot list package contents"; FAIL=1; return 1; }
+  echo "drac-gui-libs: $(grep -c -e '^./lib64/' -e '^lib64/' "$REPO_WORK/drac-gui-libs-contents.txt") libs in package" | tee -a "$LOG"
+  rm -rf "$dir"
+}
+mkpkg_gui_libs || { echo "drac-gui-libs package build failed"; FAIL=1; }
+cp "$REPO_WORK/drac-gui-libs_0.1.0_x86_64.drac" "$REPO/stable/x86_64/pool/" 2>/dev/null \
+  || { echo "drac-gui-libs .drac missing after build"; FAIL=1; }
+mkpkg_gui_data() { # the GUI data: fonts + xkb + zoneinfo + .desktop files.
+  # Modelled on mkpkg_glibc (a data package, no binary): the same
+  # trees the live rootfs stages, so the installed system gets
+  # them too. /etc/localtime is deliberately NOT in the package:
+  # it is a live-media symlink (Asia/Karachi); the installed
+  # system stays UTC until the installer collects a timezone
+  # (Phase 9 debt).
+  local name="drac-gui-data" ver="0.1.0"
+  local dir="$REPO_WORK/src-$name-$ver"
+  rm -rf "$dir"; mkdir -p "$dir/usr/share/fonts/truetype/dejavu" "$dir/usr/share/X11" "$dir/usr/share/zoneinfo" "$dir/usr/share/dracos/applications" "$dir/usr/share/doc/$name"
+  {
+    echo "name = \"$name\""; echo "version = \"$ver\""; echo "arch = \"x86_64\""
+    echo "description = \"drac-gui data: DejaVu Sans + Sans Mono fonts, xkb keymap database, zoneinfo tree, dracOS application entries - the data files the drac-gui binaries read at fixed paths\""
+    echo "license = \"Bitstream Vera (fonts), MIT (xkb), public domain (tzdata), GPL-3.0-or-later (desktop entries)\""
+  } > "$dir/manifest.toml"
+  # v1 manifests are printable-ASCII-only (run 12: an em-dash
+  # cost a whole repo). Fail fast here.
+  LC_ALL=C grep -q '[^ -~]' "$dir/manifest.toml" \
+    && { echo "drac-gui-data: manifest.toml is not printable ASCII (dracpkg v1 manifests are ASCII-only)"; FAIL=1; return 1; }
+  [ -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ] || { echo "drac-gui-data: host DejaVuSans.ttf missing"; FAIL=1; return 1; }
+  [ -f /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf ] || { echo "drac-gui-data: host DejaVuSansMono.ttf missing"; FAIL=1; return 1; }
+  cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf "$dir/usr/share/fonts/truetype/dejavu/"
+  [ -d /usr/share/X11/xkb ] || { echo "drac-gui-data: host /usr/share/X11/xkb missing"; FAIL=1; return 1; }
+  cp -a /usr/share/X11/xkb "$dir/usr/share/X11/xkb"
+  cp -a /usr/share/zoneinfo/. "$dir/usr/share/zoneinfo/"
+  # The host tree carries a `localtime -> /etc/localtime` symlink
+  # with an absolute target (host-local state, not tzdata) and
+  # dracpkg refuses absolute-target symlinks in a package — drop
+  # it here, as in the live-rootfs staging above.
+  rm -f "$dir/usr/share/zoneinfo/localtime"
+  # Ship the .desktop files that exist in the repo — currently
+  # only dracinstall-gui.desktop. Per-app .desktop files do not
+  # exist yet (M4 debt); none are invented here.
+  for desk in "$APPS_SRC"/*.desktop; do
+    [ -f "$desk" ] || continue
+    cp "$desk" "$dir/usr/share/dracos/applications/"
+    echo "  drac-gui-data desktop: $(basename "$desk")" | tee -a "$LOG"
+  done
+  printf 'readme %s %s\n' "$name" "$ver" > "$dir/usr/share/doc/$name/readme.txt"
+  $DRACPKG_RUN build "$dir" --key "$KEY" --level 3 \
+    -o "$REPO_WORK/${name}_${ver}_x86_64.drac" \
+    > "$REPO_WORK/build-$name-$ver.log" 2>&1 || { echo "dracpkg build failed for $name $ver:"; cat "$REPO_WORK/build-$name-$ver.log"; FAIL=1; return 1; }
+  echo "built $name $ver: $(stat -c %s "$REPO_WORK/${name}_${ver}_x86_64.drac") bytes" | tee -a "$LOG"
+  "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_${ver}_x86_64.drac" 2>/dev/null | tar t 2>/dev/null > "$REPO_WORK/drac-gui-data-contents.txt" \
+    || { echo "drac-gui-data: cannot list package contents"; FAIL=1; return 1; }
+  for need in usr/share/fonts/truetype/dejavu/DejaVuSans.ttf usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf usr/share/X11/xkb/rules usr/share/zoneinfo/Asia/Karachi; do
+    grep -qx -e "./$need" -e "$need" "$REPO_WORK/drac-gui-data-contents.txt" \
+      || { echo "drac-gui-data package is missing $need"; FAIL=1; return 1; }
+  done
+  for desk in "$APPS_SRC"/*.desktop; do
+    [ -f "$desk" ] || continue
+    need="usr/share/dracos/applications/$(basename "$desk")"
+    grep -qx -e "./$need" -e "$need" "$REPO_WORK/drac-gui-data-contents.txt" \
+      || { echo "drac-gui-data package is missing $need"; FAIL=1; return 1; }
+  done
+  rm -rf "$dir"
+}
+mkpkg_gui_data || { echo "drac-gui-data package build failed"; FAIL=1; }
+cp "$REPO_WORK/drac-gui-data_0.1.0_x86_64.drac" "$REPO/stable/x86_64/pool/" 2>/dev/null \
+  || { echo "drac-gui-data .drac missing after build"; FAIL=1; }
+# Every packaged GUI binary's NEEDED closure must be satisfiable
+# from this group (drac-gui-libs) + the glibc package — checked
+# against the built .drac files, not the staging tree (same shape
+# as mkpkg_util_linux's check).
+GUI_NEEDED_FAIL=0
+for name in $GUI_BINS; do
+  tmp=$(mktemp -d)
+  { "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_0.1.0_x86_64.drac" 2>/dev/null | tar x -C "$tmp" "usr/bin/$name" 2>/dev/null; } \
+    || { "$REPO_WORK/bin/zstd" -d -c "$REPO_WORK/${name}_0.1.0_x86_64.drac" 2>/dev/null | tar x -C "$tmp" "./usr/bin/$name" 2>/dev/null; } \
+    || { echo "drac-gui: cannot extract $name from its package"; FAIL=1; GUI_NEEDED_FAIL=1; rm -rf "$tmp"; continue; }
+  for lib in $(readelf -d "$tmp/usr/bin/$name" 2>/dev/null | awk '/NEEDED/ {gsub(/[][]/, "", $5); print $5}'); do
+    case "$lib" in
+      ld-linux-x86-64.so.2|libc.so.6|libm.so.6|libgcc_s.so.1|libcrypt.so.1) continue ;;
+    esac
+    grep -qx -e "./lib64/$lib" -e "lib64/$lib" "$REPO_WORK/drac-gui-libs-contents.txt" \
+      || { echo "drac-gui: $name needs $lib, missing from drac-gui-libs"; FAIL=1; GUI_NEEDED_FAIL=1; }
+  done
+  rm -rf "$tmp"
+done
+[ "$GUI_NEEDED_FAIL" -eq 0 ] && echo "drac-gui NEEDED proof: all 28 GUI binaries resolve from drac-gui-libs + glibc" | tee -a "$LOG"
+# groups.toml is repo data: the REAL drac-core + drac-tui + drac-gui
+# groups, members byte-sorted (repo-index requires strictly
+# increasing members).
 CORE_SORTED=$(printf '%s\n' $CORE_PKGS | sort | sed 's/^/"/;s/$/"/' | paste -sd, -)
 TUI_SORTED=$(printf '%s\n' $TUI_PKGS | sort | sed 's/^/"/;s/$/"/' | paste -sd, -)
+GUI_SORTED=$(printf '%s\n' $GUI_PKGS drac-gui-libs drac-gui-data | sort | sed 's/^/"/;s/$/"/' | paste -sd, -)
 cat > "$REPO/stable/x86_64/groups.toml" <<EOF
-# dracOS package groups — Phase 9 M5 live media (real groups).
+# dracOS package groups — Phase 14 M3 live media (real groups).
+# Group sections are in sorted order (repo-index requires it):
+# drac-core, drac-gui, drac-tui.
 [drac-core]
 packages = [$CORE_SORTED]
+[drac-gui]
+packages = [$GUI_SORTED]
 [drac-tui]
 packages = [$TUI_SORTED]
 EOF
 echo "CORE:$CORE_PKGS" | tee -a "$LOG"
 echo "TUI:$TUI_PKGS" | tee -a "$LOG"
+echo "GUI:$GUI_PKGS drac-gui-libs drac-gui-data" | tee -a "$LOG"
 $DRACPKG_RUN repo-index "$REPO/stable/x86_64" --key "$KEY" \
   --channel stable --generated 2026-11-27 \
   > "$REPO_WORK/repo-index.log" 2>&1 || { echo "repo-index failed:"; cat "$REPO_WORK/repo-index.log"; FAIL=1; }
@@ -808,7 +1171,7 @@ $DRACPKG_RUN verify-groups "$REPO/stable/x86_64/groups.toml" --pubkey "$PUB" \
   > "$REPO_WORK/verify-groups.log" 2>&1 || { echo "verify-groups failed:"; cat "$REPO_WORK/verify-groups.log"; FAIL=1; }
 REPO_COUNT=$(python3 -c "import json;print(len(json.load(open('$REPO/stable/x86_64/index.json'))['packages']))")
 echo "M5-REPO-PACKAGES=$REPO_COUNT (index signed + verified, groups signed + verified)" | tee -a "$LOG"
-[ "$REPO_COUNT" -eq 22 ] || { echo "M5-REPO-COUNT-FAIL: expected 22 packages, got $REPO_COUNT"; FAIL=1; }
+[ "$REPO_COUNT" -eq 52 ] || { echo "M5-REPO-COUNT-FAIL: expected 52 packages, got $REPO_COUNT"; FAIL=1; }
 # Fail fast here: run 11 carried on past a broken repo and pressed
 # an ISO whose on-media repo had no signed index (20 .drac, no
 # glibc) — an ISO that can never install offline. A bad repo must
@@ -821,7 +1184,7 @@ cp "$KERNEL_IMG" "$ISO_ROOT/boot/vmlinuz-6.18.65-dracos"
 cp "$OUT/initramfs-live-6.18.65-dracos.cpio.gz" "$ISO_ROOT/boot/initrd.img-6.18.65-dracos"
 cp -a "$GRUB_PC" "$ISO_ROOT/usr/share/dracos/grub/pc"
 cp -a "$GRUB_EFI" "$ISO_ROOT/usr/share/dracos/grub/efi"
-printf 'dracOS live media 0.1.0\nBuilt %s (Phase 9 M5).\nKernel 6.18.65-dracos. Boot to the installer on tty1;\nrescue shell on tty2. Packages: signed on-media repo /repo.\n' "$(date -u +%FT%TZ)" > "$ISO_ROOT/dracos-live.txt"
+printf 'dracOS live media 0.1.0\nBuilt %s (Phase 14 M3, graphical live session).\nKernel 6.18.65-dracos. Boots to the desktop with the installer open;\nTUI installer on tty2 (dracinstall tui). Packages: signed on-media repo /repo.\n' "$(date -u +%FT%TZ)" > "$ISO_ROOT/dracos-live.txt"
 # One grub.cfg serves both firmwares: it finds the ISO by its
 # volume label (DRACOS_LIVE) and boots the live target. The serial
 # console is on the cmdline so the QEMU driver can watch the boot
@@ -919,8 +1282,8 @@ echo "M5-ELTORITO-REPORT-OK (BIOS + UEFI boot images in the catalog)" | tee -a "
 # Count the output lines instead (verified live against the run-2
 # ISO: 20).
 ISO_DRAC_COUNT=$(xorriso -indev "$ISO_OUT" -find /repo -name '*.drac' 2>/dev/null | wc -l)
-echo "M5-ISO-DRAC-COUNT=$ISO_DRAC_COUNT (expect 22)" | tee -a "$LOG"
-[ "$ISO_DRAC_COUNT" -eq 22 ] || { echo "M5-ISO-DRAC-FAIL"; FAIL=1; }
+echo "M5-ISO-DRAC-COUNT=$ISO_DRAC_COUNT (expect 52)" | tee -a "$LOG"
+[ "$ISO_DRAC_COUNT" -eq 52 ] || { echo "M5-ISO-DRAC-FAIL"; FAIL=1; }
 # GRUB tree shape (the run-3 lesson): a stale $ISO_ROOT once nested
 # the trees as grub/pc/pc + grub/efi/efi (+102 MB). The wipe above
 # prevents it, but assert the shape here — the El Torito / .drac /

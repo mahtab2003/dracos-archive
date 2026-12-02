@@ -980,10 +980,61 @@ pub fn run_lock_test_drm() -> Result<(), String> {
 /// process exits non-zero with `LIVE-DESKTOP-FAIL: <reason>` and
 /// never starts a session. There is no headless fallback: a live
 /// Desktop medium without a display is not a desktop.
+/// Default runtime dir for the live desktop (Phase 14 M3 step 2):
+/// the compositor's own dir under /run — the same dir as the
+/// last-input feed (`dracinit::session::LAST_INPUT_PATH`).
+const LIVE_DESKTOP_RUNTIME_DIR: &str = "/run/dracwm";
+
+/// Resolve the runtime dir the live desktop's Wayland socket binds
+/// in: the operator's `XDG_RUNTIME_DIR` when it is set and absolute,
+/// else [`LIVE_DESKTOP_RUNTIME_DIR`]. Pure (no env/fs touch) so it
+/// is unit-testable; the caller creates the dir + sets the env var.
+fn live_runtime_dir(env: Option<&str>) -> std::path::PathBuf {
+    match env {
+        Some(v) if !v.is_empty() && v.starts_with('/') => std::path::PathBuf::from(v),
+        _ => std::path::PathBuf::from(LIVE_DESKTOP_RUNTIME_DIR),
+    }
+}
+
+/// Ensure the live desktop has a runtime dir to bind its Wayland
+/// socket in (Phase 14 M3 step 2): `ListeningSocket::bind`
+/// (wayland-server) refuses with `RuntimeDirNotSet` when
+/// `XDG_RUNTIME_DIR` is unset or relative — and dracinit sets no
+/// environment for `live-desktop.service`, so without this the live
+/// guest would fail before the first frame. An operator-set absolute
+/// value is honoured untouched; otherwise the default dir is created
+/// 0700 and exported (the spawned desk + installer children inherit
+/// it, so they connect to the same socket).
+fn ensure_live_runtime_dir() -> Result<(), String> {
+    let current = std::env::var("XDG_RUNTIME_DIR").ok();
+    let usable = matches!(current.as_deref(), Some(v) if !v.is_empty() && v.starts_with('/'));
+    if usable {
+        return Ok(());
+    }
+    let dir = live_runtime_dir(current.as_deref());
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        format!(
+            "live desktop: cannot create runtime dir {}: {e}",
+            dir.display()
+        )
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    std::env::set_var("XDG_RUNTIME_DIR", &dir);
+    println!("LIVE-DESKTOP-RUNTIME-DIR {}", dir.display());
+    Ok(())
+}
+
 pub fn run_live_desktop() -> Result<(), String> {
     // Install the signal handler before the backend is built so a
     // SIGTERM during startup still ends the run cleanly.
     install_live_shutdown_handler();
+    // The Wayland socket binds below (inside run_session) — the
+    // runtime dir must exist before that, not after.
+    ensure_live_runtime_dir()?;
     let (backend, notifier, output, width, height) = build_drm_backend()?;
     println!("LIVE-DESKTOP-START {width}x{height}");
     run_session(SessionConfig {
@@ -1090,5 +1141,22 @@ mod tests {
             "error must name the missing device, got: {err}"
         );
         assert!(!err.contains('\n'), "error must be one line, got: {err}");
+    }
+
+    #[test]
+    fn live_runtime_dir_uses_operator_absolute_value() {
+        assert_eq!(
+            live_runtime_dir(Some("/tmp/xdg-runtime")),
+            std::path::PathBuf::from("/tmp/xdg-runtime")
+        );
+    }
+
+    #[test]
+    fn live_runtime_dir_defaults_when_unset_empty_or_relative() {
+        let def = std::path::PathBuf::from(LIVE_DESKTOP_RUNTIME_DIR);
+        assert_eq!(live_runtime_dir(None), def);
+        assert_eq!(live_runtime_dir(Some("")), def);
+        assert_eq!(live_runtime_dir(Some("relative/path")), def);
+        assert_eq!(LIVE_DESKTOP_RUNTIME_DIR, "/run/dracwm");
     }
 }

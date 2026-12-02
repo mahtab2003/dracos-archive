@@ -27,12 +27,18 @@ media: edition picker, GUI install path = TUI engine". Phase 13 DONE
   `probe_disk(sys_root, dev_root, name)` — read-only disk/size/
   table data for the GUI disk step. A blank disk (no table) is a
   valid target, not an error.
-- Live media pipeline (Phase 9 M5/M6): `build/phase9/
-  build-live-media.sh` (937 lines) + `m6-build-run24.sh` —
+- Live media pipeline (Phase 9 M5/M6, extended by Phase 14 M3):
+  `build/phase9/build-live-media.sh` + `m6-build-run24.sh` —
   live initramfs + signed on-media repo (`drac-core` + `drac-tui`
   groups) + GRUB 2.14 trees on the ISO, not in the initramfs.
   Run-24 ISO: 258 MiB, 22 packages, md5 `6cef41cf…`. The live
-  target boots the TUI installer on tty1.
+  target boots the graphical session (M3): `dracwm
+  --live-desktop` with the installer on the desktop; the TUI
+  installer is reachable from the tty2 rescue shell via
+  `dracinstall tui`. (An earlier draft of this doc said the live
+  target boots the TUI installer on tty1 — that was never true
+  of the script: M6 never changed the unit, so run-24 boots a
+  root shell on tty1; M3 removes that shell entirely.)
 - GUI platform (Phases 11–13): `dracwm` Smithay compositor,
   `dracgreeter`/`draclock`, `dractheme`, `dracdesk` shell, 18 GUI
   apps each with offscreen render + `--selftest` + live xdg-shell
@@ -89,6 +95,44 @@ it on the live media via `etc/dracinit/services/live-desktop.service`
 (`ExecStart=/usr/bin/dracwm --live-desktop`, `Restart=always`);
 wiring it into `live.target` and the GUI stack in the live rootfs is
 the build-script step (M3 step 2).
+
+**M3 step 2 — as built.** `build-live-media.sh` (extended, not
+rewritten) stages into the live rootfs: `dracwm` + `dracdesk` +
+`dracinstall-gui` from the sysroot release build (md5-verified);
+their transitive `.so` closure flattened into `/lib64` (sysroot
+dirs first, the sysroot GUI closure dir included, host multiarch
+only as fallback); DejaVu Sans + Sans Mono; the whole xkb tree;
+the whole zoneinfo tree + `/etc/localtime` → Asia/Karachi;
+`dracinstall-gui.desktop` into `/usr/share/dracos/applications`;
+`live-desktop.service` staged md5-verified from the repo unit
+file. The other 18 GUI apps are NOT in the live rootfs — they
+install via the `drac-gui` group. The on-media repo gains
+`[drac-gui]`: the 28 GUI binaries as their own `.drac` each (the
+3 live binaries + greeter/lock/settings/fm/term/store/notifyd +
+the 18 Phase 13 apps; `dracwm-test-client` is not packaged),
+`drac-gui-libs` (the transitive `.so` closure of all 28,
+computed from the binaries, never hard-coded), and
+`drac-gui-data` (fonts + xkb + zoneinfo + the `.desktop` files
+that exist — currently only `dracinstall-gui.desktop`).
+`live.target` is `Wants=core.target live-desktop.service
+rescue-tty2.service getty-console.service`; `installer-tty1.service`
+is NOT staged (the compositor owns the console/VT) and its
+absence from the packed initramfs is asserted. The staging is run
+through `build/phase10/normalize-rootfs.sh` before packing, and
+the packed initramfs is asserted root-owned with `/etc/shadow`
+0600. **Runtime-dir fix found by this step:** `ListeningSocket::bind`
+(wayland-server) refuses with `RuntimeDirNotSet` when
+`XDG_RUNTIME_DIR` is unset, and dracinit sets none for
+`live-desktop.service` — so `dracwm --live-desktop` now defaults
+it to `/run/dracwm` (created 0700) when the operator set no
+absolute value (`crates/dracwm/src/drm.rs`,
+`ensure_live_runtime_dir`, unit-tested). **Known gaps (M4
+debt):** per-app `.desktop` files do not exist yet, so the
+installed desktop's launcher shows only the installer;
+`/etc/localtime` is a live-media symlink only — the installed
+system stays UTC until the installer collects a timezone
+(Phase 9 debt); the live frame is at the DRM mode size
+(1280x800 on QEMU virtio-gpu, not 1280x720).
 
 ## 3. M1 recipe (this run)
 

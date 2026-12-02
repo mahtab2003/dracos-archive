@@ -90,7 +90,7 @@ step_build() {
   # Phase 13 M7: the 18 new GUI apps + the notify daemon join the
   # shipped set (all built by the --workspace build above; the loop
   # only proves each binary exists).
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracinstall-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui; do
     [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
     echo "$b: $(stat -c %s "$OUT/$b") bytes"
   done
@@ -102,11 +102,11 @@ step_verify() {
   [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== linkage (readelf -d NEEDED) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracinstall-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui; do
     echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracinstall-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui; do
     max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "$b: max $max"
     case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
@@ -387,6 +387,16 @@ EOF
   done
   echo "Phase 13 GUI selftests under sysroot loader: OK (18/18)"
   rm -rf "$SMOKE12"
+  echo "=== Phase 14 GUI installer selftest (sysroot loader) ==="
+  # Phase 14 M3 step 2: dracinstall-gui joins the sysroot set; its
+  # --selftest runs under the sysroot loader with a temp --out-dir
+  # (the selftest writes 10 PNGs) and must print INSTALL-SELFTEST-OK.
+  SMOKE13=$(mktemp -d /tmp/p14m3-smoke.XXXXXX)
+  "$LOADER" --library-path "$LIBPATH" "$OUT/dracinstall-gui" --selftest --out-dir "$SMOKE13/install" > "$SMOKE13/install.out" 2>&1 \
+    || { echo "dracinstall-gui --selftest smoke FAILED"; cat "$SMOKE13/install.out"; rm -rf "$SMOKE13"; exit 1; }
+  grep -q "INSTALL-SELFTEST-OK" "$SMOKE13/install.out" || { echo "dracinstall-gui selftest marker missing"; cat "$SMOKE13/install.out"; rm -rf "$SMOKE13"; exit 1; }
+  echo "dracinstall-gui --selftest under sysroot loader: OK (INSTALL-SELFTEST-OK)"
+  rm -rf "$SMOKE13"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 
