@@ -265,6 +265,48 @@ pub const KEYCHAIN_KEYS_EVDEV: &[u32] = &[19, 108];
 /// is ever sent: the stub is pressed only in the offscreen
 /// selftests, never live.
 pub const NET_KEYS_EVDEV: &[u32] = &[108, 19];
+/// Calendar mode (Phase 13 M6 step 2): evdev codes typing Down
+/// then `t` — KEY_DOWN (108) moves the selection a week forward
+/// (1st -> 8th), KEY_T (20) jumps back to today. No add key is
+/// ever sent: the stub is pressed only in the offscreen
+/// selftests, never live.
+pub const CAL_KEYS_EVDEV: &[u32] = &[108, 20];
+/// Contacts mode (Phase 13 M6 step 2): evdev codes typing Down
+/// then `d` — KEY_DOWN (108) moves the selection to row 1, KEY_D
+/// (32) presses the Delete stub (it writes nothing — deleting
+/// needs a confirmation step first). No add key is ever sent.
+pub const CONTACTS_KEYS_EVDEV: &[u32] = &[108, 32];
+/// Clipboard mode (Phase 13 M6 step 2): evdev codes typing Down
+/// then `c` — KEY_DOWN (108) moves the selection to row 1, KEY_C
+/// (46) presses the Copy stub (it writes nothing — copying needs
+/// the wl_data_device write path). No clear key is ever sent.
+pub const CLIP_KEYS_EVDEV: &[u32] = &[108, 46];
+/// Font mode (Phase 13 M6 step 2): evdev codes typing `v` then
+/// Down then `v` — KEY_V (47) switches from the charmap view the
+/// client starts in to the font list (the client starts in
+/// charmap: FontViewer::new defaults to Charmap, FONT-START
+/// prints view=charmap — a Down first would move the charmap
+/// cell, not the font selection), KEY_DOWN (108) moves the
+/// selection to row 1 in the list, KEY_V (47) switches back to
+/// the charmap. No other key is ever sent.
+pub const FONT_KEYS_EVDEV: &[u32] = &[47, 108, 47];
+/// Screenshots mode (Phase 13 M6 step 2): evdev codes typing Down
+/// then `c` — KEY_DOWN (108) moves the selection to row 1 (the
+/// list is newest-first), KEY_C (46) presses the Capture stub (it
+/// writes nothing — capture needs the dracwm screenshot
+/// protocol). No record key is ever sent.
+pub const SHOT_KEYS_EVDEV: &[u32] = &[108, 46];
+/// Media mode (Phase 13 M6 step 2): evdev codes typing Down then
+/// `p` — KEY_DOWN (108) moves the selection to row 1 (the list
+/// is sorted by name), KEY_P (25) presses the Play stub (it
+/// plays nothing — there is no audio backend yet). No stop key
+/// is ever sent.
+pub const MEDIA_KEYS_EVDEV: &[u32] = &[108, 25];
+/// PDF mode (Phase 13 M6 step 2): evdev codes typing Down then
+/// End — KEY_DOWN (108) moves the selection to line 1, KEY_END
+/// (107) jumps to the last extracted line. No letter keys exist
+/// in the viewer (arrows only).
+pub const PDF_KEYS_EVDEV: &[u32] = &[108, 107];
 /// Height of the `dracdesk-panel` layer surface in pixels (ember bar
 /// 8 + panel 40 — dracdesk's `BAR_H + PANEL_H`; the compositor cannot
 /// depend on the dracdesk crate, so the value is pinned here and the
@@ -368,7 +410,23 @@ pub fn fixed_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
 /// 1, `s` cycles the sort to memory; `Log`: one toplevel window,
 /// `3` filters to errors only, Down selects row 1, `f` toggles
 /// follow; `Disk`: one toplevel window, Down selects row 1, `f`
-/// presses the Format stub).
+/// presses the Format stub), or the Phase 13 M5 xdg system apps
+/// (`Update`: one toplevel window, Down selects row 1, `u`
+/// re-checks; `Backup`: one toplevel window, Down then End are
+/// navigation no-ops on the empty list; `Keychain`: one toplevel
+/// window, `r` refreshes then Down selects row 1; `Net`: one
+/// toplevel window, Down selects row 1, `r` refreshes), or the
+/// Phase 13 M6 xdg desktop apps (`Cal`: one toplevel window,
+/// Down moves a week, `t` jumps to today; `Contacts`: one
+/// toplevel window, Down selects row 1, `d` presses the Delete
+/// stub; `Clip`: one toplevel window, Down selects row 1, `c`
+/// presses the Copy stub; `Font`: one toplevel window, `v`
+/// switches to the font list, Down selects row 1, `v` switches
+/// back to the charmap; `Shot`: one toplevel window, Down selects
+/// row 1, `c` presses the Capture stub; `Media`: one toplevel
+/// window, Down selects row 1, `p` presses the Play stub; `Pdf`:
+/// one toplevel window, Down selects line 1, End jumps to the
+/// last extracted line).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestMode {
     Session,
@@ -389,6 +447,13 @@ pub enum TestMode {
     Backup,
     Keychain,
     Net,
+    Cal,
+    Contacts,
+    Clip,
+    Font,
+    Shot,
+    Media,
+    Pdf,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -794,6 +859,155 @@ enum TestPhase {
     SendNetEscape,
     /// Network mode only: wait for NET-CLOSED, then Done.
     WaitNetClosed,
+    /// Calendar mode only (Phase 13 M6 step 2): wait for the
+    /// calendar toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer.
+    WaitCalMap,
+    /// Calendar mode only: type Down then `t`, one key per tick
+    /// (a week forward, then jump to today).
+    TypeCalKeys,
+    /// Calendar mode only: wait for all keys echoed + a
+    /// CAL-STATE with selected=today's day, month=today's
+    /// YYYY-MM, events=2, status "2 events".
+    WaitCalEcho,
+    /// Calendar mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitCalSettle,
+    /// Calendar mode only: render the composited calendar frame +
+    /// validate it.
+    RenderCalFrame,
+    /// Calendar mode only: send Escape to close the calendar.
+    SendCalEscape,
+    /// Calendar mode only: wait for CAL-CLOSED, then Done.
+    WaitCalClosed,
+    /// Contacts mode only (Phase 13 M6 step 2): wait for the
+    /// contacts toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer.
+    WaitContactsMap,
+    /// Contacts mode only: type Down then `d`, one key per tick
+    /// (select row 1, then press the Delete stub).
+    TypeContactsKeys,
+    /// Contacts mode only: wait for all keys echoed + a
+    /// CONTACTS-STATE with selected=1, selected_name="Grace
+    /// Hopper", count=3, status naming "not yet implemented".
+    WaitContactsEcho,
+    /// Contacts mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitContactsSettle,
+    /// Contacts mode only: render the composited contacts frame +
+    /// validate it.
+    RenderContactsFrame,
+    /// Contacts mode only: send Escape to close the contacts.
+    SendContactsEscape,
+    /// Contacts mode only: wait for CONTACTS-CLOSED, then Done.
+    WaitContactsClosed,
+    /// Clipboard mode only (Phase 13 M6 step 2): wait for the
+    /// clipboard toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer.
+    WaitClipMap,
+    /// Clipboard mode only: type Down then `c`, one key per tick
+    /// (select row 1, then press the Copy stub).
+    TypeClipKeys,
+    /// Clipboard mode only: wait for all keys echoed + a
+    /// CLIP-STATE with selected=1, count=3, status naming "not
+    /// yet implemented".
+    WaitClipEcho,
+    /// Clipboard mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitClipSettle,
+    /// Clipboard mode only: render the composited clipboard frame
+    /// + validate it.
+    RenderClipFrame,
+    /// Clipboard mode only: send Escape to close the clipboard.
+    SendClipEscape,
+    /// Clipboard mode only: wait for CLIP-CLOSED, then Done.
+    WaitClipClosed,
+    /// Font mode only (Phase 13 M6 step 2): wait for the font
+    /// viewer toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer.
+    WaitFontMap,
+    /// Font mode only: type `v` then Down then `v`, one key per
+    /// tick (list view, select row 1, back to the charmap — the
+    /// client starts in charmap view, so the `v` goes first).
+    TypeFontKeys,
+    /// Font mode only: wait for all keys echoed + a FONT-STATE
+    /// with selected=1, selected_name="DejaVuSans",
+    /// view=charmap.
+    WaitFontEcho,
+    /// Font mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitFontSettle,
+    /// Font mode only: render the composited font-viewer frame +
+    /// validate it.
+    RenderFontFrame,
+    /// Font mode only: send Escape to close the viewer.
+    SendFontEscape,
+    /// Font mode only: wait for FONT-CLOSED, then Done.
+    WaitFontClosed,
+    /// Screenshots mode only (Phase 13 M6 step 2): wait for the
+    /// screenshots toplevel to map AND sit at its layout
+    /// rectangle with a matching buffer.
+    WaitShotMap,
+    /// Screenshots mode only: type Down then `c`, one key per
+    /// tick (select row 1, then press the Capture stub).
+    TypeShotKeys,
+    /// Screenshots mode only: wait for all keys echoed + a
+    /// SHOT-STATE with selected=1, count=3, status naming "not
+    /// yet implemented".
+    WaitShotEcho,
+    /// Screenshots mode only: let the client's last paints reach
+    /// the compositor before rendering (same lag rule as
+    /// WaitSettle).
+    WaitShotSettle,
+    /// Screenshots mode only: render the composited screenshots
+    /// frame + validate it.
+    RenderShotFrame,
+    /// Screenshots mode only: send Escape to close the viewer.
+    SendShotEscape,
+    /// Screenshots mode only: wait for SHOT-CLOSED, then Done.
+    WaitShotClosed,
+    /// Media mode only (Phase 13 M6 step 2): wait for the media
+    /// player toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer.
+    WaitMediaMap,
+    /// Media mode only: type Down then `p`, one key per tick
+    /// (select row 1, then press the Play stub).
+    TypeMediaKeys,
+    /// Media mode only: wait for all keys echoed + a MEDIA-STATE
+    /// with selected=1, selected_name="b-song.wav", count=4,
+    /// status naming "not yet implemented".
+    WaitMediaEcho,
+    /// Media mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitMediaSettle,
+    /// Media mode only: render the composited media-player frame
+    /// + validate it.
+    RenderMediaFrame,
+    /// Media mode only: send Escape to close the player.
+    SendMediaEscape,
+    /// Media mode only: wait for MEDIA-CLOSED, then Done.
+    WaitMediaClosed,
+    /// PDF mode only (Phase 13 M6 step 2): wait for the PDF
+    /// viewer toplevel to map AND sit at its layout rectangle
+    /// with a matching buffer.
+    WaitPdfMap,
+    /// PDF mode only: type Down then End, one key per tick
+    /// (select line 1, then jump to the last extracted line).
+    TypePdfKeys,
+    /// PDF mode only: wait for all keys echoed + a PDF-STATE
+    /// with selected=7, pages=2, lines=8, status "2 pages · 8
+    /// text lines · 1 compressed streams — text not extracted".
+    WaitPdfEcho,
+    /// PDF mode only: let the client's last paints reach the
+    /// compositor before rendering (same lag rule as WaitSettle).
+    WaitPdfSettle,
+    /// PDF mode only: render the composited PDF-viewer frame +
+    /// validate it.
+    RenderPdfFrame,
+    /// PDF mode only: send Escape to close the viewer.
+    SendPdfEscape,
+    /// PDF mode only: wait for PDF-CLOSED, then Done.
+    WaitPdfClosed,
     Done,
 }
 
@@ -963,6 +1177,49 @@ struct TestState {
     net_key_index: usize,
     /// Network mode: PNG filename for the composited network frame.
     net_frame_png: &'static str,
+    /// Calendar mode (Phase 13 M6 step 2): evdev keycodes to send, one
+    /// per tick (Down select, `t` today).
+    cal_keys: Vec<u32>,
+    cal_key_index: usize,
+    /// Calendar mode: PNG filename for the composited calendar frame.
+    cal_frame_png: &'static str,
+    /// Contacts mode (Phase 13 M6 step 2): evdev keycodes to send, one
+    /// per tick (Down select, `d` delete stub).
+    contacts_keys: Vec<u32>,
+    contacts_key_index: usize,
+    /// Contacts mode: PNG filename for the composited contacts frame.
+    contacts_frame_png: &'static str,
+    /// Clipboard mode (Phase 13 M6 step 2): evdev keycodes to send, one
+    /// per tick (Down select, `c` copy stub).
+    clip_keys: Vec<u32>,
+    clip_key_index: usize,
+    /// Clipboard mode: PNG filename for the composited clipboard frame.
+    clip_frame_png: &'static str,
+    /// Font mode (Phase 13 M6 step 2): evdev keycodes to send, one
+    /// per tick (`v` list view, Down select, `v` charmap view).
+    font_keys: Vec<u32>,
+    font_key_index: usize,
+    /// Font mode: PNG filename for the composited font-viewer frame.
+    font_frame_png: &'static str,
+    /// Screenshots mode (Phase 13 M6 step 2): evdev keycodes to send,
+    /// one per tick (Down select, `c` capture stub).
+    shot_keys: Vec<u32>,
+    shot_key_index: usize,
+    /// Screenshots mode: PNG filename for the composited screenshots
+    /// frame.
+    shot_frame_png: &'static str,
+    /// Media mode (Phase 13 M6 step 2): evdev keycodes to send, one
+    /// per tick (Down select, `p` play stub).
+    media_keys: Vec<u32>,
+    media_key_index: usize,
+    /// Media mode: PNG filename for the composited media-player frame.
+    media_frame_png: &'static str,
+    /// PDF mode (Phase 13 M6 step 2): evdev keycodes to send, one
+    /// per tick (Down select, End last line).
+    pdf_keys: Vec<u32>,
+    pdf_key_index: usize,
+    /// PDF mode: PNG filename for the composited PDF-viewer frame.
+    pdf_frame_png: &'static str,
     started: Instant,
     phase_started: Instant,
     client_lines: Vec<String>,
@@ -3192,6 +3449,563 @@ impl DracWm {
             .unwrap_or(false)
     }
 
+    /// Validate the composited calendar frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the
+    /// update): title baseline 40+8, month header + info baseline
+    /// 76+8, weekday header baseline 108+8, grid from GRID_Y0
+    /// 120+8 (CELL_H 64), events label baseline 540+8, event rows
+    /// from EVENTS_Y0 552+8, status baseline 684+8, footer
+    /// baseline 700+8. The fixture has 2 events, so the selected
+    /// cell is today's cell (computed from the UTC date).
+    fn validate_cal_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("cal frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("cal frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("cal frame: title text missing".to_string());
+        }
+        // Month/year header, left ("December 2026").
+        if self.text_pixels(rgba, 24, 68, 400, 92) == 0 {
+            return Err("cal frame: month header missing".to_string());
+        }
+        // Info line, right-aligned ("2 events").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("cal frame: info line missing".to_string());
+        }
+        // Weekday header ("Su Mo Tu We Th Fr Sa").
+        if self.text_pixels(rgba, 24, 96, 1256, 116) == 0 {
+            return Err("cal frame: weekday header missing".to_string());
+        }
+        // Grid day numbers (the first two rows always hold days).
+        if self.text_pixels(rgba, 24, 128, 1256, 256) == 0 {
+            return Err("cal frame: grid cells missing".to_string());
+        }
+        // Selected cell (today) is field-filled (176x64 = 11,264
+        // px) with the 4 px accent tick at its left edge. Cell 0
+        // is Sunday of the first week, so idx = weekday(1st) +
+        // day - 1; x0 = CONTENT_X 24 + col * CELL_W 176, y0 =
+        // GRID_Y0 120 + row * CELL_H 64, composited +8 in y.
+        let (year, month, day) = cal_today_utc();
+        let idx = cal_weekday_of(year, month, 1) as i64 + day as i64 - 1;
+        let cell_x0 = 24 + (idx % 7) as u32 * 176;
+        let cell_y0 = 128 + (idx / 7) as u32 * 64;
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, cell_x0, cell_y0, cell_x0 + 176, cell_y0 + 64) < 8000 {
+            return Err("cal frame: selected cell fill missing".to_string());
+        }
+        if self.count_colour(
+            rgba,
+            COLOR_EMBER,
+            cell_x0,
+            cell_y0,
+            cell_x0 + 4,
+            cell_y0 + 64,
+        ) < 50
+        {
+            return Err("cal frame: selected cell accent tick missing".to_string());
+        }
+        // Events label ("Events — <day> <Month> <year>").
+        if self.text_pixels(rgba, 24, 528, 900, 552) == 0 {
+            return Err("cal frame: events label missing".to_string());
+        }
+        // The selected day's event row (or "No events on this day").
+        if self.text_pixels(rgba, 24, 552, 1256, 580) == 0 {
+            return Err("cal frame: event rows missing".to_string());
+        }
+        // Status line ("2 events").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("cal frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("cal frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Calendar client echo count (CAL-KEY-RECEIVED lines).
+    fn cal_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("CAL-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last CAL-STATE line shows today's day +
+    /// month with 2 events and the load status — the Down moved
+    /// a week forward and the `t` jumped back to today (the
+    /// frame alone cannot prove either).
+    fn cal_state_today(&self) -> bool {
+        let (year, month, day) = cal_today_utc();
+        let want =
+            format!("selected={day} month={year:04}-{month:02} events=2 status=\"2 events\"");
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("CAL-STATE "))
+            .map(|l| l.contains(&want))
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited contacts frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the
+    /// update): title baseline 40+8, info baseline 76+8, header
+    /// baseline 108+8, rows from LIST_Y0 120+8 (row 1: 152..176),
+    /// status baseline 684+8, footer baseline 700+8. The fixture
+    /// has 3 contacts, so row 1 is Grace Hopper.
+    fn validate_contacts_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("contacts frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("contacts frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("contacts frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("3 contacts").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("contacts frame: info line missing".to_string());
+        }
+        // Column header ("NAME PHONE EMAIL ORG").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("contacts frame: column header missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 152, 1256, 176) < 20000 {
+            return Err("contacts frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 152, 28, 176) < 50 {
+            return Err("contacts frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the Delete stub ("Delete Grace Hopper:
+        // not yet implemented ...").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("contacts frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("contacts frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Contacts client echo count (CONTACTS-KEY-RECEIVED lines).
+    fn contacts_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("CONTACTS-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last CONTACTS-STATE line shows 3 contacts
+    /// with selection 1 (Grace Hopper) and the Delete stub's
+    /// status — the Down moved the selection and the `d` pressed
+    /// the stub (the frame alone cannot prove either).
+    fn contacts_state_deleted(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("CONTACTS-STATE "))
+            .map(|l| {
+                l.contains("selected=1")
+                    && l.contains("selected_name=\"Grace Hopper\"")
+                    && l.contains("count=3")
+                    && l.contains("not yet implemented")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited clipboard frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the
+    /// update): title baseline 40+8, info baseline 76+8, header
+    /// baseline 108+8, rows from LIST_Y0 120+8 (row 1: 152..176),
+    /// status baseline 684+8, footer baseline 700+8. The fixture
+    /// has 3 entries, so row 1 is the long "word ..." entry.
+    fn validate_clip_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("clip frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("clip frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("clip frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("3 entries").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("clip frame: info line missing".to_string());
+        }
+        // Column header ("TIME TEXT SOURCE").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("clip frame: column header missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 152, 1256, 176) < 20000 {
+            return Err("clip frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 152, 28, 176) < 50 {
+            return Err("clip frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the Copy stub ("Copy ...: not yet
+        // implemented ...").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("clip frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("clip frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Clipboard client echo count (CLIP-KEY-RECEIVED lines).
+    fn clip_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("CLIP-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last CLIP-STATE line shows 3 entries with
+    /// selection 1 and the Copy stub's status — the Down moved
+    /// the selection and the `c` pressed the stub (the frame
+    /// alone cannot prove either).
+    fn clip_state_copied(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("CLIP-STATE "))
+            .map(|l| {
+                l.contains("selected=1")
+                    && l.contains("count=3")
+                    && l.contains("not yet implemented")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited font-viewer frame, in the charmap
+    /// view the test ends in. Geometry is the offscreen render
+    /// +8 px (same tiled-window rule as the update): title
+    /// baseline 40+8, block header baseline 108+8, grid from
+    /// LIST_Y0 120+8 (16 rows x CELL_H 32), status baseline
+    /// 684+8, footer baseline 700+8. The selected cell is cell 0
+    /// (Basic Latin U+0000, never moved — the Down went to the
+    /// font list, not the grid).
+    fn validate_font_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("font frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("font frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("font frame: title text missing".to_string());
+        }
+        // Block name ("Basic Latin") + range, at HEADER_Y 108+8.
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("font frame: block header missing".to_string());
+        }
+        // Glyph grid (rows 2+ hold printable glyphs; row 0 is the
+        // field-filled selected cell, row 1 the control chars).
+        if self.text_pixels(rgba, 24, 128, 1256, 640) == 0 {
+            return Err("font frame: glyph grid missing".to_string());
+        }
+        // Selected cell (row 0) is field-filled across the whole
+        // row (1232x32 = 39,424 px) with the 4 px accent tick at
+        // its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 128, 1256, 160) < 20000 {
+            return Err("font frame: selected cell fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 128, 28, 160) < 50 {
+            return Err("font frame: selected cell accent tick missing".to_string());
+        }
+        // Status line ("U+0000" + the NUL char, which draws
+        // nothing — the text is still there).
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("font frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("font frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Font client echo count (FONT-KEY-RECEIVED lines).
+    fn font_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("FONT-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last FONT-STATE line shows selection 1
+    /// (DejaVuSans) back in the charmap view — the first `v`
+    /// switched to the list, the Down moved the selection there,
+    /// the second `v` switched back (the frame alone cannot prove
+    /// any of it; the list selection is proven only by this
+    /// line, since the frame shows the charmap).
+    fn font_state_charmap(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("FONT-STATE "))
+            .map(|l| {
+                l.contains("selected=1")
+                    && l.contains("selected_name=\"DejaVuSans\"")
+                    && l.contains("view=charmap")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited screenshots frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the
+    /// update): title baseline 40+8, info baseline 76+8, header
+    /// baseline 108+8, rows from LIST_Y0 120+8 (row 1: 152..176),
+    /// status baseline 684+8, footer baseline 700+8. The fixture
+    /// has 3 shots (newest first), so row 1 is shot-800x600.png.
+    fn validate_shot_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("shot frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("shot frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("shot frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("3 screenshots").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("shot frame: info line missing".to_string());
+        }
+        // Column header ("NAME SIZE MODIFIED DIMS").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("shot frame: column header missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 152, 1256, 176) < 20000 {
+            return Err("shot frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 152, 28, 176) < 50 {
+            return Err("shot frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the Capture stub ("Capture: not yet
+        // implemented ...").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("shot frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("shot frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Screenshots client echo count (SHOT-KEY-RECEIVED lines).
+    fn shot_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("SHOT-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last SHOT-STATE line shows 3 shots with
+    /// selection 1 and the Capture stub's status — the Down moved
+    /// the selection and the `c` pressed the stub (the frame
+    /// alone cannot prove either).
+    fn shot_state_captured(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("SHOT-STATE "))
+            .map(|l| {
+                l.contains("selected=1")
+                    && l.contains("count=3")
+                    && l.contains("not yet implemented")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited media-player frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the
+    /// update): title baseline 40+8, info baseline 76+8, header
+    /// baseline 108+8, rows from LIST_Y0 120+8 (row 1: 152..176),
+    /// status baseline 684+8, footer baseline 700+8. The fixture
+    /// has 4 files (sorted by name), so row 1 is b-song.wav.
+    fn validate_media_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("media frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("media frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("media frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("4 media files").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("media frame: info line missing".to_string());
+        }
+        // Column header ("NAME FORMAT DURATION RATE").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("media frame: column header missing".to_string());
+        }
+        // Selected row 1 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge.
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 152, 1256, 176) < 20000 {
+            return Err("media frame: selected row fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 152, 28, 176) < 50 {
+            return Err("media frame: selected row accent tick missing".to_string());
+        }
+        // Status line names the Play stub ("Play \"b-song.wav\":
+        // not yet implemented ...").
+        if self.text_pixels(rgba, 24, 676, 1256, 696) == 0 {
+            return Err("media frame: status line missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("media frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// Media client echo count (MEDIA-KEY-RECEIVED lines).
+    fn media_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("MEDIA-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last MEDIA-STATE line shows 4 files with
+    /// selection 1 (b-song.wav) and the Play stub's status — the
+    /// Down moved the selection and the `p` pressed the stub (the
+    /// frame alone cannot prove either).
+    fn media_state_played(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("MEDIA-STATE "))
+            .map(|l| {
+                l.contains("selected=1")
+                    && l.contains("selected_name=\"b-song.wav\"")
+                    && l.contains("count=4")
+                    && l.contains("not yet implemented")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Validate the composited PDF-viewer frame. Geometry is the
+    /// offscreen render +8 px (same tiled-window rule as the
+    /// update): title baseline 40+8, info baseline 76+8, header
+    /// baseline 108+8, rows from LIST_Y0 120+8 (line 7:
+    /// 296..320), footer baseline 700+8. The fixture extracts 8
+    /// lines, so End selects line 7. There is no status line:
+    /// the PDF viewer draws none (its STATE status is the info
+    /// line) — the state proof is the PDF-STATE line, not
+    /// pixels, so no status check here.
+    fn validate_pdf_frame(&self, rgba: &[u8]) -> Result<(), String> {
+        let (bx, by) = (self.width / 2, 4);
+        if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
+            return Err("pdf frame: ember bar pixel wrong".to_string());
+        }
+        // The window's own bar, at the top of the tiled window.
+        if pixel_at(rgba, self.width, 640, 12) != COLOR_EMBER {
+            return Err("pdf frame: window ember bar pixel wrong".to_string());
+        }
+        if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
+            return Err("pdf frame: title text missing".to_string());
+        }
+        // Info line, right-aligned ("2 pages · 8 text lines · 1
+        // compressed streams — text not extracted").
+        if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
+            return Err("pdf frame: info line missing".to_string());
+        }
+        // Column header ("TEXT").
+        if self.text_pixels(rgba, 24, 96, 600, 116) == 0 {
+            return Err("pdf frame: column header missing".to_string());
+        }
+        // Extracted-line rows (8 lines, rows 0..7).
+        if self.text_pixels(rgba, 24, 128, 1256, 320) == 0 {
+            return Err("pdf frame: text rows missing".to_string());
+        }
+        // Selected line 7 is field-filled (1232x24 = 29,568 px)
+        // with the 4 px accent tick at its left edge (y0 =
+        // LIST_Y0 120 + 7 * ROW_H 24 = 288, +8 = 296).
+        let field = [0x10, 0x10, 0x10, 0xff];
+        if self.count_colour(rgba, field, 24, 296, 1256, 320) < 20000 {
+            return Err("pdf frame: selected line fill missing".to_string());
+        }
+        if self.count_colour(rgba, COLOR_EMBER, 24, 296, 28, 320) < 50 {
+            return Err("pdf frame: selected line accent tick missing".to_string());
+        }
+        if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
+            return Err("pdf frame: footer line missing".to_string());
+        }
+        Ok(())
+    }
+
+    /// PDF client echo count (PDF-KEY-RECEIVED lines).
+    fn pdf_key_count(&self) -> usize {
+        self.test
+            .client_lines
+            .iter()
+            .filter(|l| l.contains("PDF-KEY-RECEIVED"))
+            .count()
+    }
+
+    /// True when the last PDF-STATE line shows 2 pages, 8 lines,
+    /// selection 7 (the last extracted line) and the info-line
+    /// status — the Down moved the selection and the End jumped
+    /// to the last line (the frame alone cannot prove either).
+    fn pdf_state_end(&self) -> bool {
+        self.test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("PDF-STATE "))
+            .map(|l| {
+                l.contains("selected=7")
+                    && l.contains("pages=2")
+                    && l.contains("lines=8")
+                    && l.contains(
+                        "status=\"2 pages · 8 text lines · 1 compressed streams — text not extracted\"",
+                    )
+            })
+            .unwrap_or(false)
+    }
+
     /// Test-client (xdg) echo counts, excluding the lock client's own
     /// lines: "LOCK-KEY-RECEIVED" contains "KEY-RECEIVED" as a
     /// substring, so a bare contains() would count lock echoes as
@@ -3367,6 +4181,34 @@ impl DracWm {
                             // (its own RenderNetFrame validates);
                             // same rule as Fm.
                             TestMode::Net => self.validate_net_frame(&rgba),
+                            // Cal never enters RenderFirst either
+                            // (its own RenderCalFrame validates);
+                            // same rule as Fm.
+                            TestMode::Cal => self.validate_cal_frame(&rgba),
+                            // Contacts never enters RenderFirst either
+                            // (its own RenderContactsFrame validates);
+                            // same rule as Fm.
+                            TestMode::Contacts => self.validate_contacts_frame(&rgba),
+                            // Clip never enters RenderFirst either
+                            // (its own RenderClipFrame validates);
+                            // same rule as Fm.
+                            TestMode::Clip => self.validate_clip_frame(&rgba),
+                            // Font never enters RenderFirst either
+                            // (its own RenderFontFrame validates);
+                            // same rule as Fm.
+                            TestMode::Font => self.validate_font_frame(&rgba),
+                            // Shot never enters RenderFirst either
+                            // (its own RenderShotFrame validates);
+                            // same rule as Fm.
+                            TestMode::Shot => self.validate_shot_frame(&rgba),
+                            // Media never enters RenderFirst either
+                            // (its own RenderMediaFrame validates);
+                            // same rule as Fm.
+                            TestMode::Media => self.validate_media_frame(&rgba),
+                            // Pdf never enters RenderFirst either
+                            // (its own RenderPdfFrame validates);
+                            // same rule as Fm.
+                            TestMode::Pdf => self.validate_pdf_frame(&rgba),
                         };
                         match valid {
                             Ok(()) => {
@@ -3542,6 +4384,76 @@ impl DracWm {
                                         // Same rule as Fm.
                                         self.fail(
                                             "net mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Cal => {
+                                        // Unreachable: Cal never enters
+                                        // RenderFirst (its own
+                                        // RenderCalFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "cal mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Contacts => {
+                                        // Unreachable: Contacts never enters
+                                        // RenderFirst (its own
+                                        // RenderContactsFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "contacts mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Clip => {
+                                        // Unreachable: Clip never enters
+                                        // RenderFirst (its own
+                                        // RenderClipFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "clip mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Font => {
+                                        // Unreachable: Font never enters
+                                        // RenderFirst (its own
+                                        // RenderFontFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "font mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Shot => {
+                                        // Unreachable: Shot never enters
+                                        // RenderFirst (its own
+                                        // RenderShotFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "shot mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Media => {
+                                        // Unreachable: Media never enters
+                                        // RenderFirst (its own
+                                        // RenderMediaFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "media mode reached RenderFirst (unreachable)"
+                                                .to_string(),
+                                        );
+                                    }
+                                    TestMode::Pdf => {
+                                        // Unreachable: Pdf never enters
+                                        // RenderFirst (its own
+                                        // RenderPdfFrame validates).
+                                        // Same rule as Fm.
+                                        self.fail(
+                                            "pdf mode reached RenderFirst (unreachable)"
                                                 .to_string(),
                                         );
                                     }
@@ -5531,6 +6443,732 @@ impl DracWm {
                     self.fail("timeout waiting for net window close".to_string());
                 }
             }
+            TestPhase::WaitCalMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: cal window mapped at layout size");
+                    self.test.phase = TestPhase::TypeCalKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for cal window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeCalKeys => {
+                if self.test.cal_key_index < self.test.cal_keys.len() {
+                    let evdev = self.test.cal_keys[self.test.cal_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.cal_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: cal keys typed ({} keys)",
+                        self.test.cal_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitCalEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitCalEcho => {
+                // All keys echoed AND the last CAL-STATE shows
+                // today's day + month with 2 events: the Down
+                // moved a week forward and the `t` jumped back to
+                // today (the frame alone cannot prove either).
+                let echoed = self.cal_key_count();
+                let today = self.cal_state_today();
+                if echoed >= self.test.cal_keys.len() && today {
+                    println!(
+                        "SESSION-TEST: cal echoed all {} keys, selection on today",
+                        self.test.cal_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitCalSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for cal echo (echoed={}/{} today={today})",
+                        echoed,
+                        self.test.cal_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitCalSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-today status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: cal frame settled");
+                    self.test.phase = TestPhase::RenderCalFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderCalFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.cal_frame_png),
+                    None => self.render_and_save(self.test.cal_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_cal_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: cal frame validated ({})",
+                                self.test.cal_frame_png
+                            );
+                            self.test.phase = TestPhase::SendCalEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("cal frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("cal frame render: {e}")),
+                }
+            }
+            TestPhase::SendCalEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to cal window");
+                self.test.phase = TestPhase::WaitCalClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitCalClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("CAL-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: cal window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for cal window close".to_string());
+                }
+            }
+            TestPhase::WaitContactsMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: contacts window mapped at layout size");
+                    self.test.phase = TestPhase::TypeContactsKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for contacts window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeContactsKeys => {
+                if self.test.contacts_key_index < self.test.contacts_keys.len() {
+                    let evdev = self.test.contacts_keys[self.test.contacts_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.contacts_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: contacts keys typed ({} keys)",
+                        self.test.contacts_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitContactsEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitContactsEcho => {
+                // All keys echoed AND the last CONTACTS-STATE shows
+                // selection 1 (Grace Hopper) with the Delete stub's
+                // status: the Down moved the selection and the `d`
+                // pressed the stub (the frame alone cannot prove
+                // either).
+                let echoed = self.contacts_key_count();
+                let deleted = self.contacts_state_deleted();
+                if echoed >= self.test.contacts_keys.len() && deleted {
+                    println!(
+                        "SESSION-TEST: contacts echoed all {} keys, row 1 + delete stub",
+                        self.test.contacts_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitContactsSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for contacts echo (echoed={}/{} deleted={deleted})",
+                        echoed,
+                        self.test.contacts_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitContactsSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-delete status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: contacts frame settled");
+                    self.test.phase = TestPhase::RenderContactsFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderContactsFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.contacts_frame_png),
+                    None => self.render_and_save(self.test.contacts_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_contacts_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: contacts frame validated ({})",
+                                self.test.contacts_frame_png
+                            );
+                            self.test.phase = TestPhase::SendContactsEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("contacts frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("contacts frame render: {e}")),
+                }
+            }
+            TestPhase::SendContactsEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to contacts window");
+                self.test.phase = TestPhase::WaitContactsClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitContactsClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("CONTACTS-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: contacts window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for contacts window close".to_string());
+                }
+            }
+            TestPhase::WaitClipMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: clip window mapped at layout size");
+                    self.test.phase = TestPhase::TypeClipKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for clip window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeClipKeys => {
+                if self.test.clip_key_index < self.test.clip_keys.len() {
+                    let evdev = self.test.clip_keys[self.test.clip_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.clip_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: clip keys typed ({} keys)",
+                        self.test.clip_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitClipEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitClipEcho => {
+                // All keys echoed AND the last CLIP-STATE shows
+                // selection 1 with the Copy stub's status: the
+                // Down moved the selection and the `c` pressed the
+                // stub (the frame alone cannot prove either).
+                let echoed = self.clip_key_count();
+                let copied = self.clip_state_copied();
+                if echoed >= self.test.clip_keys.len() && copied {
+                    println!(
+                        "SESSION-TEST: clip echoed all {} keys, row 1 + copy stub",
+                        self.test.clip_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitClipSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for clip echo (echoed={}/{} copied={copied})",
+                        echoed,
+                        self.test.clip_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitClipSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-copy status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: clip frame settled");
+                    self.test.phase = TestPhase::RenderClipFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderClipFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.clip_frame_png),
+                    None => self.render_and_save(self.test.clip_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_clip_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: clip frame validated ({})",
+                                self.test.clip_frame_png
+                            );
+                            self.test.phase = TestPhase::SendClipEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("clip frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("clip frame render: {e}")),
+                }
+            }
+            TestPhase::SendClipEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to clip window");
+                self.test.phase = TestPhase::WaitClipClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitClipClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("CLIP-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: clip window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for clip window close".to_string());
+                }
+            }
+            TestPhase::WaitFontMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: font window mapped at layout size");
+                    self.test.phase = TestPhase::TypeFontKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for font window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeFontKeys => {
+                if self.test.font_key_index < self.test.font_keys.len() {
+                    let evdev = self.test.font_keys[self.test.font_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.font_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: font keys typed ({} keys)",
+                        self.test.font_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitFontEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitFontEcho => {
+                // All keys echoed AND the last FONT-STATE shows
+                // selection 1 (DejaVuSans) back in the charmap
+                // view: the first `v` switched to the list, the
+                // Down moved the selection there, the second `v`
+                // switched back (the frame alone cannot prove any
+                // of it).
+                let echoed = self.font_key_count();
+                let charmap = self.font_state_charmap();
+                if echoed >= self.test.font_keys.len() && charmap {
+                    println!(
+                        "SESSION-TEST: font echoed all {} keys, row 1 + charmap view",
+                        self.test.font_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitFontSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for font echo (echoed={}/{} charmap={charmap})",
+                        echoed,
+                        self.test.font_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitFontSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-toggle view.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: font frame settled");
+                    self.test.phase = TestPhase::RenderFontFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderFontFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.font_frame_png),
+                    None => self.render_and_save(self.test.font_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_font_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: font frame validated ({})",
+                                self.test.font_frame_png
+                            );
+                            self.test.phase = TestPhase::SendFontEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("font frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("font frame render: {e}")),
+                }
+            }
+            TestPhase::SendFontEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to font window");
+                self.test.phase = TestPhase::WaitFontClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitFontClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("FONT-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: font window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for font window close".to_string());
+                }
+            }
+            TestPhase::WaitShotMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: shot window mapped at layout size");
+                    self.test.phase = TestPhase::TypeShotKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for shot window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeShotKeys => {
+                if self.test.shot_key_index < self.test.shot_keys.len() {
+                    let evdev = self.test.shot_keys[self.test.shot_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.shot_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: shot keys typed ({} keys)",
+                        self.test.shot_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitShotEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitShotEcho => {
+                // All keys echoed AND the last SHOT-STATE shows
+                // selection 1 with the Capture stub's status: the
+                // Down moved the selection and the `c` pressed the
+                // stub (the frame alone cannot prove either).
+                let echoed = self.shot_key_count();
+                let captured = self.shot_state_captured();
+                if echoed >= self.test.shot_keys.len() && captured {
+                    println!(
+                        "SESSION-TEST: shot echoed all {} keys, row 1 + capture stub",
+                        self.test.shot_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitShotSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for shot echo (echoed={}/{} captured={captured})",
+                        echoed,
+                        self.test.shot_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitShotSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-capture status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: shot frame settled");
+                    self.test.phase = TestPhase::RenderShotFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderShotFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.shot_frame_png),
+                    None => self.render_and_save(self.test.shot_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_shot_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: shot frame validated ({})",
+                                self.test.shot_frame_png
+                            );
+                            self.test.phase = TestPhase::SendShotEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("shot frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("shot frame render: {e}")),
+                }
+            }
+            TestPhase::SendShotEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to shot window");
+                self.test.phase = TestPhase::WaitShotClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitShotClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("SHOT-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: shot window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for shot window close".to_string());
+                }
+            }
+            TestPhase::WaitMediaMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: media window mapped at layout size");
+                    self.test.phase = TestPhase::TypeMediaKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for media window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypeMediaKeys => {
+                if self.test.media_key_index < self.test.media_keys.len() {
+                    let evdev = self.test.media_keys[self.test.media_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.media_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: media keys typed ({} keys)",
+                        self.test.media_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitMediaEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitMediaEcho => {
+                // All keys echoed AND the last MEDIA-STATE shows
+                // selection 1 (b-song.wav) with the Play stub's
+                // status: the Down moved the selection and the `p`
+                // pressed the stub (the frame alone cannot prove
+                // either).
+                let echoed = self.media_key_count();
+                let played = self.media_state_played();
+                if echoed >= self.test.media_keys.len() && played {
+                    println!(
+                        "SESSION-TEST: media echoed all {} keys, row 1 + play stub",
+                        self.test.media_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitMediaSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for media echo (echoed={}/{} played={played})",
+                        echoed,
+                        self.test.media_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitMediaSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-play status.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: media frame settled");
+                    self.test.phase = TestPhase::RenderMediaFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderMediaFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.media_frame_png),
+                    None => self.render_and_save(self.test.media_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_media_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: media frame validated ({})",
+                                self.test.media_frame_png
+                            );
+                            self.test.phase = TestPhase::SendMediaEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("media frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("media frame render: {e}")),
+                }
+            }
+            TestPhase::SendMediaEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to media window");
+                self.test.phase = TestPhase::WaitMediaClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitMediaClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("MEDIA-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: media window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for media window close".to_string());
+                }
+            }
+            TestPhase::WaitPdfMap => {
+                // One toplevel window, mapped AND at its layout
+                // rectangle with a matching buffer (same rule as
+                // the calc).
+                if self.space.elements().count() == 1 && self.layout_matches() {
+                    println!("SESSION-TEST: pdf window mapped at layout size");
+                    self.test.phase = TestPhase::TypePdfKeys;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(20) {
+                    self.fail(format!(
+                        "timeout waiting for pdf window at layout (windows={} layout={})",
+                        self.space.elements().count(),
+                        self.layout_matches()
+                    ));
+                }
+            }
+            TestPhase::TypePdfKeys => {
+                if self.test.pdf_key_index < self.test.pdf_keys.len() {
+                    let evdev = self.test.pdf_keys[self.test.pdf_key_index];
+                    self.send_key_evdev(evdev);
+                    self.test.pdf_key_index += 1;
+                } else {
+                    println!(
+                        "SESSION-TEST: pdf keys typed ({} keys)",
+                        self.test.pdf_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitPdfEcho;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::WaitPdfEcho => {
+                // All keys echoed AND the last PDF-STATE shows
+                // selection 7 (the last extracted line) with 2
+                // pages and 8 lines: the Down moved the selection
+                // and the End jumped to the last line (the frame
+                // alone cannot prove either).
+                let echoed = self.pdf_key_count();
+                let end = self.pdf_state_end();
+                if echoed >= self.test.pdf_keys.len() && end {
+                    println!(
+                        "SESSION-TEST: pdf echoed all {} keys, line 7 of 8",
+                        self.test.pdf_keys.len()
+                    );
+                    self.test.phase = TestPhase::WaitPdfSettle;
+                    self.test.phase_started = Instant::now();
+                } else if self.phase_timeout(30) {
+                    self.fail(format!(
+                        "timeout waiting for pdf echo (echoed={}/{} end={end})",
+                        echoed,
+                        self.test.pdf_keys.len()
+                    ));
+                }
+            }
+            TestPhase::WaitPdfSettle => {
+                // Same lag rule as WaitSettle: the client's paint +
+                // flush lag the key echo, so render on the echo alone
+                // and the frame shows the pre-End selection.
+                if self.test.phase_started.elapsed() > Duration::from_secs(3) {
+                    println!("SESSION-TEST: pdf frame settled");
+                    self.test.phase = TestPhase::RenderPdfFrame;
+                    self.test.phase_started = Instant::now();
+                }
+            }
+            TestPhase::RenderPdfFrame => {
+                let rendered = match drm.as_deref_mut() {
+                    Some(d) => d.render_frame(self, self.test.pdf_frame_png),
+                    None => self.render_and_save(self.test.pdf_frame_png),
+                };
+                match rendered {
+                    Ok(rgba) => match self.validate_pdf_frame(&rgba) {
+                        Ok(()) => {
+                            println!(
+                                "SESSION-TEST: pdf frame validated ({})",
+                                self.test.pdf_frame_png
+                            );
+                            self.test.phase = TestPhase::SendPdfEscape;
+                            self.test.phase_started = Instant::now();
+                        }
+                        Err(e) => self.fail(format!("pdf frame validation: {e}")),
+                    },
+                    Err(e) => self.fail(format!("pdf frame render: {e}")),
+                }
+            }
+            TestPhase::SendPdfEscape => {
+                self.send_key_evdev(KEY_ESC_EVDEV);
+                println!("SESSION-TEST: Escape sent to pdf window");
+                self.test.phase = TestPhase::WaitPdfClosed;
+                self.test.phase_started = Instant::now();
+            }
+            TestPhase::WaitPdfClosed => {
+                let closed = self
+                    .test
+                    .client_lines
+                    .iter()
+                    .any(|l| l.contains("PDF-CLOSED"));
+                if closed {
+                    println!("SESSION-TEST: pdf window closed");
+                    self.test.phase = TestPhase::Done;
+                    self.test.outcome = Some(TestOutcome::Ok);
+                    self.test.done = true;
+                } else if self.phase_timeout(10) {
+                    self.fail("timeout waiting for pdf window close".to_string());
+                }
+            }
             TestPhase::SpawnLock => {
                 // The run loop spawns the draclock child when it sees
                 // this flag (the tick cannot own the Child handle).
@@ -5909,6 +7547,48 @@ pub struct SessionConfig {
     /// placeholders there).
     pub net_dir: Option<std::path::PathBuf>,
     pub net_frame_png: &'static str,
+    /// Calendar mode (Phase 13 M6 step 2): the fixture event store
+    /// passed to the `draccal-gui --live` child + PNG filename for
+    /// the composited calendar frame; unused in other modes (set to
+    /// placeholders there).
+    pub cal_events_path: Option<std::path::PathBuf>,
+    pub cal_frame_png: &'static str,
+    /// Contacts mode (Phase 13 M6 step 2): the fixture contacts
+    /// file passed to the `draccontacts-gui --live` child + PNG
+    /// filename for the composited contacts frame; unused in other
+    /// modes (set to placeholders there).
+    pub contacts_path: Option<std::path::PathBuf>,
+    pub contacts_frame_png: &'static str,
+    /// Clipboard mode (Phase 13 M6 step 2): the fixture history
+    /// file passed to the `dracclip-gui --live` child + PNG
+    /// filename for the composited clipboard frame; unused in other
+    /// modes (set to placeholders there).
+    pub clip_history_path: Option<std::path::PathBuf>,
+    pub clip_frame_png: &'static str,
+    /// Font mode (Phase 13 M6 step 2): the fixture font dir passed
+    /// to the `dracfont-gui --live` child + PNG filename for the
+    /// composited font-viewer frame; unused in other modes (set to
+    /// placeholders there).
+    pub font_dir: Option<std::path::PathBuf>,
+    pub font_frame_png: &'static str,
+    /// Screenshots mode (Phase 13 M6 step 2): the fixture shots
+    /// dir passed to the `dracshot-gui --live` child + PNG
+    /// filename for the composited screenshots frame; unused in
+    /// other modes (set to placeholders there).
+    pub shot_dir: Option<std::path::PathBuf>,
+    pub shot_frame_png: &'static str,
+    /// Media mode (Phase 13 M6 step 2): the fixture media dir
+    /// passed to the `dracmedia-gui --live` child + PNG filename
+    /// for the composited media-player frame; unused in other
+    /// modes (set to placeholders there).
+    pub media_dir: Option<std::path::PathBuf>,
+    pub media_frame_png: &'static str,
+    /// PDF mode (Phase 13 M6 step 2): the fixture PDF passed to
+    /// the `dracpdf-gui --live` child + PNG filename for the
+    /// composited PDF-viewer frame; unused in other modes (set to
+    /// placeholders there).
+    pub pdf_file_path: Option<std::path::PathBuf>,
+    pub pdf_frame_png: &'static str,
 }
 
 /// Run the session test: compositor + test client + composited
@@ -5998,6 +7678,13 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 TestMode::Backup => TestPhase::WaitBackupMap,
                 TestMode::Keychain => TestPhase::WaitKeychainMap,
                 TestMode::Net => TestPhase::WaitNetMap,
+                TestMode::Cal => TestPhase::WaitCalMap,
+                TestMode::Contacts => TestPhase::WaitContactsMap,
+                TestMode::Clip => TestPhase::WaitClipMap,
+                TestMode::Font => TestPhase::WaitFontMap,
+                TestMode::Shot => TestPhase::WaitShotMap,
+                TestMode::Media => TestPhase::WaitMediaMap,
+                TestMode::Pdf => TestPhase::WaitPdfMap,
             },
             after_flip: TestPhase::WaitUnmap,
             frame1_png: config.frame1_png,
@@ -6019,7 +7706,14 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 | TestMode::Update
                 | TestMode::Backup
                 | TestMode::Keychain
-                | TestMode::Net => Vec::new(),
+                | TestMode::Net
+                | TestMode::Cal
+                | TestMode::Contacts
+                | TestMode::Clip
+                | TestMode::Font
+                | TestMode::Shot
+                | TestMode::Media
+                | TestMode::Pdf => Vec::new(),
                 TestMode::Greeter | TestMode::Lock => GREETER_PASSWORD_EVDEV.to_vec(),
             },
             greeter_key_index: 0,
@@ -6121,6 +7815,48 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
             },
             net_key_index: 0,
             net_frame_png: config.net_frame_png,
+            cal_keys: match config.mode {
+                TestMode::Cal => CAL_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            cal_key_index: 0,
+            cal_frame_png: config.cal_frame_png,
+            contacts_keys: match config.mode {
+                TestMode::Contacts => CONTACTS_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            contacts_key_index: 0,
+            contacts_frame_png: config.contacts_frame_png,
+            clip_keys: match config.mode {
+                TestMode::Clip => CLIP_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            clip_key_index: 0,
+            clip_frame_png: config.clip_frame_png,
+            font_keys: match config.mode {
+                TestMode::Font => FONT_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            font_key_index: 0,
+            font_frame_png: config.font_frame_png,
+            shot_keys: match config.mode {
+                TestMode::Shot => SHOT_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            shot_key_index: 0,
+            shot_frame_png: config.shot_frame_png,
+            media_keys: match config.mode {
+                TestMode::Media => MEDIA_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            media_key_index: 0,
+            media_frame_png: config.media_frame_png,
+            pdf_keys: match config.mode {
+                TestMode::Pdf => PDF_KEYS_EVDEV.to_vec(),
+                _ => Vec::new(),
+            },
+            pdf_key_index: 0,
+            pdf_frame_png: config.pdf_frame_png,
             side_round: 0,
             desk_side_done: false,
             side_notif_png: config.side_notif_png,
@@ -6468,6 +8204,118 @@ pub fn run_session(config: SessionConfig) -> Result<(), String> {
                 ],
             )
         }
+        TestMode::Cal => {
+            let events_path = config
+                .cal_events_path
+                .clone()
+                .ok_or("cal test has no fixture events file configured")?;
+            (
+                exe.with_file_name("draccal-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--events".to_string(),
+                    events_path.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Contacts => {
+            let contacts_path = config
+                .contacts_path
+                .clone()
+                .ok_or("contacts test has no fixture contacts file configured")?;
+            (
+                exe.with_file_name("draccontacts-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--contacts".to_string(),
+                    contacts_path.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Clip => {
+            let history_path = config
+                .clip_history_path
+                .clone()
+                .ok_or("clip test has no fixture history file configured")?;
+            (
+                exe.with_file_name("dracclip-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--history".to_string(),
+                    history_path.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Font => {
+            let dir = config
+                .font_dir
+                .clone()
+                .ok_or("font test has no fixture font dir configured")?;
+            (
+                exe.with_file_name("dracfont-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--dir".to_string(),
+                    dir.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Shot => {
+            let dir = config
+                .shot_dir
+                .clone()
+                .ok_or("shot test has no fixture shots dir configured")?;
+            (
+                exe.with_file_name("dracshot-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--dir".to_string(),
+                    dir.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Media => {
+            let dir = config
+                .media_dir
+                .clone()
+                .ok_or("media test has no fixture media dir configured")?;
+            (
+                exe.with_file_name("dracmedia-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--dir".to_string(),
+                    dir.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
+        TestMode::Pdf => {
+            let file_path = config
+                .pdf_file_path
+                .clone()
+                .ok_or("pdf test has no fixture PDF configured")?;
+            (
+                exe.with_file_name("dracpdf-gui"),
+                vec![
+                    "--live".to_string(),
+                    "--file".to_string(),
+                    file_path.to_string_lossy().into_owned(),
+                    "--exit-after".to_string(),
+                    config.client_exit_after.to_string(),
+                ],
+            )
+        }
     };
     let mut child: Child = Command::new(&client_exe)
         .args(&client_args)
@@ -6649,6 +8497,20 @@ pub fn run_session_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -6729,6 +8591,20 @@ pub fn run_greeter_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -6802,6 +8678,20 @@ pub fn run_lock_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -6906,6 +8796,20 @@ pub fn run_desk_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -7008,6 +8912,20 @@ pub fn run_fm_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -7080,6 +8998,20 @@ pub fn run_term_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -7209,6 +9141,20 @@ pub fn run_store_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -7280,6 +9226,20 @@ pub fn run_calc_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -7365,6 +9325,20 @@ pub fn run_edit_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })?;
     // The save proof: the file on disk must carry the typed text.
     // (The session already proved dirty=false in EDIT-STATE; this
@@ -7503,6 +9477,20 @@ pub fn run_image_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -7616,6 +9604,20 @@ pub fn run_archive_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })?;
     // The extract proof: the files on disk must carry the tar's
     // bytes, and the symlink must point at b.txt. (The session
@@ -7728,6 +9730,20 @@ pub fn run_task_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -7840,6 +9856,20 @@ pub fn run_log_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -7913,6 +9943,20 @@ pub fn run_disk_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -8049,6 +10093,20 @@ pub fn run_update_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -8133,6 +10191,20 @@ pub fn run_backup_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -8245,6 +10317,20 @@ pub fn run_keychain_test() -> Result<(), String> {
         keychain_frame_png: "frame-m5c-keychain-live.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })
 }
 
@@ -8345,6 +10431,917 @@ pub fn run_net_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: Some(dir),
         net_frame_png: "frame-m5d-net-live.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
+    })
+}
+
+/// Civil date from an epoch day count — the inverse of
+/// `cal_days_from_civil` below. Both are Howard Hinnant's
+/// algorithm, copied from `draccal_gui` (which credits
+/// `dractime::days_from_civil`); dracwm does not depend on
+/// either crate, so the two small functions live here for the
+/// calendar test only.
+fn cal_civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+fn cal_days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y_adj = if m <= 2 { y - 1 } else { y };
+    let era = y_adj.div_euclid(400);
+    let yoe = y_adj.rem_euclid(400) as u64;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as u64;
+    let doy = (153 * mp + 2) / 5 + d as u64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe as i64 - 719_468
+}
+
+/// Weekday of a date, Sun = 0. 1970-01-01 was a Thursday, so the
+/// epoch day count is offset by 4 (same rule as draccal-gui).
+fn cal_weekday_of(y: i64, m: u32, d: u32) -> u32 {
+    (cal_days_from_civil(y, m, d) + 4).rem_euclid(7) as u32
+}
+
+/// Today in UTC (the calendar's rule: the clock is UTC-only).
+fn cal_today_utc() -> (i64, u32, u32) {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    cal_civil_from_days(secs.div_euclid(86_400))
+}
+
+/// Run the Phase 13 M6 step-2 calendar test: compositor +
+/// `draccal-gui --live --events <temp file>` as an xdg-shell
+/// toplevel client — the window maps at its tiled layout size, the
+/// compositor types Down then `t` (a week forward, then jump to
+/// today), the state proof is a CAL-STATE with today's day +
+/// month, events=2, status "2 events", the composited calendar
+/// frame is validated (today's cell field-filled + accent tick),
+/// Escape closes the window (CAL-CLOSED). No add key is ever sent,
+/// so no store write is attempted. Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_cal_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Same shape as the step-1 selftest fixture — one
+    // timed event on the 1st + one all-day event on the 15th — but
+    // dated in the CURRENT month (the live client shows the current
+    // month from the UTC clock, and `t` jumps to today), with no
+    // malformed line (status is exactly "2 events").
+    let (year, month, _day) = cal_today_utc();
+    let cal_dir = std::env::temp_dir().join("draccal-gui-cal-test");
+    let _ = std::fs::remove_dir_all(&cal_dir);
+    std::fs::create_dir_all(&cal_dir)
+        .map_err(|e| format!("cannot create {}: {e}", cal_dir.display()))?;
+    let events_path = cal_dir.join("events.tsv");
+    std::fs::write(
+        &events_path,
+        format!("{year}-{month:02}-01\tTeam standup\t09:30\n{year}-{month:02}-15\tRelease day\t\n"),
+    )
+    .map_err(|e| format!("cannot write {}: {e}", events_path.display()))?;
+    println!("CAL-TEST-DIR={}", cal_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m6a-cal-unused1.png",
+        frame2_png: "frame-m6a-cal-unused2.png",
+        lock_frame_png: "frame-m6a-cal-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Cal,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+        cal_events_path: Some(events_path),
+        cal_frame_png: "frame-m6a-cal-live.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
+    })
+}
+
+/// Run the Phase 13 M6 step-2 contacts test: compositor +
+/// `draccontacts-gui --live --contacts <temp file>` as an
+/// xdg-shell toplevel client — the window maps at its tiled
+/// layout size, the compositor types Down then `d` (select row 1,
+/// then press the Delete stub), the state proof is a
+/// CONTACTS-STATE with selected=1, selected_name="Grace Hopper",
+/// count=3, status naming "not yet implemented", the composited
+/// contacts frame is validated (row 1 field-filled + accent
+/// tick), Escape closes the window (CONTACTS-CLOSED). No add key
+/// is ever sent, so no store write is attempted. Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_contacts_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Same 3 contacts as the step-1 selftest fixture (one
+    // with an empty org, one with a long name), no malformed line
+    // (status is exactly "3 contacts").
+    let contacts_dir = std::env::temp_dir().join("draccontacts-gui-contacts-test");
+    let _ = std::fs::remove_dir_all(&contacts_dir);
+    std::fs::create_dir_all(&contacts_dir)
+        .map_err(|e| format!("cannot create {}: {e}", contacts_dir.display()))?;
+    let contacts_path = contacts_dir.join("contacts.tsv");
+    std::fs::write(
+        &contacts_path,
+        "Ada Lovelace\t+44 20 7946 0001\tada@example.com\tAnalytical Engines\n\
+         Grace Hopper\t+1 202 555 0147\tgrace@example.com\t\n\
+         Alexandrina Victoria Windsor-Mountbatten the Third of Her Name\t+44 20 7946 0002\talex@example.com\tRoyal Society\n",
+    )
+    .map_err(|e| format!("cannot write {}: {e}", contacts_path.display()))?;
+    println!("CONTACTS-TEST-DIR={}", contacts_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m6b-contacts-unused1.png",
+        frame2_png: "frame-m6b-contacts-unused2.png",
+        lock_frame_png: "frame-m6b-contacts-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Contacts,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: Some(contacts_path),
+        contacts_frame_png: "frame-m6b-contacts-live.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
+    })
+}
+
+/// Run the Phase 13 M6 step-2 clipboard test: compositor +
+/// `dracclip-gui --live --history <temp file>` as an xdg-shell
+/// toplevel client — the window maps at its tiled layout size, the
+/// compositor types Down then `c` (select row 1, then press the
+/// Copy stub), the state proof is a CLIP-STATE with selected=1,
+/// count=3, status naming "not yet implemented", the composited
+/// clipboard frame is validated (row 1 field-filled + accent
+/// tick), Escape closes the window (CLIP-CLOSED). No clear key is
+/// ever sent, so no history entry is touched. Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_clip_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Same 3 entries as the step-1 selftest fixture — one
+    // multi-line, one >200 chars, one from "dracwm" — written in
+    // the history file's own TSV shape (`received_at<TAB>source
+    // <TAB>escaped text`, `\n` in the text as a literal backslash-n
+    // per `escape_field`), no malformed line.
+    let clip_dir = std::env::temp_dir().join("dracclip-gui-clip-test");
+    let _ = std::fs::remove_dir_all(&clip_dir);
+    std::fs::create_dir_all(&clip_dir)
+        .map_err(|e| format!("cannot create {}: {e}", clip_dir.display()))?;
+    let history_path = clip_dir.join("history.tsv");
+    let long = "word ".repeat(50); // 250 chars
+    std::fs::write(
+        &history_path,
+        format!(
+            "1700000000\tdracterm\thello clipboard\\nsecond line\\nthird line\n\
+             1700000100\tdracedit-gui\t{long}\n\
+             1700000200\tdracwm\tcopied from the compositor\n"
+        ),
+    )
+    .map_err(|e| format!("cannot write {}: {e}", history_path.display()))?;
+    println!("CLIP-TEST-DIR={}", clip_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m6c-clip-unused1.png",
+        frame2_png: "frame-m6c-clip-unused2.png",
+        lock_frame_png: "frame-m6c-clip-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Clip,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: Some(history_path),
+        clip_frame_png: "frame-m6c-clip-live.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
+    })
+}
+
+/// Run the Phase 13 M6 step-2 font test: compositor +
+/// `dracfont-gui --live --dir <temp dir>` as an xdg-shell toplevel
+/// client — the window maps at its tiled layout size, the
+/// compositor types `v` then Down then `v` (list view, select row
+/// 1, back to the charmap — the client starts in charmap view),
+/// the state proof is a FONT-STATE with selected=1,
+/// selected_name="DejaVuSans", view=charmap, the composited
+/// font-viewer frame is validated (cell 0 field-filled + accent
+/// tick, glyph grid), Escape closes the window (FONT-CLOSED).
+/// Returns Ok on `SESSION-TEST-OK`.
+pub fn run_font_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. The fixture is a dir of the system DejaVu fonts
+    // the step-1 selftest reads — copied in, not pointed at, so
+    // the list is exactly these three files: sorted by path they
+    // are DejaVuSans-Bold, DejaVuSans, DejaVuSerif, so row 1 is
+    // DejaVuSans. A name whose file is absent from the host dir is
+    // filled with a copy of DejaVuSans.ttf under that name (the
+    // family is the file stem, so the order + row-1 name stay
+    // deterministic either way); DejaVuSans.ttf itself must exist.
+    let font_dir = std::env::temp_dir().join("dracfont-gui-font-test");
+    let _ = std::fs::remove_dir_all(&font_dir);
+    std::fs::create_dir_all(&font_dir)
+        .map_err(|e| format!("cannot create {}: {e}", font_dir.display()))?;
+    let dejavu_dir = std::path::PathBuf::from("/usr/share/fonts/truetype/dejavu");
+    let sans_src = dejavu_dir.join("DejaVuSans.ttf");
+    if !sans_src.exists() {
+        return Err(format!(
+            "font fixture: {} missing — the font selftest needs it too",
+            sans_src.display()
+        ));
+    }
+    for name in ["DejaVuSans-Bold.ttf", "DejaVuSans.ttf", "DejaVuSerif.ttf"] {
+        let src = dejavu_dir.join(name);
+        let src = if src.exists() { src } else { sans_src.clone() };
+        std::fs::copy(&src, font_dir.join(name))
+            .map_err(|e| format!("cannot copy {} to fixture: {e}", src.display()))?;
+    }
+    println!("FONT-TEST-DIR={}", font_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m6d-font-unused1.png",
+        frame2_png: "frame-m6d-font-unused2.png",
+        lock_frame_png: "frame-m6d-font-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Font,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: Some(font_dir),
+        font_frame_png: "frame-m6d-font-live.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
+    })
+}
+
+/// Write one solid-colour PNG at `path` with a pinned mtime
+/// (distinct mtimes make the newest-first sort deterministic).
+/// Same shape as the step-1 selftest fixture writer.
+fn write_shot_fixture_png(
+    path: &std::path::Path,
+    w: u32,
+    h: u32,
+    mtime: u64,
+) -> Result<(), String> {
+    let img: image::ImageBuffer<image::Rgba<u8>, Vec<u8>> =
+        image::ImageBuffer::from_pixel(w, h, image::Rgba([200u8, 60, 40, 255]));
+    img.save(path)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let f = std::fs::File::options()
+        .write(true)
+        .open(path)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    f.set_times(std::fs::FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(mtime)))
+        .map_err(|e| format!("cannot set mtime on {}: {e}", path.display()))
+}
+
+/// Run the Phase 13 M6 step-2 screenshots test: compositor +
+/// `dracshot-gui --live --dir <temp dir>` as an xdg-shell
+/// toplevel client — the window maps at its tiled layout size, the
+/// compositor types Down then `c` (select row 1, then press the
+/// Capture stub), the state proof is a SHOT-STATE with selected=1,
+/// count=3, status naming "not yet implemented", the composited
+/// screenshots frame is validated (row 1 field-filled + accent
+/// tick), Escape closes the window (SHOT-CLOSED). No record key is
+/// ever sent, so no capture is attempted. Returns Ok on
+/// `SESSION-TEST-OK`.
+pub fn run_shot_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Same fixture as the step-1 selftest: 3 real PNGs
+    // (1×1, 800×600, 1920×1080, distinct mtimes so the newest-first
+    // sort is shot-1920x1080, shot-800x600, shot-1x1) + 1 non-PNG
+    // file (skipped, counted).
+    let shot_dir = std::env::temp_dir().join("dracshot-gui-shot-test");
+    let _ = std::fs::remove_dir_all(&shot_dir);
+    std::fs::create_dir_all(&shot_dir)
+        .map_err(|e| format!("cannot create {}: {e}", shot_dir.display()))?;
+    write_shot_fixture_png(&shot_dir.join("shot-1x1.png"), 1, 1, 1_700_000_000)?;
+    write_shot_fixture_png(&shot_dir.join("shot-800x600.png"), 800, 600, 1_700_000_100)?;
+    write_shot_fixture_png(
+        &shot_dir.join("shot-1920x1080.png"),
+        1920,
+        1080,
+        1_700_000_200,
+    )?;
+    std::fs::write(shot_dir.join("notes.txt"), "not a png\n")
+        .map_err(|e| format!("cannot write notes.txt: {e}"))?;
+    println!("SHOT-TEST-DIR={}", shot_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m6e-shot-unused1.png",
+        frame2_png: "frame-m6e-shot-unused2.png",
+        lock_frame_png: "frame-m6e-shot-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Shot,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: Some(shot_dir),
+        shot_frame_png: "frame-m6e-shot-live.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
+    })
+}
+
+/// Build a minimal PCM WAV in memory: a 44-byte header plus
+/// `samples` silent frames. Verbatim copy of
+/// `dracmedia_gui::build_wav` (the fixture WAVs must be valid RIFF
+/// files the media parser accepts; dracwm does not depend on that
+/// crate, so the writer lives here too).
+fn build_media_wav(channels: u16, sample_rate: u32, bits_per_sample: u16, samples: u64) -> Vec<u8> {
+    let block_align = channels as u32 * (bits_per_sample as u32 / 8);
+    let data_len = samples as u32 * block_align;
+    let byte_rate = sample_rate * block_align;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36u32 + data_len).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&(block_align as u16).to_le_bytes());
+    out.extend_from_slice(&bits_per_sample.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    out.resize(44 + data_len as usize, 0);
+    out
+}
+
+/// Run the Phase 13 M6 step-2 media test: compositor +
+/// `dracmedia-gui --live --dir <temp dir>` as an xdg-shell
+/// toplevel client — the window maps at its tiled layout size, the
+/// compositor types Down then `p` (select row 1, then press the
+/// Play stub), the state proof is a MEDIA-STATE with selected=1,
+/// selected_name="b-song.wav", count=4, status naming "not yet
+/// implemented", the composited media-player frame is validated
+/// (row 1 field-filled + accent tick), Escape closes the window
+/// (MEDIA-CLOSED). No stop key is ever sent, so no playback is
+/// attempted. Returns Ok on `SESSION-TEST-OK`.
+pub fn run_media_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. Same fixture as the step-1 selftest: 2 WAVs (1 s
+    // mono 8000 Hz 16-bit; 2.5 s stereo 44100 Hz 16-bit) + 1 .mp4 (a
+    // name only — listed as video/not implemented) + 1 corrupt .wav
+    // (truncated header — a row carrying its error). Sorted by name
+    // they are a-tone, b-song, c-clip, d-broken, so row 1 is
+    // b-song.wav (a valid WAV — the Play stub reports honestly).
+    let media_dir = std::env::temp_dir().join("dracmedia-gui-media-test");
+    let _ = std::fs::remove_dir_all(&media_dir);
+    let dir = media_dir.join("media");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    std::fs::write(dir.join("a-tone.wav"), build_media_wav(1, 8000, 16, 8000))
+        .map_err(|e| format!("cannot write fixture a-tone.wav: {e}"))?;
+    std::fs::write(
+        dir.join("b-song.wav"),
+        build_media_wav(2, 44100, 16, 110_250),
+    )
+    .map_err(|e| format!("cannot write fixture b-song.wav: {e}"))?;
+    std::fs::write(dir.join("c-clip.mp4"), b"fake mp4 bytes")
+        .map_err(|e| format!("cannot write fixture c-clip.mp4: {e}"))?;
+    let mut broken = build_media_wav(1, 8000, 16, 8000);
+    broken.truncate(10);
+    std::fs::write(dir.join("d-broken.wav"), broken)
+        .map_err(|e| format!("cannot write fixture d-broken.wav: {e}"))?;
+    println!("MEDIA-TEST-DIR={}", media_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m6f-media-unused1.png",
+        frame2_png: "frame-m6f-media-unused2.png",
+        lock_frame_png: "frame-m6f-media-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Media,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: Some(dir),
+        media_frame_png: "frame-m6f-media-live.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
+    })
+}
+
+/// The selftest/sample document: a minimal PDF written in-tree
+/// (header + 2 pages + content streams carrying `(Hello dracOS)`
+/// and `(Page two \(with parens\))` + one `/FlateDecode` stream
+/// carrying a literal string that must NOT be extracted). Verbatim
+/// copy of `dracpdf_gui::sample_pdf_bytes` (dracwm does not depend
+/// on that crate, so the bytes live here too). The fixture needs
+/// only the markers the parser looks for — exact xref offsets are
+/// not required.
+fn sample_pdf_bytes() -> Vec<u8> {
+    let pdf = "%PDF-1.4\n\
+        1 0 obj\n\
+        << /Type /Catalog /Pages 2 0 R >>\n\
+        endobj\n\
+        2 0 obj\n\
+        << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\n\
+        endobj\n\
+        3 0 obj\n\
+        << /Type /Page /Parent 2 0 R /Contents 5 0 R >>\n\
+        endobj\n\
+        4 0 obj\n\
+        << /Type /Page /Parent 2 0 R /Contents 6 0 R >>\n\
+        endobj\n\
+        5 0 obj\n\
+        << /Length 120 >>\n\
+        stream\n\
+        BT /F1 12 Tf (Hello dracOS) Tj (Welcome to the PDF viewer) Tj (Third extracted line) Tj (Fourth line here) Tj (Fifth line of text) Tj ET\n\
+        endstream\n\
+        endobj\n\
+        6 0 obj\n\
+        << /Length 80 >>\n\
+        stream\n\
+        BT (Page two \\(with parens\\)) Tj (Another line on page two) Tj (Last line of the document) Tj ET\n\
+        endstream\n\
+        endobj\n\
+        7 0 obj\n\
+        << /Length 24 /Filter /FlateDecode >>\n\
+        stream\n\
+        (Hidden compressed words)\n\
+        endstream\n\
+        endobj\n\
+        trailer\n\
+        << /Root 1 0 R >>\n\
+        %%EOF\n";
+    pdf.as_bytes().to_vec()
+}
+
+/// Run the Phase 13 M6 step-2 PDF test: compositor +
+/// `dracpdf-gui --live --file <temp file>` as an xdg-shell
+/// toplevel client — the window maps at its tiled layout size, the
+/// compositor types Down then End (select line 1, then jump to the
+/// last extracted line), the state proof is a PDF-STATE with
+/// selected=7, pages=2, lines=8, status "2 pages · 8 text lines ·
+/// 1 compressed streams — text not extracted", the composited
+/// PDF-viewer frame is validated (line 7 field-filled + accent
+/// tick), Escape closes the window (PDF-CLOSED). The viewer has no
+/// letter keys (arrows only). Returns Ok on `SESSION-TEST-OK`.
+pub fn run_pdf_test() -> Result<(), String> {
+    // Deterministic scratch dir (no pid in the name), cleaned before
+    // each run. The same minimal 2-page PDF the step-1 selftest
+    // builds (8 extracted lines, 1 compressed stream whose text
+    // must NOT be extracted), written to a file.
+    let pdf_dir = std::env::temp_dir().join("dracpdf-gui-pdf-test");
+    let _ = std::fs::remove_dir_all(&pdf_dir);
+    std::fs::create_dir_all(&pdf_dir)
+        .map_err(|e| format!("cannot create {}: {e}", pdf_dir.display()))?;
+    let pdf_path = pdf_dir.join("sample.pdf");
+    std::fs::write(&pdf_path, sample_pdf_bytes())
+        .map_err(|e| format!("cannot write {}: {e}", pdf_path.display()))?;
+    println!("PDF-TEST-DIR={}", pdf_dir.display());
+    let output = Output::new(
+        "dracwm-0".to_string(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "dracOS".to_string(),
+            model: "dracwm virtual".to_string(),
+        },
+    );
+    let mode = Mode {
+        size: (DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32).into(),
+        refresh: 60000,
+    };
+    output.set_preferred(mode);
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    run_session(SessionConfig {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+        output,
+        frame1_png: "frame-m6g-pdf-unused1.png",
+        frame2_png: "frame-m6g-pdf-unused2.png",
+        lock_frame_png: "frame-m6g-pdf-lock-unused.png",
+        client_exit_after: 120,
+        deadline_secs: 150,
+        drm: None,
+        mode: TestMode::Pdf,
+        handoff_dir: None,
+        desk_apps_dir: None,
+        desk_marker: None,
+        side_notif_png: "frame-unused-side-notif.png",
+        side_qs_png: "frame-unused-side-qs.png",
+        desk_after_png: "frame-unused-desk-after.png",
+        fm_dir: None,
+        fm_frame_docs_png: "frame-unused-fm-docs.png",
+        fm_frame_root_png: "frame-unused-fm-root.png",
+        term_frame_png: "frame-unused-term.png",
+        store_index_path: None,
+        store_root_path: None,
+        store_frame_png: "frame-unused-store.png",
+        calc_frame_png: "frame-unused-calc.png",
+        edit_file_path: None,
+        edit_frame_png: "frame-unused-edit.png",
+        image_file_path: None,
+        image_frame_png: "frame-unused-image.png",
+        archive_file_path: None,
+        archive_extract_dir: None,
+        archive_frame_png: "frame-unused-archive.png",
+        task_frame_png: "frame-unused-task.png",
+        log_file_path: None,
+        log_frame_png: "frame-unused-log.png",
+        disk_frame_png: "frame-unused-disk.png",
+        update_index_path: None,
+        update_root_path: None,
+        update_frame_png: "frame-unused-update.png",
+        backup_dir: None,
+        backup_frame_png: "frame-unused-backup.png",
+        keychain_vault_path: None,
+        keychain_frame_png: "frame-unused-keychain.png",
+        net_dir: None,
+        net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: Some(pdf_path),
+        pdf_frame_png: "frame-m6g-pdf-live.png",
     })
 }
 

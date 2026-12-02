@@ -1,0 +1,29 @@
+CLIENT: TASK-START procs=267 selected=0 sort=CPU
+SESSION-TEST: client connected
+CLIENT: TASK-WINDOW-CREATED
+CLIENT: TASK-CONFIGURE 1280x720
+CLIENT: TASK-READY 1280x720
+CLIENT: TASK-PAINTED 1280x720
+CLIENT: TASK-KEYMAP-OK size=64354
+CLIENT: TASK-CONFIGURE 1280x712
+CLIENT: TASK-PAINTED 1280x712
+CLIENT: TASK-FOCUS-ENTER
+SESSION-TEST: task window mapped at layout size
+CLIENT: TASK-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: TASK-STATE procs=267 selected=1 selected_pid=4076797 sort=CPU status="267 processes"
+SESSION-TEST: task keys typed (2 keys)
+CLIENT: TASK-PAINTED 1280x712
+CLIENT: TASK-KEY-RECEIVED key=31 sym=0x73 utf8="s"
+CLIENT: TASK-STATE procs=267 selected=1 selected_pid=1024439 sort=memory status="sorted by memory"
+SESSION-TEST: task echoed all 2 keys, selection 1 + sorted by memory
+CLIENT: TASK-PAINTED 1280x712
+SESSION-TEST: task frame settled
+FRAME-PNG=frame-m4a-task-live.png 1280x720
+SESSION-TEST: task frame validated (frame-m4a-task-live.png)
+SESSION-TEST: Escape sent to task window
+CLIENT: TASK-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: TASK-CLOSED
+CLIENT: TASK-EXIT closed
+SESSION-TEST: task window closed
+SESSION-TEST-OK
+task-REGRESS-EXIT=0

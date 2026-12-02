@@ -1,0 +1,201 @@
+Diff in /home/ubuntu/dracos/crates/draccal-gui/src/live.rs:567:
+             key_to_cal_key(xkb::keysyms::KEY_Right, ""),
+             Some(CalKey::Right)
+         );
++        assert_eq!(key_to_cal_key(xkb::keysyms::KEY_Up, ""), Some(CalKey::Up));
+         assert_eq!(
+-            key_to_cal_key(xkb::keysyms::KEY_Up, ""),
+-            Some(CalKey::Up)
+-        );
+-        assert_eq!(
+             key_to_cal_key(xkb::keysyms::KEY_Down, ""),
+             Some(CalKey::Down)
+         );
+Diff in /home/ubuntu/dracos/crates/draccal-gui/src/live.rs:587:
+             key_to_cal_key(xkb::keysyms::KEY_Home, ""),
+             Some(CalKey::Home)
+         );
+-        assert_eq!(
+-            key_to_cal_key(xkb::keysyms::KEY_End, ""),
+-            Some(CalKey::End)
+-        );
++        assert_eq!(key_to_cal_key(xkb::keysyms::KEY_End, ""), Some(CalKey::End));
+     }
+ 
+     #[test]
+Diff in /home/ubuntu/dracos/crates/draccal-gui/src/live.rs:603:
+             key_to_cal_key(xkb::keysyms::KEY_T, "T"),
+             Some(CalKey::Today)
+         );
+-        assert_eq!(
+-            key_to_cal_key(xkb::keysyms::KEY_a, "a"),
+-            Some(CalKey::Add)
+-        );
+-        assert_eq!(
+-            key_to_cal_key(xkb::keysyms::KEY_A, "A"),
+-            Some(CalKey::Add)
+-        );
++        assert_eq!(key_to_cal_key(xkb::keysyms::KEY_a, "a"), Some(CalKey::Add));
++        assert_eq!(key_to_cal_key(xkb::keysyms::KEY_A, "A"), Some(CalKey::Add));
+     }
+ 
+     #[test]
+Diff in /home/ubuntu/dracos/crates/dracclip-gui/src/live.rs:547:
+ 
+     #[test]
+     fn key_map_arrows_and_pages() {
+-        assert_eq!(
+-            key_to_clip_key(xkb::keysyms::KEY_Up, ""),
+-            Some(ClipKey::Up)
+-        );
++        assert_eq!(key_to_clip_key(xkb::keysyms::KEY_Up, ""), Some(ClipKey::Up));
+         assert_eq!(
+             key_to_clip_key(xkb::keysyms::KEY_Down, ""),
+             Some(ClipKey::Down)
+Diff in /home/ubuntu/dracos/crates/draccontacts-gui/src/live.rs:408:
+                     // paint the lib default so the window maps, and
+                     // the sized layout configure repaints (the
+                     // test-client rule).
+-                    (draccontacts_gui::WIDTH as i32, draccontacts_gui::HEIGHT as i32)
++                    (
++                        draccontacts_gui::WIDTH as i32,
++                        draccontacts_gui::HEIGHT as i32,
++                    )
+                 };
+                 if w != state.width || h != state.height {
+                     println!("CONTACTS-CONFIGURE {w}x{h}");
+Diff in /home/ubuntu/dracos/crates/dracfont-gui/src/live.rs:561:
+ 
+     #[test]
+     fn key_map_arrows_and_pages() {
+-        assert_eq!(
+-            key_to_font_key(xkb::keysyms::KEY_Up, ""),
+-            Some(FontKey::Up)
+-        );
++        assert_eq!(key_to_font_key(xkb::keysyms::KEY_Up, ""), Some(FontKey::Up));
+         assert_eq!(
+             key_to_font_key(xkb::keysyms::KEY_Down, ""),
+             Some(FontKey::Down)
+Diff in /home/ubuntu/dracos/crates/dracpdf-gui/src/live.rs:550:
+ 
+     #[test]
+     fn key_map_arrows_and_pages() {
++        assert_eq!(key_to_pdf_key(xkb::keysyms::KEY_Up, ""), Some(PdfKey::Up));
+         assert_eq!(
+-            key_to_pdf_key(xkb::keysyms::KEY_Up, ""),
+-            Some(PdfKey::Up)
+-        );
+-        assert_eq!(
+             key_to_pdf_key(xkb::keysyms::KEY_Down, ""),
+             Some(PdfKey::Down)
+         );
+Diff in /home/ubuntu/dracos/crates/dracpdf-gui/src/live.rs:570:
+             key_to_pdf_key(xkb::keysyms::KEY_Home, ""),
+             Some(PdfKey::Home)
+         );
+-        assert_eq!(
+-            key_to_pdf_key(xkb::keysyms::KEY_End, ""),
+-            Some(PdfKey::End)
+-        );
++        assert_eq!(key_to_pdf_key(xkb::keysyms::KEY_End, ""), Some(PdfKey::End));
+     }
+ 
+     #[test]
+Diff in /home/ubuntu/dracos/crates/dracshot-gui/src/live.rs:551:
+ 
+     #[test]
+     fn key_map_arrows_and_pages() {
+-        assert_eq!(
+-            key_to_shot_key(xkb::keysyms::KEY_Up, ""),
+-            Some(ShotKey::Up)
+-        );
++        assert_eq!(key_to_shot_key(xkb::keysyms::KEY_Up, ""), Some(ShotKey::Up));
+         assert_eq!(
+             key_to_shot_key(xkb::keysyms::KEY_Down, ""),
+             Some(ShotKey::Down)
+Diff in /home/ubuntu/dracos/crates/dracwm/src/session.rs:3498:
+         if self.count_colour(rgba, field, cell_x0, cell_y0, cell_x0 + 176, cell_y0 + 64) < 8000 {
+             return Err("cal frame: selected cell fill missing".to_string());
+         }
+-        if self.count_colour(rgba, COLOR_EMBER, cell_x0, cell_y0, cell_x0 + 4, cell_y0 + 64) < 50
++        if self.count_colour(
++            rgba,
++            COLOR_EMBER,
++            cell_x0,
++            cell_y0,
++            cell_x0 + 4,
++            cell_y0 + 64,
++        ) < 50
+         {
+             return Err("cal frame: selected cell accent tick missing".to_string());
+         }
+Diff in /home/ubuntu/dracos/crates/dracwm/src/session.rs:3535:
+     /// frame alone cannot prove either).
+     fn cal_state_today(&self) -> bool {
+         let (year, month, day) = cal_today_utc();
+-        let want = format!(
+-            "selected={day} month={year:04}-{month:02} events=2 status=\"2 events\""
+-        );
++        let want =
++            format!("selected={day} month={year:04}-{month:02} events=2 status=\"2 events\"");
+         self.test
+             .client_lines
+             .iter()
+Diff in /home/ubuntu/dracos/crates/dracwm/src/session.rs:10511:
+     let events_path = cal_dir.join("events.tsv");
+     std::fs::write(
+         &events_path,
+-        format!(
+-            "{year}-{month:02}-01\tTeam standup\t09:30\n{year}-{month:02}-15\tRelease day\t\n"
+-        ),
++        format!("{year}-{month:02}-01\tTeam standup\t09:30\n{year}-{month:02}-15\tRelease day\t\n"),
+     )
+     .map_err(|e| format!("cannot write {}: {e}", events_path.display()))?;
+     println!("CAL-TEST-DIR={}", cal_dir.display());
+Diff in /home/ubuntu/dracos/crates/dracwm/src/session.rs:10943:
+         .write(true)
+         .open(path)
+         .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+-    f.set_times(
+-        std::fs::FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(mtime)),
+-    )
+-    .map_err(|e| format!("cannot set mtime on {}: {e}", path.display()))
++    f.set_times(std::fs::FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(mtime)))
++        .map_err(|e| format!("cannot set mtime on {}: {e}", path.display()))
+ }
+ 
+ /// Run the Phase 13 M6 step-2 screenshots test: compositor +
+Diff in /home/ubuntu/dracos/crates/dracwm/src/session.rs:10971:
+         .map_err(|e| format!("cannot create {}: {e}", shot_dir.display()))?;
+     write_shot_fixture_png(&shot_dir.join("shot-1x1.png"), 1, 1, 1_700_000_000)?;
+     write_shot_fixture_png(&shot_dir.join("shot-800x600.png"), 800, 600, 1_700_000_100)?;
+-    write_shot_fixture_png(&shot_dir.join("shot-1920x1080.png"), 1920, 1080, 1_700_000_200)?;
++    write_shot_fixture_png(
++        &shot_dir.join("shot-1920x1080.png"),
++        1920,
++        1080,
++        1_700_000_200,
++    )?;
+     std::fs::write(shot_dir.join("notes.txt"), "not a png\n")
+         .map_err(|e| format!("cannot write notes.txt: {e}"))?;
+     println!("SHOT-TEST-DIR={}", shot_dir.display());
+Diff in /home/ubuntu/dracos/crates/dracwm/src/session.rs:11100:
+     let media_dir = std::env::temp_dir().join("dracmedia-gui-media-test");
+     let _ = std::fs::remove_dir_all(&media_dir);
+     let dir = media_dir.join("media");
+-    std::fs::create_dir_all(&dir)
+-        .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
++    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+     std::fs::write(dir.join("a-tone.wav"), build_media_wav(1, 8000, 16, 8000))
+         .map_err(|e| format!("cannot write fixture a-tone.wav: {e}"))?;
+-    std::fs::write(dir.join("b-song.wav"), build_media_wav(2, 44100, 16, 110_250))
+-        .map_err(|e| format!("cannot write fixture b-song.wav: {e}"))?;
++    std::fs::write(
++        dir.join("b-song.wav"),
++        build_media_wav(2, 44100, 16, 110_250),
++    )
++    .map_err(|e| format!("cannot write fixture b-song.wav: {e}"))?;
+     std::fs::write(dir.join("c-clip.mp4"), b"fake mp4 bytes")
+         .map_err(|e| format!("cannot write fixture c-clip.mp4: {e}"))?;
+     let mut broken = build_media_wav(1, 8000, 16, 8000);
+P13M6S2-FMT-EXIT=1

@@ -1,0 +1,318 @@
+   Compiling dracpdf-gui v0.1.0 (/home/ubuntu/dracos/crates/dracpdf-gui)
+   Compiling dracfont-gui v0.1.0 (/home/ubuntu/dracos/crates/dracfont-gui)
+   Compiling draccontacts-gui v0.1.0 (/home/ubuntu/dracos/crates/draccontacts-gui)
+   Compiling dracshot-gui v0.1.0 (/home/ubuntu/dracos/crates/dracshot-gui)
+   Compiling dracclip-gui v0.1.0 (/home/ubuntu/dracos/crates/dracclip-gui)
+   Compiling dracmedia-gui v0.1.0 (/home/ubuntu/dracos/crates/dracmedia-gui)
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+   Compiling draccal-gui v0.1.0 (/home/ubuntu/dracos/crates/draccal-gui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 37s
+     Running unittests src/lib.rs (target/debug/build/draccal-gui/76c9df531de2231f/out/draccal_gui-76c9df531de2231f)
+
+running 17 tests
+test tests::add_stub_names_the_text_entry_flow_and_writes_nothing ... ok
+test tests::civil_from_days_round_trips_days_from_civil ... ok
+test tests::days_in_month_february_leap_and_common ... ok
+test tests::add_event_round_trips_through_the_file ... ok
+test tests::keys_move_and_clamp_with_month_rollover ... ok
+test tests::load_events_missing_file_is_empty ... ok
+test tests::load_events_reads_events_and_counts_malformed ... ok
+test tests::escaping_round_trips_tab_newline_and_backslash ... ok
+test tests::month_grid_february_2024_leap ... ok
+test tests::month_grid_shape_december_2026 ... ok
+test tests::page_keys_change_month_and_clamp_the_day ... ok
+test tests::render_draws_grid_event_markers_and_event_rows ... ok
+test tests::render_empty_day_says_no_events ... ok
+test tests::today_key_jumps_to_today ... ok
+test tests::viewer_load_counts_malformed_lines_in_status ... ok
+test tests::weekday_of_known_dates ... ok
+test tests::render_event_rows_show_the_selected_day ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.72s
+
+     Running unittests src/main.rs (target/debug/build/draccal-gui/1daa13d9005a29ea/out/draccal_gui-1daa13d9005a29ea)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_today_and_add ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracclip-gui/d9ccfd57a659791a/out/dracclip_gui-d9ccfd57a659791a)
+
+running 16 tests
+test tests::append_round_trips_a_body_with_tab_and_newline ... ok
+test tests::clear_empties_the_file ... ok
+test tests::clear_stub_names_the_count_and_writes_nothing ... ok
+test tests::copy_stub_names_the_entry_and_the_missing_path ... ok
+test tests::copy_with_no_selection_says_so ... ok
+test tests::decode_rejects_bad_escapes_and_wrong_field_counts ... ok
+test tests::default_history_path_is_under_home ... ok
+test tests::escape_round_trips_backslash_and_cr ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_reads_three_and_skips_the_malformed_line ... ok
+test tests::missing_history_file_is_empty_not_an_error ... ok
+test tests::cap_evicts_the_oldest_at_fifty_one ... ok
+test tests::time_format_is_utc_hh_mm_ss ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+test tests::visible_text_shows_only_the_first_line_of_the_multiline_entry ... ok
+test tests::visible_text_truncates_the_long_entry ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.41s
+
+     Running unittests src/main.rs (target/debug/build/dracclip-gui/a3b8e1aac6ad3bf2/out/dracclip_gui-a3b8e1aac6ad3bf2)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_copy_and_clear ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/draccontacts-gui/de77064c2a10aa5a/out/draccontacts_gui-de77064c2a10aa5a)
+
+running 18 tests
+test tests::decode_rejects_wrong_field_count_and_bad_escape ... ok
+test tests::add_stub_names_contact_and_text_entry_flow ... ok
+test tests::delete_missing_name_is_a_noop ... ok
+test tests::delete_stub_names_contact_and_confirmation_and_writes_nothing ... ok
+test tests::escape_unescape_round_trip ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::delete_removes_row_and_file_rereads_without_it ... ok
+test tests::load_missing_file_is_empty_not_a_crash ... ok
+test tests::load_reads_three_and_skips_one_malformed ... ok
+test tests::save_round_trips_a_tab_in_the_org ... ok
+test tests::search_empty_query_returns_all ... ok
+test tests::search_matches_email_case_insensitively ... ok
+test tests::search_matches_name_case_insensitively ... ok
+test tests::search_matches_org ... ok
+test tests::search_matches_phone ... ok
+test tests::store_wraps_the_free_functions ... ok
+test tests::stubs_with_no_selection_say_so ... ok
+test tests::render_draws_header_rows_and_footer ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.27s
+
+     Running unittests src/main.rs (target/debug/build/draccontacts-gui/0dfc503575a53274/out/draccontacts_gui-0dfc503575a53274)
+
+running 4 tests
+test live::tests::key_map_add_and_delete ... ok
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracfont-gui/4afb7ffab679bcff/out/dracfont_gui-4afb7ffab679bcff)
+
+running 16 tests
+test tests::blocks_have_12_entries_in_order ... ok
+test tests::footer_names_the_tab_toggle_and_the_file_stem_label ... ok
+test tests::family_is_the_file_stem_and_scan_is_one_dir ... ok
+test tests::glyph_present_false_for_private_use_u_e000 ... ok
+test tests::glyph_present_false_for_unassigned_u0378 ... ok
+test tests::glyph_present_space_has_no_ink ... ok
+test tests::glyph_present_true_for_a ... ok
+test tests::list_fonts_finds_dejavu_sans ... ok
+test tests::keys_move_and_clamp_in_the_grid ... ok
+test tests::missing_dir_is_an_empty_list_not_a_crash ... ok
+test tests::page_home_end_keys_change_block_and_clamp ... ok
+test tests::list_view_keys_move_font_selection_and_reload ... ok
+test tests::render_draws_charmap_grid_and_selected_cell ... ok
+test tests::render_draws_font_list ... ok
+test tests::tab_toggles_the_view ... ok
+test tests::render_leaves_missing_glyph_cells_empty ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.60s
+
+     Running unittests src/main.rs (target/debug/build/dracfont-gui/143098ebbb451c6d/out/dracfont_gui-143098ebbb451c6d)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_toggle_view ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracmedia-gui/b4f83e5af682ad18/out/dracmedia_gui-b4f83e5af682ad18)
+
+running 17 tests
+test tests::format_duration_two_decimals ... ok
+test tests::corrupt_wav_row_carries_its_error ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::missing_dir_is_empty_not_an_error ... ok
+test tests::parse_mono_one_second ... ok
+test tests::parse_rejects_missing_data_chunk ... ok
+test tests::parse_rejects_non_pcm ... ok
+test tests::parse_rejects_non_riff ... ok
+test tests::parse_rejects_truncated_file ... ok
+test tests::list_finds_wavs_and_labels_the_video_row ... ok
+test tests::parse_stereo_two_point_five_seconds ... ok
+test tests::play_stub_names_the_missing_audio_backend ... ok
+test tests::play_on_video_repeats_the_d7_label ... ok
+test tests::stop_stub_names_the_missing_audio_backend ... ok
+test tests::unsupported_audio_is_labelled ... ok
+test tests::visible_text_shows_real_wav_figures_and_the_video_label ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.40s
+
+     Running unittests src/main.rs (target/debug/build/dracmedia-gui/dac79a99a598fbfc/out/dracmedia_gui-dac79a99a598fbfc)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_play_and_stop ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracpdf-gui/ac586589a62c8b15/out/dracpdf_gui-ac586589a62c8b15)
+
+running 17 tests
+test tests::backslash_and_newline_escapes ... ok
+test tests::compressed_stream_counted_and_its_text_absent ... ok
+test tests::empty_document_has_zero_pages ... ok
+test tests::extracts_hello_dracos ... ok
+test tests::info_line_counts_pages_lines_and_compressed ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::nested_parens_are_kept ... ok
+test tests::octal_escape_decodes ... ok
+test tests::missing_header_is_an_error ... ok
+test tests::page_count_is_two_not_three ... ok
+test tests::page_keys_move_ten_lines_and_clamp ... ok
+test tests::pages_object_alone_counts_zero ... ok
+test tests::paren_escape_round_trips ... ok
+test tests::strings_outside_streams_are_not_extracted ... ok
+test tests::unterminated_string_is_dropped_not_kept_half ... ok
+test tests::visible_text_shows_the_extracted_lines ... ok
+test tests::render_draws_title_header_lines_and_footer ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.82s
+
+     Running unittests src/main.rs (target/debug/build/dracpdf-gui/781b3873c6065d3b/out/dracpdf_gui-781b3873c6065d3b)
+
+running 3 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracshot-gui/6dbab2b2a680f58c/out/dracshot_gui-6dbab2b2a680f58c)
+
+running 16 tests
+test tests::capture_with_no_selection_says_so ... ok
+test tests::default_shots_dir_is_under_pictures ... ok
+test tests::empty_dir_has_zero_entries ... ok
+test tests::format_modified_known_epochs ... ok
+test tests::format_size_boundaries ... ok
+test tests::capture_stub_names_the_dracwm_screenshot_protocol_and_writes_nothing ... ok
+test tests::ihdr_dims_parsed_for_all_three_sizes ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::missing_dir_is_a_load_error_not_a_crash ... ok
+test tests::parse_png_dims_rejects_short_and_wrong_magic ... ok
+test tests::list_finds_three_and_skips_the_non_png ... ok
+test tests::record_stub_names_the_frame_capture_path ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+test tests::truncated_png_skipped_and_counted ... ok
+test tests::sort_is_newest_first ... ok
+test tests::visible_text_shows_dims_size_and_modified ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.60s
+
+     Running unittests src/main.rs (target/debug/build/dracshot-gui/5b0d91f7f3fa4bb0/out/dracshot_gui-5b0d91f7f3fa4bb0)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_capture_and_record ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracwm/6d6fd88194b7db94/out/dracwm-6d6fd88194b7db94)
+
+running 14 tests
+test session::tests::last_input_path_spelling_is_pinned ... ok
+test tests::centered_rect_clamps_to_area ... ok
+test tests::centered_rect_is_centred ... ok
+test tests::missing_accent_bar_rejected ... ok
+test tests::pixel_at_reads_the_right_pixel ... ok
+test tests::tile_layout_single_window_fills_area ... ok
+test tests::tile_layout_three_windows_cover_area_without_gaps ... ok
+test tests::tile_layout_two_windows_split_evenly ... ok
+test tests::tile_layout_zero_windows_is_empty ... ok
+test tests::valid_frame_passes ... ok
+test tests::work_area_excludes_accent_bar ... ok
+test tests::wrong_size_rejected ... ok
+test tests::zero_size_rejected ... ok
+test session::tests::touch_last_input_writes_unix_time ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.17s
+
+     Running unittests src/main.rs (target/debug/build/dracwm/cad7c927f14be4b3/out/dracwm-cad7c927f14be4b3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/test-client.rs (target/debug/build/dracwm/18c3f4be5287b4cd/out/dracwm_test_client-18c3f4be5287b4cd)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draccal_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracclip_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draccontacts_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracfont_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracmedia_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracpdf_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracshot_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracwm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P13M6S2-TEST-EXIT=0

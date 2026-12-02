@@ -4,8 +4,8 @@
 //! pixel-validate, exit 0 on success. No compositor, no writes
 //! to the live system.
 //!
-//! `draccal-gui --live` is M6 step 2 — it honestly refuses (exit
-//! 2) until then.
+//! `draccal-gui --live` runs the calendar as a real xdg-shell
+//! toplevel client under dracwm (Phase 13 M6 step 2).
 //!
 //! `draccal-gui --help` prints usage.
 
@@ -218,17 +218,54 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: draccal-gui --selftest [--font PATH] [--out-dir PATH]");
-        println!("       draccal-gui --live   (M6 step 2, not implemented yet)");
+        println!("       draccal-gui --live --events PATH [--font PATH] [--exit-after N]");
         return ExitCode::SUCCESS;
     }
     if argv.iter().any(|a| a == "--selftest") {
         return run_selftest(argv.into_iter());
     }
     if argv.iter().any(|a| a == "--live") {
-        eprintln!("M6 step 2, not implemented yet");
-        return ExitCode::from(2);
+        return run_live(argv.into_iter());
     }
     eprintln!("usage: draccal-gui --selftest [--font PATH] [--out-dir PATH]");
-    eprintln!("       draccal-gui --live   (M6 step 2, not implemented yet)");
+    eprintln!("       draccal-gui --live --events PATH [--font PATH] [--exit-after N]");
     ExitCode::from(2)
+}
+
+mod live;
+
+/// Parse `--live` arguments and run the xdg-shell client (Phase 13
+/// M6 step 2). Exit 1 with a CAL-ERROR line on failure.
+fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    let mut events_path: Option<PathBuf> = None;
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().unwrap_or_default().parse().unwrap_or(120),
+            "--events" => events_path = Some(PathBuf::from(args.next().unwrap_or_default())),
+            other => {
+                eprintln!("CAL-ERROR: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(events_path) = events_path else {
+        eprintln!("CAL-ERROR: --live needs --events PATH");
+        return ExitCode::from(2);
+    };
+    match live::run_live(live::LiveArgs {
+        font_path,
+        exit_after,
+        events_path,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("CAL-ERROR: {e}");
+            ExitCode::from(1)
+        }
+    }
 }

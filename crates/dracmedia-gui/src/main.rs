@@ -3,7 +3,8 @@
 //! pixel-validate, exit 0 on success. No compositor, no writes
 //! to the live system.
 //!
-//! `dracmedia-gui --live` is M6 step 2, not implemented yet.
+//! `dracmedia-gui --live` runs the player as a real xdg-shell
+//! toplevel client under dracwm (Phase 13 M6 step 2).
 //!
 //! `dracmedia-gui --help` prints usage.
 
@@ -193,17 +194,54 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: dracmedia-gui --selftest [--font PATH] [--out-dir PATH]");
-        println!("       dracmedia-gui --live");
+        println!("       dracmedia-gui --live --dir PATH [--font PATH] [--exit-after N]");
         return ExitCode::SUCCESS;
     }
     if argv.iter().any(|a| a == "--selftest") {
         return run_selftest(argv.into_iter());
     }
     if argv.iter().any(|a| a == "--live") {
-        eprintln!("M6 step 2, not implemented yet");
-        return ExitCode::from(2);
+        return run_live(argv.into_iter());
     }
     eprintln!("usage: dracmedia-gui --selftest [--font PATH] [--out-dir PATH]");
-    eprintln!("       dracmedia-gui --live");
+    eprintln!("       dracmedia-gui --live --dir PATH [--font PATH] [--exit-after N]");
     ExitCode::from(2)
+}
+
+mod live;
+
+/// Parse `--live` arguments and run the xdg-shell client (Phase 13
+/// M6 step 2). Exit 1 with a MEDIA-ERROR line on failure.
+fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    let mut dir: Option<PathBuf> = None;
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().unwrap_or_default().parse().unwrap_or(120),
+            "--dir" => dir = Some(PathBuf::from(args.next().unwrap_or_default())),
+            other => {
+                eprintln!("MEDIA-ERROR: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(dir) = dir else {
+        eprintln!("MEDIA-ERROR: --live needs --dir PATH");
+        return ExitCode::from(2);
+    };
+    match live::run_live(live::LiveArgs {
+        font_path,
+        exit_after,
+        dir,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("MEDIA-ERROR: {e}");
+            ExitCode::from(1)
+        }
+    }
 }

@@ -3,7 +3,8 @@
 //! pixel-validate, exit 0 on success. No compositor, no writes
 //! to the live system.
 //!
-//! `dracclip-gui --live` is M6 step 2, not implemented yet.
+//! `dracclip-gui --live` runs the clipboard viewer as a real
+//! xdg-shell toplevel client under dracwm (Phase 13 M6 step 2).
 //!
 //! `dracclip-gui --help` prints usage.
 
@@ -220,17 +221,54 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: dracclip-gui --selftest [--font PATH] [--out-dir PATH]");
-        println!("       dracclip-gui --live");
+        println!("       dracclip-gui --live --history PATH [--font PATH] [--exit-after N]");
         return ExitCode::SUCCESS;
     }
     if argv.iter().any(|a| a == "--selftest") {
         return run_selftest(argv.into_iter());
     }
     if argv.iter().any(|a| a == "--live") {
-        eprintln!("M6 step 2, not implemented yet");
-        return ExitCode::from(2);
+        return run_live(argv.into_iter());
     }
     eprintln!("usage: dracclip-gui --selftest [--font PATH] [--out-dir PATH]");
-    eprintln!("       dracclip-gui --live");
+    eprintln!("       dracclip-gui --live --history PATH [--font PATH] [--exit-after N]");
     ExitCode::from(2)
+}
+
+mod live;
+
+/// Parse `--live` arguments and run the xdg-shell client (Phase 13
+/// M6 step 2). Exit 1 with a CLIP-ERROR line on failure.
+fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    let mut history_path: Option<PathBuf> = None;
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().unwrap_or_default().parse().unwrap_or(120),
+            "--history" => history_path = Some(PathBuf::from(args.next().unwrap_or_default())),
+            other => {
+                eprintln!("CLIP-ERROR: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(history_path) = history_path else {
+        eprintln!("CLIP-ERROR: --live needs --history PATH");
+        return ExitCode::from(2);
+    };
+    match live::run_live(live::LiveArgs {
+        font_path,
+        exit_after,
+        history_path,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("CLIP-ERROR: {e}");
+            ExitCode::from(1)
+        }
+    }
 }

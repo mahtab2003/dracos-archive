@@ -771,6 +771,20 @@ pub fn run_drm_session_test() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })?;
     println!("DRM-SESSION-TEST-OK");
     Ok(())
@@ -839,6 +853,20 @@ pub fn run_greeter_test_drm() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })?;
     println!("DRM-GREETER-TEST-OK");
     Ok(())
@@ -901,6 +929,20 @@ pub fn run_lock_test_drm() -> Result<(), String> {
         keychain_frame_png: "frame-unused-keychain.png",
         net_dir: None,
         net_frame_png: "frame-unused-net.png",
+        cal_events_path: None,
+        cal_frame_png: "frame-unused-cal.png",
+        contacts_path: None,
+        contacts_frame_png: "frame-unused-contacts.png",
+        clip_history_path: None,
+        clip_frame_png: "frame-unused-clip.png",
+        font_dir: None,
+        font_frame_png: "frame-unused-font.png",
+        shot_dir: None,
+        shot_frame_png: "frame-unused-shot.png",
+        media_dir: None,
+        media_frame_png: "frame-unused-media.png",
+        pdf_file_path: None,
+        pdf_frame_png: "frame-unused-pdf.png",
     })?;
     println!("DRM-LOCK-TEST-OK");
     Ok(())

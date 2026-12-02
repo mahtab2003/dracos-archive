@@ -1,0 +1,31 @@
+ARCHIVE-TEST-DIR=/tmp/dracarchive-gui-archive-test
+CLIENT: ARCHIVE-START entries=4 status=4 entries · 18 B extract_dest=/tmp/dracarchive-gui-archive-test/extracted
+SESSION-TEST: client connected
+CLIENT: ARCHIVE-WINDOW-CREATED
+CLIENT: ARCHIVE-CONFIGURE 1280x720
+CLIENT: ARCHIVE-READY 1280x720
+CLIENT: ARCHIVE-PAINTED 1280x720
+CLIENT: ARCHIVE-KEYMAP-OK size=64354
+CLIENT: ARCHIVE-CONFIGURE 1280x712
+CLIENT: ARCHIVE-PAINTED 1280x712
+CLIENT: ARCHIVE-FOCUS-ENTER
+SESSION-TEST: archive window mapped at layout size
+CLIENT: ARCHIVE-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: ARCHIVE-STATE selected=1 entries=4 status=4 entries · 18 B extracted=-
+SESSION-TEST: archive keys typed (2 keys)
+CLIENT: ARCHIVE-PAINTED 1280x712
+CLIENT: ARCHIVE-KEY-RECEIVED key=45 sym=0x78 utf8="x"
+CLIENT: ARCHIVE-STATE selected=1 entries=4 status=extracted 4 entries to /tmp/dracarchive-gui-archive-test/extracted extracted=/tmp/dracarchive-gui-archive-test/extracted
+SESSION-TEST: archive echoed all 2 keys, extracted 4 entries
+CLIENT: ARCHIVE-PAINTED 1280x712
+SESSION-TEST: archive frame settled
+FRAME-PNG=frame-m3b-archive-live.png 1280x720
+SESSION-TEST: archive frame validated (frame-m3b-archive-live.png)
+SESSION-TEST: Escape sent to archive window
+CLIENT: ARCHIVE-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: ARCHIVE-CLOSED
+CLIENT: ARCHIVE-EXIT closed
+SESSION-TEST: archive window closed
+SESSION-TEST-OK
+ARCHIVE-TEST: extracted 4 entries read back (extract proof)
+archive-REGRESS-EXIT=0

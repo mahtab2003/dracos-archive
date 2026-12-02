@@ -1,0 +1,10 @@
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+   Compiling draccal-gui v0.1.0 (/home/ubuntu/dracos/crates/draccal-gui)
+   Compiling dracclip-gui v0.1.0 (/home/ubuntu/dracos/crates/dracclip-gui)
+   Compiling dracmedia-gui v0.1.0 (/home/ubuntu/dracos/crates/dracmedia-gui)
+   Compiling dracfont-gui v0.1.0 (/home/ubuntu/dracos/crates/dracfont-gui)
+   Compiling dracshot-gui v0.1.0 (/home/ubuntu/dracos/crates/dracshot-gui)
+   Compiling draccontacts-gui v0.1.0 (/home/ubuntu/dracos/crates/draccontacts-gui)
+   Compiling dracpdf-gui v0.1.0 (/home/ubuntu/dracos/crates/dracpdf-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5m 48s
+P13M6S2-BUILD-EXIT=0

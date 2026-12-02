@@ -1,0 +1,39 @@
+FM-TEST-DIR=/tmp/dracfm-gui-fm-test
+CLIENT: FM-START dir=/tmp/dracfm-gui-fm-test entries=7 skipped=0 error=None
+SESSION-TEST: client connected
+CLIENT: FM-WINDOW-CREATED
+CLIENT: FM-CONFIGURE 1280x720
+CLIENT: FM-READY 1280x720
+CLIENT: FM-PAINTED 1280x720
+CLIENT: FM-KEYMAP-OK size=64354
+CLIENT: FM-CONFIGURE 1280x712
+CLIENT: FM-PAINTED 1280x712
+CLIENT: FM-FOCUS-ENTER
+SESSION-TEST: fm window mapped at layout size
+CLIENT: FM-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+SESSION-TEST: fm keys sent (3 keys)
+CLIENT: FM-PAINTED 1280x712
+CLIENT: FM-KEY-RECEIVED key=103 sym=0xff52 utf8=""
+CLIENT: FM-PAINTED 1280x712
+CLIENT: FM-KEY-RECEIVED key=28 sym=0xff0d utf8="\r"
+CLIENT: FM-PATH /tmp/dracfm-gui-fm-test/docs entries=2
+SESSION-TEST: fm echoed all 3 keys, path is docs
+CLIENT: FM-PAINTED 1280x712
+SESSION-TEST: fm docs settled
+FRAME-PNG=frame-m3-fm-live-docs.png 1280x720
+SESSION-TEST: fm docs frame validated (frame-m3-fm-live-docs.png)
+SESSION-TEST: BackSpace sent to fm window
+CLIENT: FM-KEY-RECEIVED key=14 sym=0xff08 utf8="\u{8}"
+CLIENT: FM-PATH /tmp/dracfm-gui-fm-test entries=7
+SESSION-TEST: fm back at fixture root
+CLIENT: FM-PAINTED 1280x712
+SESSION-TEST: fm root settled
+FRAME-PNG=frame-m3-fm-live.png 1280x720
+SESSION-TEST: fm root frame validated (frame-m3-fm-live.png)
+SESSION-TEST: Escape sent to fm window
+CLIENT: FM-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: FM-CLOSED
+CLIENT: FM-EXIT closed
+SESSION-TEST: fm window closed
+SESSION-TEST-OK
+fm-REGRESS-EXIT=0

@@ -1,0 +1,221 @@
+===== cal =====
+CAL-TEST-DIR=/tmp/draccal-gui-cal-test
+CLIENT: CAL-START events=2 selected=1 month=2026-12 status="2 events"
+SESSION-TEST: client connected
+CLIENT: CAL-WINDOW-CREATED
+CLIENT: CAL-CONFIGURE 1280x720
+CLIENT: CAL-READY 1280x720
+CLIENT: CAL-PAINTED 1280x720
+CLIENT: CAL-KEYMAP-OK size=64354
+CLIENT: CAL-CONFIGURE 1280x712
+CLIENT: CAL-PAINTED 1280x712
+CLIENT: CAL-FOCUS-ENTER
+SESSION-TEST: cal window mapped at layout size
+CLIENT: CAL-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: CAL-STATE selected=8 month=2026-12 events=2 status="2 events"
+SESSION-TEST: cal keys typed (2 keys)
+CLIENT: CAL-PAINTED 1280x712
+CLIENT: CAL-KEY-RECEIVED key=20 sym=0x74 utf8="t"
+CLIENT: CAL-STATE selected=2 month=2026-12 events=2 status="2 events"
+SESSION-TEST: cal echoed all 2 keys, selection on today
+CLIENT: CAL-PAINTED 1280x712
+SESSION-TEST: cal frame settled
+FRAME-PNG=frame-m6a-cal-live.png 1280x720
+SESSION-TEST: cal frame validated (frame-m6a-cal-live.png)
+SESSION-TEST: Escape sent to cal window
+CLIENT: CAL-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: CAL-CLOSED
+CLIENT: CAL-EXIT closed
+SESSION-TEST: cal window closed
+SESSION-TEST-OK
+cal-TEST-EXIT=0
+===== contacts =====
+CONTACTS-TEST-DIR=/tmp/draccontacts-gui-contacts-test
+CLIENT: CONTACTS-START count=3 selected=0 status="3 contacts"
+SESSION-TEST: client connected
+CLIENT: CONTACTS-WINDOW-CREATED
+CLIENT: CONTACTS-CONFIGURE 1280x720
+CLIENT: CONTACTS-READY 1280x720
+CLIENT: CONTACTS-PAINTED 1280x720
+CLIENT: CONTACTS-KEYMAP-OK size=64354
+CLIENT: CONTACTS-CONFIGURE 1280x712
+CLIENT: CONTACTS-PAINTED 1280x712
+CLIENT: CONTACTS-FOCUS-ENTER
+SESSION-TEST: contacts window mapped at layout size
+CLIENT: CONTACTS-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: CONTACTS-STATE selected=1 selected_name="Grace Hopper" count=3 status="3 contacts"
+SESSION-TEST: contacts keys typed (2 keys)
+CLIENT: CONTACTS-PAINTED 1280x712
+CLIENT: CONTACTS-KEY-RECEIVED key=32 sym=0x64 utf8="d"
+CLIENT: CONTACTS-STATE selected=1 selected_name="Grace Hopper" count=3 status="Delete Grace Hopper: not yet implemented — needs a confirmation step first"
+SESSION-TEST: contacts echoed all 2 keys, row 1 + delete stub
+CLIENT: CONTACTS-PAINTED 1280x712
+SESSION-TEST: contacts frame settled
+FRAME-PNG=frame-m6b-contacts-live.png 1280x720
+SESSION-TEST: contacts frame validated (frame-m6b-contacts-live.png)
+SESSION-TEST: Escape sent to contacts window
+CLIENT: CONTACTS-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: CONTACTS-CLOSED
+CLIENT: CONTACTS-EXIT closed
+SESSION-TEST: contacts window closed
+SESSION-TEST-OK
+contacts-TEST-EXIT=0
+===== clip =====
+CLIP-TEST-DIR=/tmp/dracclip-gui-clip-test
+CLIENT: CLIP-START entries=3 selected=0 status=""
+SESSION-TEST: client connected
+CLIENT: CLIP-WINDOW-CREATED
+CLIENT: CLIP-CONFIGURE 1280x720
+CLIENT: CLIP-READY 1280x720
+CLIENT: CLIP-PAINTED 1280x720
+CLIENT: CLIP-KEYMAP-OK size=64354
+CLIENT: CLIP-CONFIGURE 1280x712
+CLIENT: CLIP-PAINTED 1280x712
+CLIENT: CLIP-FOCUS-ENTER
+SESSION-TEST: clip window mapped at layout size
+CLIENT: CLIP-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: CLIP-STATE selected=1 count=3 status=""
+SESSION-TEST: clip keys typed (2 keys)
+CLIENT: CLIP-PAINTED 1280x712
+CLIENT: CLIP-KEY-RECEIVED key=46 sym=0x63 utf8="c"
+CLIENT: CLIP-STATE selected=1 count=3 status="Copy "word word word word word word word word …" from dracedit-gui: not yet implemented — needs the wl_data_device write path"
+SESSION-TEST: clip echoed all 2 keys, row 1 + copy stub
+CLIENT: CLIP-PAINTED 1280x712
+SESSION-TEST: clip frame settled
+FRAME-PNG=frame-m6c-clip-live.png 1280x720
+SESSION-TEST: clip frame validated (frame-m6c-clip-live.png)
+SESSION-TEST: Escape sent to clip window
+CLIENT: CLIP-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: CLIP-CLOSED
+CLIENT: CLIP-EXIT closed
+SESSION-TEST: clip window closed
+SESSION-TEST-OK
+clip-TEST-EXIT=0
+===== font =====
+FONT-TEST-DIR=/tmp/dracfont-gui-font-test
+CLIENT: FONT-START fonts=3 selected=0 view=charmap status="3 fonts"
+SESSION-TEST: client connected
+CLIENT: FONT-WINDOW-CREATED
+CLIENT: FONT-CONFIGURE 1280x720
+CLIENT: FONT-READY 1280x720
+CLIENT: FONT-PAINTED 1280x720
+CLIENT: FONT-KEYMAP-OK size=64354
+CLIENT: FONT-CONFIGURE 1280x712
+CLIENT: FONT-PAINTED 1280x712
+CLIENT: FONT-FOCUS-ENTER
+SESSION-TEST: font window mapped at layout size
+CLIENT: FONT-KEY-RECEIVED key=47 sym=0x76 utf8="v"
+CLIENT: FONT-STATE selected=0 selected_name="DejaVuSans-Bold" view=list status="3 fonts"
+SESSION-TEST: font keys typed (3 keys)
+CLIENT: FONT-PAINTED 1280x712
+CLIENT: FONT-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: FONT-STATE selected=1 selected_name="DejaVuSans" view=list status="3 fonts"
+CLIENT: FONT-PAINTED 1280x712
+CLIENT: FONT-KEY-RECEIVED key=47 sym=0x76 utf8="v"
+CLIENT: FONT-STATE selected=1 selected_name="DejaVuSans" view=charmap status="3 fonts"
+SESSION-TEST: font echoed all 3 keys, row 1 + charmap view
+CLIENT: FONT-PAINTED 1280x712
+SESSION-TEST: font frame settled
+FRAME-PNG=frame-m6d-font-live.png 1280x720
+SESSION-TEST: font frame validated (frame-m6d-font-live.png)
+SESSION-TEST: Escape sent to font window
+CLIENT: FONT-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: FONT-CLOSED
+CLIENT: FONT-EXIT closed
+SESSION-TEST: font window closed
+SESSION-TEST-OK
+font-TEST-EXIT=0
+===== shot =====
+SHOT-TEST-DIR=/tmp/dracshot-gui-shot-test
+CLIENT: SHOT-START count=3 skipped=1 selected=0 status=""
+SESSION-TEST: client connected
+CLIENT: SHOT-WINDOW-CREATED
+CLIENT: SHOT-CONFIGURE 1280x720
+CLIENT: SHOT-READY 1280x720
+CLIENT: SHOT-PAINTED 1280x720
+CLIENT: SHOT-KEYMAP-OK size=64354
+CLIENT: SHOT-CONFIGURE 1280x712
+CLIENT: SHOT-PAINTED 1280x712
+CLIENT: SHOT-FOCUS-ENTER
+SESSION-TEST: shot window mapped at layout size
+CLIENT: SHOT-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: SHOT-STATE selected=1 count=3 status=""
+SESSION-TEST: shot keys typed (2 keys)
+CLIENT: SHOT-PAINTED 1280x712
+CLIENT: SHOT-KEY-RECEIVED key=46 sym=0x63 utf8="c"
+CLIENT: SHOT-STATE selected=1 count=3 status="Capture: not yet implemented — needs the dracwm screenshot protocol (shot-800x600.png kept)"
+SESSION-TEST: shot echoed all 2 keys, row 1 + capture stub
+CLIENT: SHOT-PAINTED 1280x712
+SESSION-TEST: shot frame settled
+FRAME-PNG=frame-m6e-shot-live.png 1280x720
+SESSION-TEST: shot frame validated (frame-m6e-shot-live.png)
+SESSION-TEST: Escape sent to shot window
+CLIENT: SHOT-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: SHOT-CLOSED
+CLIENT: SHOT-EXIT closed
+SESSION-TEST: shot window closed
+SESSION-TEST-OK
+shot-TEST-EXIT=0
+===== media =====
+MEDIA-TEST-DIR=/tmp/dracmedia-gui-media-test
+CLIENT: MEDIA-START count=4 selected=0 status=""
+SESSION-TEST: client connected
+CLIENT: MEDIA-WINDOW-CREATED
+CLIENT: MEDIA-CONFIGURE 1280x720
+CLIENT: MEDIA-READY 1280x720
+CLIENT: MEDIA-PAINTED 1280x720
+CLIENT: MEDIA-KEYMAP-OK size=64354
+CLIENT: MEDIA-CONFIGURE 1280x712
+CLIENT: MEDIA-PAINTED 1280x712
+CLIENT: MEDIA-FOCUS-ENTER
+SESSION-TEST: media window mapped at layout size
+CLIENT: MEDIA-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: MEDIA-STATE selected=1 selected_name="b-song.wav" count=4 status=""
+SESSION-TEST: media keys typed (2 keys)
+CLIENT: MEDIA-PAINTED 1280x712
+CLIENT: MEDIA-KEY-RECEIVED key=25 sym=0x70 utf8="p"
+CLIENT: MEDIA-STATE selected=1 selected_name="b-song.wav" count=4 status="Play "b-song.wav": not yet implemented — no audio backend available"
+SESSION-TEST: media echoed all 2 keys, row 1 + play stub
+CLIENT: MEDIA-PAINTED 1280x712
+SESSION-TEST: media frame settled
+FRAME-PNG=frame-m6f-media-live.png 1280x720
+SESSION-TEST: media frame validated (frame-m6f-media-live.png)
+SESSION-TEST: Escape sent to media window
+CLIENT: MEDIA-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: MEDIA-CLOSED
+CLIENT: MEDIA-EXIT closed
+SESSION-TEST: media window closed
+SESSION-TEST-OK
+media-TEST-EXIT=0
+===== pdf =====
+PDF-TEST-DIR=/tmp/dracpdf-gui-pdf-test
+CLIENT: PDF-START pages=2 lines=8 selected=0 status="2 pages · 8 text lines · 1 compressed streams — text not extracted"
+SESSION-TEST: client connected
+CLIENT: PDF-WINDOW-CREATED
+CLIENT: PDF-CONFIGURE 1280x720
+CLIENT: PDF-READY 1280x720
+CLIENT: PDF-PAINTED 1280x720
+CLIENT: PDF-KEYMAP-OK size=64354
+CLIENT: PDF-CONFIGURE 1280x712
+CLIENT: PDF-PAINTED 1280x712
+CLIENT: PDF-FOCUS-ENTER
+SESSION-TEST: pdf window mapped at layout size
+CLIENT: PDF-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: PDF-STATE selected=1 pages=2 lines=8 status="2 pages · 8 text lines · 1 compressed streams — text not extracted"
+SESSION-TEST: pdf keys typed (2 keys)
+CLIENT: PDF-PAINTED 1280x712
+CLIENT: PDF-KEY-RECEIVED key=107 sym=0xff57 utf8=""
+CLIENT: PDF-STATE selected=7 pages=2 lines=8 status="2 pages · 8 text lines · 1 compressed streams — text not extracted"
+SESSION-TEST: pdf echoed all 2 keys, line 7 of 8
+CLIENT: PDF-PAINTED 1280x712
+SESSION-TEST: pdf frame settled
+FRAME-PNG=frame-m6g-pdf-live.png 1280x720
+SESSION-TEST: pdf frame validated (frame-m6g-pdf-live.png)
+SESSION-TEST: Escape sent to pdf window
+CLIENT: PDF-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: PDF-CLOSED
+CLIENT: PDF-EXIT closed
+SESSION-TEST: pdf window closed
+SESSION-TEST-OK
+pdf-TEST-EXIT=0
+P13M6S2-LIVE-DONE

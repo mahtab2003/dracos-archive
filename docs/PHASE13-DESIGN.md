@@ -1593,6 +1593,19 @@ keymap, `*-READY` / `*-KEY-RECEIVED` / `*-STATE` /
 paint-lag settle, frame validation, regression over
 the earlier live tests).
 
+DONE 2026-12-02 (M6 COMPLETE): all seven live clients +
+seven `dracwm --*-test` modes, build 0, tests 158/0
+(lib 117 + live-key 27 + dracwm 14), fmt 0, 7 selftests
+OK, 7 live SESSION-TEST-OK with STATE proofs,
+regression 11/11, 7 live frames md5-verified + visually
+inspected. Key sequences: cal Down+`t`, contacts Down+`d`,
+clip Down+`c`, font `v`+Down+`v` (client starts in
+charmap), shot Down+`c`, media Down+`p`, pdf Down+End.
+Pointer clicks NOT wired in any of the seven (same class
+as M2–M5); font charmap cell movement proven by frame
+only; cal today-assertion uses UTC date math copied into
+`session.rs`.
+
 NEW debt (M6 step 1): add/delete actions that need a
 text-entry flow or a confirmation step are GUI stubs
 (the model writes are real); clipboard copy needs the

@@ -1,0 +1,29 @@
+CLIENT: DISK-START devices=14 partitions=3 mounted=11
+SESSION-TEST: client connected
+CLIENT: DISK-WINDOW-CREATED
+CLIENT: DISK-CONFIGURE 1280x720
+CLIENT: DISK-READY 1280x720
+CLIENT: DISK-PAINTED 1280x720
+CLIENT: DISK-KEYMAP-OK size=64354
+CLIENT: DISK-CONFIGURE 1280x712
+CLIENT: DISK-PAINTED 1280x712
+CLIENT: DISK-FOCUS-ENTER
+SESSION-TEST: disk window mapped at layout size
+CLIENT: DISK-KEY-RECEIVED key=108 sym=0xff54 utf8=""
+CLIENT: DISK-STATE devices=14 partitions=3 mounted=11 selected=1 selected_label="loop1" status="14 devices"
+SESSION-TEST: disk keys typed (2 keys)
+CLIENT: DISK-PAINTED 1280x712
+CLIENT: DISK-KEY-RECEIVED key=33 sym=0x66 utf8="f"
+CLIENT: DISK-STATE devices=14 partitions=3 mounted=11 selected=1 selected_label="loop1" status="Format /dev/loop1: not yet implemented — needs the privileged path (dracdo/dracdisk as root)"
+SESSION-TEST: disk echoed all 2 keys, format stub named
+CLIENT: DISK-PAINTED 1280x712
+SESSION-TEST: disk frame settled
+FRAME-PNG=frame-m4c-disk-live.png 1280x720
+SESSION-TEST: disk frame validated (frame-m4c-disk-live.png)
+SESSION-TEST: Escape sent to disk window
+CLIENT: DISK-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: DISK-CLOSED
+CLIENT: DISK-EXIT closed
+SESSION-TEST: disk window closed
+SESSION-TEST-OK
+disk-REGRESS-EXIT=0

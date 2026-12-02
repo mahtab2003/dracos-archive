@@ -1,0 +1,37 @@
+EDIT-TEST-DIR=/tmp/dracedit-gui-edit-test
+CLIENT: EDIT-START file=/tmp/dracedit-gui-edit-test/note.txt load_error=None
+SESSION-TEST: client connected
+CLIENT: EDIT-WINDOW-CREATED
+CLIENT: EDIT-CONFIGURE 1280x720
+CLIENT: EDIT-READY 1280x720
+CLIENT: EDIT-PAINTED 1280x720
+CLIENT: EDIT-KEYMAP-OK size=64354
+CLIENT: EDIT-CONFIGURE 1280x712
+CLIENT: EDIT-PAINTED 1280x712
+CLIENT: EDIT-FOCUS-ENTER
+SESSION-TEST: edit window mapped at layout size
+CLIENT: EDIT-KEY-RECEIVED key=35 sym=0x68 utf8="h"
+CLIENT: EDIT-STATE line=1 col=2 dirty=true text="halpha"
+SESSION-TEST: edit keys typed (2 keys)
+SESSION-TEST: Control held for Ctrl+S
+CLIENT: EDIT-PAINTED 1280x712
+CLIENT: EDIT-KEY-RECEIVED key=23 sym=0x69 utf8="i"
+CLIENT: EDIT-STATE line=1 col=3 dirty=true text="hialpha"
+SESSION-TEST: `s` sent with Control held (Ctrl+S)
+SESSION-TEST: Control released after Ctrl+S
+CLIENT: EDIT-PAINTED 1280x712
+CLIENT: EDIT-KEY-RECEIVED key=31 sym=0x73 utf8="\u{13}"
+CLIENT: EDIT-STATE line=1 col=3 dirty=false text="hialpha"
+SESSION-TEST: edit echoed all 3 keys, state is hialpha + saved
+CLIENT: EDIT-PAINTED 1280x712
+SESSION-TEST: edit frame settled
+FRAME-PNG=frame-m2b-edit-live.png 1280x720
+SESSION-TEST: edit frame validated (frame-m2b-edit-live.png)
+SESSION-TEST: Escape sent to edit window
+CLIENT: EDIT-KEY-RECEIVED key=1 sym=0xff1b utf8="\u{1b}"
+CLIENT: EDIT-CLOSED
+CLIENT: EDIT-EXIT closed
+SESSION-TEST: edit window closed
+SESSION-TEST-OK
+EDIT-TEST: fixture saved as hialpha (save proof)
+edit-REGRESS-EXIT=0

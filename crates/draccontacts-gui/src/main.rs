@@ -4,8 +4,7 @@
 //! to the live system.
 //!
 //! `draccontacts-gui --live` runs the viewer as a real xdg-shell
-//! toplevel client under dracwm (Phase 13 M6 step 2 — not
-//! implemented yet, exits 2).
+//! toplevel client under dracwm (Phase 13 M6 step 2).
 //!
 //! `draccontacts-gui --help` prints usage.
 
@@ -209,17 +208,54 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: draccontacts-gui --selftest [--font PATH] [--out-dir PATH]");
-        println!("       draccontacts-gui --live");
+        println!("       draccontacts-gui --live --contacts PATH [--font PATH] [--exit-after N]");
         return ExitCode::SUCCESS;
     }
     if argv.iter().any(|a| a == "--selftest") {
         return run_selftest(argv.into_iter());
     }
     if argv.iter().any(|a| a == "--live") {
-        eprintln!("draccontacts-gui --live: M6 step 2, not implemented yet");
-        return ExitCode::from(2);
+        return run_live(argv.into_iter());
     }
     eprintln!("usage: draccontacts-gui --selftest [--font PATH] [--out-dir PATH]");
-    eprintln!("       draccontacts-gui --live");
+    eprintln!("       draccontacts-gui --live --contacts PATH [--font PATH] [--exit-after N]");
     ExitCode::from(2)
+}
+
+mod live;
+
+/// Parse `--live` arguments and run the xdg-shell client (Phase 13
+/// M6 step 2). Exit 1 with a CONTACTS-ERROR line on failure.
+fn run_live(args: std::vec::IntoIter<String>) -> ExitCode {
+    let mut font_path = default_font_path();
+    let mut exit_after: u64 = 120;
+    let mut contacts_path: Option<PathBuf> = None;
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--live" => {}
+            "--font" => font_path = PathBuf::from(args.next().unwrap_or_default()),
+            "--exit-after" => exit_after = args.next().unwrap_or_default().parse().unwrap_or(120),
+            "--contacts" => contacts_path = Some(PathBuf::from(args.next().unwrap_or_default())),
+            other => {
+                eprintln!("CONTACTS-ERROR: unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(contacts_path) = contacts_path else {
+        eprintln!("CONTACTS-ERROR: --live needs --contacts PATH");
+        return ExitCode::from(2);
+    };
+    match live::run_live(live::LiveArgs {
+        font_path,
+        exit_after,
+        contacts_path,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("CONTACTS-ERROR: {e}");
+            ExitCode::from(1)
+        }
+    }
 }

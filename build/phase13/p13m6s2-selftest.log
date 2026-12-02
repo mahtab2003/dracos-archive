@@ -1,0 +1,43 @@
+== draccal-gui ==
+CAL-SELFTEST: load 2 info=2 events
+CAL-FRAME-OK grid -> build/phase13/frame-m6a-cal-grid.png
+CAL-FRAME-OK events -> build/phase13/frame-m6a-cal-events.png
+CAL-SELFTEST-OK
+draccal-gui-EXIT=0
+== draccontacts-gui ==
+CONTACTS-SELFTEST: load 3 info=3 contacts skipped=1
+CONTACTS-FRAME-OK list -> build/phase13/frame-m6b-contacts-list.png
+CONTACTS-FRAME-OK delete-stub -> build/phase13/frame-m6b-contacts-delete.png
+CONTACTS-SELFTEST-OK
+draccontacts-gui-EXIT=0
+== dracclip-gui ==
+CLIP-SELFTEST: load 3 info=3 entries
+CLIP-FRAME-OK list -> build/phase13/frame-m6c-clip-list.png
+CLIP-FRAME-OK copy-stub -> build/phase13/frame-m6c-clip-copy.png
+CLIP-SELFTEST-OK
+dracclip-gui-EXIT=0
+== dracfont-gui ==
+FONT-SELFTEST: 6 fonts in /usr/share/fonts/truetype/dejavu
+FONT-FRAME-OK charmap -> build/phase13/frame-m6d-font-charmap.png
+FONT-FRAME-OK font-list -> build/phase13/frame-m6d-font-list.png
+FONT-SELFTEST-OK
+dracfont-gui-EXIT=0
+== dracshot-gui ==
+SHOT-SELFTEST: load 3 info=3 screenshots
+SHOT-FRAME-OK list -> build/phase13/frame-m6e-shot-list.png
+SHOT-FRAME-OK capture-stub -> build/phase13/frame-m6e-shot-capture.png
+SHOT-SELFTEST-OK
+dracshot-gui-EXIT=0
+== dracmedia-gui ==
+MEDIA-SELFTEST: load 4 info=4 media files
+MEDIA-FRAME-OK list -> build/phase13/frame-m6f-media-list.png
+MEDIA-FRAME-OK play-stub -> build/phase13/frame-m6f-media-play.png
+MEDIA-SELFTEST-OK
+dracmedia-gui-EXIT=0
+== dracpdf-gui ==
+PDF-SELFTEST: load 8 info=2 pages · 8 text lines · 1 compressed streams — text not extracted
+PDF-FRAME-OK list -> build/phase13/frame-m6g-pdf-list.png
+PDF-FRAME-OK scrolled -> build/phase13/frame-m6g-pdf-scrolled.png
+PDF-SELFTEST-OK
+dracpdf-gui-EXIT=0
+P13M6S2-SELF-DONE

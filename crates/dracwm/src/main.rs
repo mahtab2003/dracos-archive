@@ -229,12 +229,75 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.iter().any(|a| a == "--cal-test") {
+        return match dracwm::session::run_cal_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("CAL-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--contacts-test") {
+        return match dracwm::session::run_contacts_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("CONTACTS-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--clip-test") {
+        return match dracwm::session::run_clip_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("CLIP-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--font-test") {
+        return match dracwm::session::run_font_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("FONT-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--shot-test") {
+        return match dracwm::session::run_shot_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("SHOT-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--media-test") {
+        return match dracwm::session::run_media_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("MEDIA-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--pdf-test") {
+        return match dracwm::session::run_pdf_test() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("PDF-TEST-FAIL: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.iter().any(|a| a == "--version") {
         println!("dracwm 0.1.0 (dracOS Phase 12 M1)");
         return ExitCode::SUCCESS;
     }
     eprintln!(
-        "usage: dracwm [--selftest | --session-test | --greeter-test | --lock-test | --greeter-test-drm | --drm-test | --drm-session-test | --lock-test-drm | --desk-test | --fm-test | --term-test | --store-test | --calc-test | --edit-test | --image-test | --archive-test | --task-test | --log-test | --disk-test | --update-test | --backup-test | --key-test | --net-test | --version]"
+        "usage: dracwm [--selftest | --session-test | --greeter-test | --lock-test | --greeter-test-drm | --drm-test | --drm-session-test | --lock-test-drm | --desk-test | --fm-test | --term-test | --store-test | --calc-test | --edit-test | --image-test | --archive-test | --task-test | --log-test | --disk-test | --update-test | --backup-test | --key-test | --net-test | --cal-test | --contacts-test | --clip-test | --font-test | --shot-test | --media-test | --pdf-test | --version]"
     );
     eprintln!("dracwm is the dracOS Wayland compositor; the session mode arrives in M2+.");
     ExitCode::FAILURE
