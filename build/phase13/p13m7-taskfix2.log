@@ -1,0 +1,48 @@
+P13M7-TASKFIX2-PY-EXIT=0
+Diff in /home/ubuntu/dracos/crates/dractask-gui/src/lib.rs:143:
+             Ok(snap) => {
+                 let snap = match self.prev.take() {
+                     Some(prev) => {
+[31m-                        self.last_interval_s =
+[m[31m-                            snap.taken.duration_since(prev.taken).as_secs_f64();
+[m[32m+                        self.last_interval_s = snap.taken.duration_since(prev.taken).as_secs_f64();
+[m                         self.cpu_busy = CpuTotals::busy_pct(&prev.cpu, &snap.cpu);
+                         snap.with_cpu_pct(&prev)
+                     }
+P13M7-TASKFIX2-FMT-EXIT=1
+test tests::refresh_again_re_reads_after_fixture_change ... ok
+test tests::refresh_error_on_missing_proc_root ... ok
+test tests::refresh_reads_fixture_processes_and_memory ... ok
+test tests::selection_clamps_and_pages ... ok
+test tests::sort_cycle_orders_cpu_mem_pid ... ok
+test tests::frame_renders_refresh_error_in_accent ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.72s
+
+     Running unittests src/main.rs (target/debug/build/dractask-gui/97ec44be3e34e1cd/out/dractask_gui-97ec44be3e34e1cd)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_sort_refresh_and_kill ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dractask_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P13M7-TASKFIX2-TEST-EXIT=0
+   Compiling dractask-gui v0.1.0 (/home/ubuntu/dracos/crates/dractask-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 19.16s
+P13M7-TASKFIX2-BUILD-EXIT=0
+TASK-SELFTEST: refresh 1 3 info=3 processes · CPU 0.0% · Mem 25.0M / 100.0M · sorted by CPU
+TASK-SELFTEST: CPU% proof pid 10 cpu%=50.0 expected 50.0 over 1.10s
+TASK-FRAME-OK cpu-sorted -> /tmp/dractask-fix2/frame-m4a-task-cpu.png
+TASK-FRAME-OK mem-sorted -> /tmp/dractask-fix2/frame-m4a-task-mem.png
+TASK-SELFTEST-OK
+P13M7-TASKFIX2-SELFTEST-EXIT=0
+P13M7-TASKFIX2-ALL-DONE

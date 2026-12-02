@@ -1,0 +1,42 @@
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1594 security advisories (from /home/hatch/.cargo/advisory-db)
+    Updating crates.io index
+warning: couldn't update crates.io index: registry: No such file or directory (os error 2)
+    Scanning Cargo.lock for vulnerabilities (190 crate dependencies)
+Crate:     cgmath
+Version:   0.18.0
+Warning:   unmaintained
+Title:     `cgmath` is unmaintained
+Date:      2026-07-01
+ID:        RUSTSEC-2026-0196
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0196
+Solution:  No fixed upgrade is available!
+
+Crate:     paste
+Version:   1.0.15
+Warning:   unmaintained
+Title:     paste - no longer maintained
+Date:      2024-10-07
+ID:        RUSTSEC-2024-0436
+URL:       https://rustsec.org/advisories/RUSTSEC-2024-0436
+Solution:  No fixed upgrade is available!
+
+Crate:     ttf-parser
+Version:   0.25.1
+Warning:   unmaintained
+Title:     `ttf-parser` is unmaintained
+Date:      2026-06-28
+ID:        RUSTSEC-2026-0192
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0192
+Solution:  No fixed upgrade is available!
+
+Crate:     cgmath
+Version:   0.18.0
+Warning:   unsound
+Title:     `Matrix{2,3,4}::swap_columns` can trigger undefined behavior for identical indices
+Date:      2026-03-11
+ID:        RUSTSEC-2026-0197
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0197
+Solution:  No fixed upgrade is available!
+
+warning: 4 allowed warnings found

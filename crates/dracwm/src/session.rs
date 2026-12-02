@@ -3248,9 +3248,15 @@ impl DracWm {
 
     /// Validate the composited backup-tool frame. Geometry is the
     /// offscreen render +8 px (same tiled-window rule as the calc):
-    /// title baseline 40+8, info baseline 76+8 (the load error,
-    /// drawn in accent), footer baseline 700+8. There are no rows
-    /// (the host dir is not btrfs), so no selected-row check.
+    /// title baseline 40+8, info baseline 76+8, footer baseline
+    /// 700+8. Default mode: there are no rows (the host dir is not
+    /// btrfs), so the info line is the load error, drawn in accent.
+    /// Keep-dir mode (DRACWM_BACKUP_TEST_KEEP_DIR=1, btrfs guest):
+    /// the info line is the muted "N snapshots" count instead, and
+    /// the selected row carries a 4 px accent tick at the content
+    /// edge (rows start at LIST_Y0=120, ROW_H=24, +8 px compositor
+    /// offset; the tick column x=24..28 is checked over the whole
+    /// rows area so any selected row passes).
     fn validate_backup_frame(&self, rgba: &[u8]) -> Result<(), String> {
         let (bx, by) = (self.width / 2, 4);
         if pixel_at(rgba, self.width, bx, by) != COLOR_EMBER {
@@ -3263,11 +3269,17 @@ impl DracWm {
         if self.text_pixels(rgba, 24, 28, 400, 52) == 0 {
             return Err("backup frame: title text missing".to_string());
         }
-        // Info line, right-aligned — the load error, in accent.
+        // Info line, right-aligned — the load error in accent by
+        // default, the muted snapshot count in keep-dir mode.
         if self.text_pixels(rgba, 600, 68, 1256, 92) == 0 {
             return Err("backup frame: info line missing".to_string());
         }
-        if self.count_colour(rgba, COLOR_EMBER, 600, 68, 1256, 92) == 0 {
+        let keep_dir = std::env::var("DRACWM_BACKUP_TEST_KEEP_DIR").is_ok_and(|v| v == "1");
+        if keep_dir {
+            if self.count_colour(rgba, COLOR_EMBER, 24, 128, 28, 368) == 0 {
+                return Err("backup frame: selected-row accent tick missing".to_string());
+            }
+        } else if self.count_colour(rgba, COLOR_EMBER, 600, 68, 1256, 92) == 0 {
             return Err("backup frame: load error not in accent".to_string());
         }
         if self.text_pixels(rgba, 24, 692, 900, 712) == 0 {
@@ -3301,6 +3313,30 @@ impl DracWm {
                     && l.contains("status=\"load failed\"")
             })
             .unwrap_or(false)
+    }
+
+    /// True when the last BACKUP-STATE line shows a non-empty
+    /// snapshot list with the selection in range — the keep-dir
+    /// (btrfs guest) case: Down + End navigated real rows.
+    fn backup_state_has_snapshots(&self) -> bool {
+        let Some(line) = self
+            .test
+            .client_lines
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("BACKUP-STATE "))
+        else {
+            return false;
+        };
+        let field = |key: &str| {
+            line.split_whitespace()
+                .find_map(|t| t.strip_prefix(key))
+                .and_then(|v| v.parse::<usize>().ok())
+        };
+        match (field("snapshots="), field("selected=")) {
+            (Some(n), Some(sel)) => n >= 1 && sel < n,
+            _ => false,
+        }
     }
 
     /// Validate the composited keychain frame. Geometry is the
@@ -6161,22 +6197,30 @@ impl DracWm {
                 }
             }
             TestPhase::WaitBackupEcho => {
-                // All keys echoed AND the last BACKUP-STATE shows
-                // the empty list with the honest load failure: the
-                // Down + End were navigation no-ops on 0 rows (the
-                // frame alone cannot prove the state).
+                // All keys echoed AND the last BACKUP-STATE proves
+                // the list state. Default: the empty list with the
+                // honest load failure — the Down + End were
+                // navigation no-ops on 0 rows (the frame alone
+                // cannot prove the state). Keep-dir (btrfs guest):
+                // a non-empty list with the selection in range —
+                // Down + End navigated real rows.
                 let echoed = self.backup_key_count();
-                let failed = self.backup_state_load_failed();
-                if echoed >= self.test.backup_keys.len() && failed {
+                let keep_dir = std::env::var("DRACWM_BACKUP_TEST_KEEP_DIR").is_ok_and(|v| v == "1");
+                let state_ok = if keep_dir {
+                    self.backup_state_has_snapshots()
+                } else {
+                    self.backup_state_load_failed()
+                };
+                if echoed >= self.test.backup_keys.len() && state_ok {
                     println!(
-                        "SESSION-TEST: backup echoed all {} keys, load failed as expected",
+                        "SESSION-TEST: backup echoed all {} keys, state ok (keep_dir={keep_dir})",
                         self.test.backup_keys.len()
                     );
                     self.test.phase = TestPhase::WaitBackupSettle;
                     self.test.phase_started = Instant::now();
                 } else if self.phase_timeout(30) {
                     self.fail(format!(
-                        "timeout waiting for backup echo (echoed={}/{} failed={failed})",
+                        "timeout waiting for backup echo (echoed={}/{} state_ok={state_ok} keep_dir={keep_dir})",
                         echoed,
                         self.test.backup_keys.len()
                     ));
@@ -10113,21 +10157,35 @@ pub fn run_update_test() -> Result<(), String> {
 /// Run the Phase 13 M5 step-2 backup test: compositor +
 /// `dracbackup-gui --live --dir <temp dir>` as an xdg-shell
 /// toplevel client — the window maps at its tiled layout size, the
-/// compositor types Down then End (both navigation no-ops on the
-/// empty list: the temp dir is not btrfs, so the load honestly
-/// fails and the frame shows the real load error), the state proof
-/// is a BACKUP-STATE with snapshots=0, selected=0, status "load
-/// failed", the composited backup-tool frame is validated (the
-/// error in accent), Escape closes the window (BACKUP-CLOSED). No
-/// restore/delete/create key is ever sent, so no snapshot is
-/// touched. Returns Ok on `SESSION-TEST-OK`.
+/// compositor types Down then End. Default mode (no env var): both
+/// keys are navigation no-ops on the empty list (the temp dir is not
+/// btrfs, so the load honestly fails and the frame shows the real
+/// load error); the state proof is a BACKUP-STATE with snapshots=0,
+/// selected=0, status "load failed", and the composited frame is
+/// validated with the error in accent. Keep-dir mode
+/// (DRACWM_BACKUP_TEST_KEEP_DIR=1, the M7 gate guest): the temp dir
+/// is a mounted btrfs volume with real snapshots, so Down + End
+/// navigate real rows; the state proof is a BACKUP-STATE with
+/// snapshots>=1 and the selection in range, and the frame is
+/// validated with the selected-row accent tick instead of the error.
+/// Escape closes the window (BACKUP-CLOSED). No restore/delete/
+/// create key is ever sent, so no snapshot is touched. Returns Ok on
+/// `SESSION-TEST-OK`.
 pub fn run_backup_test() -> Result<(), String> {
-    // Deterministic scratch dir (no pid in the name), cleaned before
-    // each run. It exists but is not btrfs — the load must fail
-    // honestly (the live list render is proven offscreen by the
-    // selftest until a btrfs guest run at the M7 gate).
+    // Deterministic scratch dir (no pid in the name). By default it
+    // is wiped before each run: it exists but is not btrfs, so the
+    // load must fail honestly (the M5 step-2 live proof). When
+    // DRACWM_BACKUP_TEST_KEEP_DIR=1 the dir is kept as-is — the M7
+    // gate guest mounts a real btrfs volume there with snapshots, so
+    // the live client proves the real list render instead of the
+    // load-failure path.
     let backup_dir = std::env::temp_dir().join("dracbackup-gui-backup-test");
-    let _ = std::fs::remove_dir_all(&backup_dir);
+    let keep_dir = std::env::var("DRACWM_BACKUP_TEST_KEEP_DIR").is_ok_and(|v| v == "1");
+    if keep_dir {
+        println!("BACKUP-TEST-DIR-KEPT={}", backup_dir.display());
+    } else {
+        let _ = std::fs::remove_dir_all(&backup_dir);
+    }
     std::fs::create_dir_all(&backup_dir)
         .map_err(|e| format!("cannot create {}: {e}", backup_dir.display()))?;
     println!("BACKUP-TEST-DIR={}", backup_dir.display());

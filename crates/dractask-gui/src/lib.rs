@@ -90,6 +90,16 @@ pub struct TaskManager {
     /// Overall CPU busy % between the last two snapshots
     /// (0.0 on the first refresh — there is no delta yet).
     pub cpu_busy: f32,
+    /// Wall seconds between the last two snapshots, as measured
+    /// by the snapshots' own `taken` instants — the interval the
+    /// per-process CPU% conversion divides by. 0.0 on the first
+    /// refresh. The CPU% proof asserts against this interval,
+    /// not against the caller's own wall clock: on a 1-vCPU QEMU
+    /// guest the two disagreed by ~0.6 s (M7 guest run 2:
+    /// manager interval 1.71 s, test sleep 1.10 s — mechanism
+    /// unrecovered), so the proof must use the interval the
+    /// conversion itself used.
+    pub last_interval_s: f64,
     pub sort: SortKey,
     pub selected: usize,
     /// First visible row (follows the selection).
@@ -109,6 +119,7 @@ impl TaskManager {
             cpu: CpuTotals::default(),
             mem: MemInfo::default(),
             cpu_busy: 0.0,
+            last_interval_s: 0.0,
             sort: SortKey::Cpu,
             selected: 0,
             top: 0,
@@ -132,6 +143,7 @@ impl TaskManager {
             Ok(snap) => {
                 let snap = match self.prev.take() {
                     Some(prev) => {
+                        self.last_interval_s = snap.taken.duration_since(prev.taken).as_secs_f64();
                         self.cpu_busy = CpuTotals::busy_pct(&prev.cpu, &snap.cpu);
                         snap.with_cpu_pct(&prev)
                     }
@@ -770,6 +782,16 @@ mod tests {
         let (root, proc, passwd) = fixture_proc();
         let mut m = TaskManager::new(theme());
         m.refresh(&proc, &passwd);
+        // Same proof as the bin selftest, against the manager's
+        // own snapshot interval: pid 10's ticks advance by
+        // exactly 55, so at CLK_TCK=100 the honest cpu% is
+        // 55 / last_interval_s. The M7 guest run 1 proved the
+        // interval stretches to ~1.9 s on a 1-vCPU QEMU guest;
+        // run 2 proved the test's own wall clock is NOT the
+        // manager's interval there (1.10 s vs 1.71 s, mechanism
+        // unrecovered) — so the proof asserts against the
+        // interval the conversion divides by, with a promptness
+        // guard on that interval.
         std::thread::sleep(Duration::from_millis(1100));
         // Advance pid 10's ticks by 55 (half a CPU-second at
         // CLK_TCK=100 over ~1.1 s wall -> ~50%).
@@ -779,10 +801,14 @@ mod tests {
             .replace("200 50", "240 65");
         fs::write(&p10, text).unwrap();
         m.refresh(&proc, &passwd);
+        let elapsed = m.last_interval_s;
+        assert!(elapsed <= 3.0, "proof interval too long: {elapsed:.2}s");
+        assert!(elapsed > 0.0, "proof interval is zero");
+        let expected = 55.0 / elapsed;
         let p10 = m.procs.iter().find(|p| p.pid == 10).unwrap();
         assert!(
-            p10.cpu_pct > 30.0 && p10.cpu_pct < 70.0,
-            "cpu%={}",
+            (p10.cpu_pct as f64 - expected).abs() < 5.0,
+            "cpu%={} expected {expected:.1} over {elapsed:.2}s",
             p10.cpu_pct
         );
         let _ = fs::remove_dir_all(&root);

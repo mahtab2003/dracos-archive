@@ -1,0 +1,381 @@
+=== p13m7 package started 2026-12-02T05:15:53Z ===
+du: cannot read directory 'build/phase13/rootfs-p13m7/home/drac/.ssh': Permission denied
+du: cannot read directory 'build/phase13/rootfs-p13m7/root': Permission denied
+du: cannot read directory 'build/phase13/rootfs-p13m7/etc/dropbear': Permission denied
+staging copied: 77M
+guest-provided libs present (ld-linux, libc, libm, libgcc_s)
+guest /bin/sh (-> dracsh) + touch (-> drac-coreutils) present (desk marker launch)
+dracwm stripped: 3.5M (release was 5.0M)
+dracwm-test-client stripped: 688K (release was 1.2M)
+dracdesk stripped: 1.3M (release was 1.7M)
+dracfm-gui stripped: 1.1M (release was 1.7M)
+dracterm stripped: 1.1M (release was 1.6M)
+dracstore-gui stripped: 1.2M (release was 1.8M)
+dracsettings-gui stripped: 1.3M (release was 1.6M)
+dracnotifyd stripped: 396K (release was 504K)
+draccalc-gui stripped: 1.1M (release was 1.6M)
+dracedit-gui stripped: 1.1M (release was 1.6M)
+dracimage-gui stripped: 1.5M (release was 2.1M)
+dracarchive-gui stripped: 1.1M (release was 1.7M)
+dractask-gui stripped: 1.1M (release was 1.5M)
+draclog-gui stripped: 1.1M (release was 1.7M)
+dracdisk-gui stripped: 1.1M (release was 1.7M)
+dracupdate-gui stripped: 1.2M (release was 1.8M)
+dracbackup-gui stripped: 1.1M (release was 1.6M)
+drackey-gui stripped: 1.1M (release was 1.6M)
+dracnet-gui stripped: 1.1M (release was 1.7M)
+draccal-gui stripped: 1.1M (release was 1.6M)
+draccontacts-gui stripped: 1.1M (release was 1.6M)
+dracclip-gui stripped: 1.1M (release was 1.6M)
+dracfont-gui stripped: 1.1M (release was 1.6M)
+dracshot-gui stripped: 1.1M (release was 1.6M)
+dracmedia-gui stripped: 1.1M (release was 1.6M)
+dracpdf-gui stripped: 1.1M (release was 1.6M)
+  copied: libXau.so.6 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libXau.so.6
+  copied: libXdmcp.so.6 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libXdmcp.so.6
+  copied: libbsd.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libbsd.so.0
+  copied: libcap.so.2 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libcap.so.2
+  copied: libdrm.so.2 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libdrm.so.2
+  copied: libexpat.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libexpat.so.1
+  copied: libffi.so.8 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libffi.so.8
+  copied: libgbm.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libgbm.so.1
+  copied: liblz4.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/liblz4.so.1
+  copied: liblzma.so.5 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/liblzma.so.5
+  copied: libmd.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libmd.so.0
+  copied: libpixman-1.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libpixman-1.so.0
+  copied: libseat.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libseat.so.1
+  copied: libsystemd.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libsystemd.so.0
+  copied: libwayland-server.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libwayland-server.so.0
+  copied: libxcb-randr.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0
+  copied: libxcb.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libxcb.so.1
+  copied: libxkbcommon.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib/x86_64-linux-gnu/libxkbcommon.so.0
+closure libs copied: 18, skipped (staging-provided): 0
+  NEEDED ok: /usr/bin/dracwm needs libcrypt.so.1
+  NEEDED ok: /usr/bin/dracwm needs libgbm.so.1
+  NEEDED ok: /usr/bin/dracwm needs libseat.so.1
+  NEEDED ok: /usr/bin/dracwm needs libpixman-1.so.0
+  NEEDED ok: /usr/bin/dracwm needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracwm needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracwm needs libm.so.6
+  NEEDED ok: /usr/bin/dracwm needs libc.so.6
+  NEEDED ok: /usr/bin/dracwm needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracwm -> GLIBC_2.39
+  NEEDED ok: /usr/bin/dracwm-test-client needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracwm-test-client needs libc.so.6
+  NEEDED ok: /usr/bin/dracwm-test-client needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracwm-test-client -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracdesk needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracdesk needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracdesk needs libm.so.6
+  NEEDED ok: /usr/bin/dracdesk needs libc.so.6
+  NEEDED ok: /usr/bin/dracdesk needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracdesk -> GLIBC_2.39
+  NEEDED ok: /usr/bin/dracfm-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracfm-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracfm-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracfm-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracfm-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracfm-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracterm needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracterm needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracterm needs libm.so.6
+  NEEDED ok: /usr/bin/dracterm needs libc.so.6
+  NEEDED ok: /usr/bin/dracterm needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracterm -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracstore-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracstore-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracstore-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracstore-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracstore-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracstore-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracsettings-gui needs libcrypt.so.1
+  NEEDED ok: /usr/bin/dracsettings-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracsettings-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracsettings-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracsettings-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracsettings-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracnotifyd needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracnotifyd needs libc.so.6
+  NEEDED ok: /usr/bin/dracnotifyd needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracnotifyd -> GLIBC_2.34
+  NEEDED ok: /usr/bin/draccalc-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/draccalc-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/draccalc-gui needs libm.so.6
+  NEEDED ok: /usr/bin/draccalc-gui needs libc.so.6
+  NEEDED ok: /usr/bin/draccalc-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/draccalc-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracedit-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracedit-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracedit-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracedit-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracedit-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracedit-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracimage-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracimage-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracimage-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracimage-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracimage-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracimage-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracarchive-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracarchive-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracarchive-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracarchive-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracarchive-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracarchive-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dractask-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dractask-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dractask-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dractask-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dractask-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dractask-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/draclog-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/draclog-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/draclog-gui needs libm.so.6
+  NEEDED ok: /usr/bin/draclog-gui needs libc.so.6
+  NEEDED ok: /usr/bin/draclog-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/draclog-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracdisk-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracdisk-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracdisk-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracdisk-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracdisk-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracdisk-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracupdate-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracupdate-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracupdate-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracupdate-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracupdate-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracupdate-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracbackup-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracbackup-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracbackup-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracbackup-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracbackup-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracbackup-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/drackey-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/drackey-gui needs libcrypt.so.1
+  NEEDED ok: /usr/bin/drackey-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/drackey-gui needs libm.so.6
+  NEEDED ok: /usr/bin/drackey-gui needs libc.so.6
+  NEEDED ok: /usr/bin/drackey-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/drackey-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracnet-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracnet-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracnet-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracnet-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracnet-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracnet-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/draccal-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/draccal-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/draccal-gui needs libm.so.6
+  NEEDED ok: /usr/bin/draccal-gui needs libc.so.6
+  NEEDED ok: /usr/bin/draccal-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/draccal-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/draccontacts-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/draccontacts-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/draccontacts-gui needs libm.so.6
+  NEEDED ok: /usr/bin/draccontacts-gui needs libc.so.6
+  NEEDED ok: /usr/bin/draccontacts-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/draccontacts-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracclip-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracclip-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracclip-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracclip-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracclip-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracclip-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracfont-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracfont-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracfont-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracfont-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracfont-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracfont-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracshot-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracshot-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracshot-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracshot-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracshot-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracshot-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracmedia-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracmedia-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracmedia-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracmedia-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracmedia-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracmedia-gui -> GLIBC_2.34
+  NEEDED ok: /usr/bin/dracpdf-gui needs libxkbcommon.so.0
+  NEEDED ok: /usr/bin/dracpdf-gui needs libgcc_s.so.1
+  NEEDED ok: /usr/bin/dracpdf-gui needs libm.so.6
+  NEEDED ok: /usr/bin/dracpdf-gui needs libc.so.6
+  NEEDED ok: /usr/bin/dracpdf-gui needs ld-linux-x86-64.so.2
+  GLIBC max: /usr/bin/dracpdf-gui -> GLIBC_2.34
+  completed closure: libzstd.so.1 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libzstd.so.1
+  completed closure: libgcrypt.so.20 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libgcrypt.so.20
+  completed closure: libgpg-error.so.0 <- /home/ubuntu/dracos/sysroot/x86_64/usr/lib64/libgpg-error.so.0
+  closure completions for dracwm: 3
+  closure completions for dracwm-test-client: 0
+  closure completions for dracdesk: 0
+  closure completions for dracfm-gui: 0
+  closure completions for dracterm: 0
+  closure completions for dracstore-gui: 0
+  closure completions for dracsettings-gui: 0
+  closure completions for dracnotifyd: 0
+  closure completions for draccalc-gui: 0
+  closure completions for dracedit-gui: 0
+  closure completions for dracimage-gui: 0
+  closure completions for dracarchive-gui: 0
+  closure completions for dractask-gui: 0
+  closure completions for draclog-gui: 0
+  closure completions for dracdisk-gui: 0
+  closure completions for dracupdate-gui: 0
+  closure completions for dracbackup-gui: 0
+  closure completions for drackey-gui: 0
+  closure completions for dracnet-gui: 0
+  closure completions for draccal-gui: 0
+  closure completions for draccontacts-gui: 0
+  closure completions for dracclip-gui: 0
+  closure completions for dracfont-gui: 0
+  closure completions for dracshot-gui: 0
+  closure completions for dracmedia-gui: 0
+  closure completions for dracpdf-gui: 0
+  load-check ok: /usr/bin/dracwm (25 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracwm-test-client (2 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracdesk (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracfm-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracterm (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracstore-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracsettings-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracnotifyd (2 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/draccalc-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracedit-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracimage-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracarchive-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dractask-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/draclog-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracdisk-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracupdate-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracbackup-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/drackey-gui (5 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracnet-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/draccal-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/draccontacts-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracclip-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracfont-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracshot-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracmedia-gui (4 libs, all from staging or guest-provided)
+  load-check ok: /usr/bin/dracpdf-gui (4 libs, all from staging or guest-provided)
+fonts packaged: 740K	build/phase13/rootfs-p13m7/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf 336K	build/phase13/rootfs-p13m7/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf 
+xkb data packaged: 4.1M
+zoneinfo packaged: 5.7M (1866 entries); /etc/localtime -> /usr/share/zoneinfo/Asia/Karachi
+btrfs image: 4.6M md5=43b45f47713f472b72860b5fa7b297ff
+cpio+gzip exit=0
+initramfs: 53M  md5=2e32421ab8a78dcc0d311883e497f32f
+staging entries: 2936
+=== p13m7 package finished 2026-12-02T05:17:25Z ===
+P13M7-PACKAGE-EXIT=0
+P13M7-PACKAGE3-EXIT=0
+kernel: /home/ubuntu/dracos/images/x86_64/bzImage-6.18.65-dracos
+initrd: /home/ubuntu/dracos/images/x86_64/initramfs-p13m7-6.18.65-dracos.cpio.gz (54789035 B)
+btrfs: /home/ubuntu/dracos/images/x86_64/btrfs-p13m7.img (134217728 B)
+host UTC hour at start: 5 (guest local hour must be 10)
+QEMU: qemu-system-x86_64 -enable-kvm -cpu host -m 512 -kernel /home/ubuntu/dracos/images/x86_64/bzImage-6.18.65-dracos -initrd /home/ubuntu/dracos/images/x86_64/initramfs-p13m7-6.18.65-dracos.cpio.gz -append console=ttyS0 panic=-1 -display none -serial unix:/tmp/dracos-p13m7-serial.sock,server,nowait -monitor none -net none -drive file=/home/ubuntu/dracos/images/x86_64/btrfs-p13m7.img,format=raw,if=virtio
+PASS QEMU started (serial socket up)
+PASS dracinit banner (PID 1)
+PASS boot target multi-user
+PASS issue banner on console
+PASS getty prompt for root
+PASS password prompt for root
+PASS shell for root
+PASS sysroot-built GUI binaries exist in guest (1/4)
+PASS sysroot-built GUI binaries exist in guest (2/4)
+PASS sysroot-built GUI binaries exist in guest (3/4)
+PASS sysroot-built GUI binaries exist in guest (4/4)
+PASS XDG_RUNTIME_DIR set for the compositor
+PASS guest work dir ready
+PASS zoneinfo Asia/Karachi present in guest
+PASS /etc/localtime -> Asia/Karachi
+PASS guest local date reads +05:00 (Asia/Karachi)
+PASS guest local hour is UTC+5 (or +1 min rollover)
+PASS guest UTC date reads +00:00 (control)
+PASS dracwm --session-test RC=0
+PASS dracwm --session-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-session.png 19599 B
+PASS session frame extracted from guest
+PASS dracwm --desk-test RC=0
+PASS dracwm --desk-test RC=0 (output shows SESSION-TEST-OK)
+PASS desk marker file exists (Marker app really launched)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-desk.png 29223 B
+PASS desk frame extracted from guest
+PASS draccalc-gui --selftest RC=0 in guest
+PASS draccalc-gui --selftest RC=0 in guest (output shows CALC-SELFTEST-OK)
+PASS dracedit-gui --selftest RC=0 in guest
+PASS dracedit-gui --selftest RC=0 in guest (output shows EDIT-SELFTEST-OK)
+PASS dracimage-gui --selftest RC=0 in guest
+PASS dracimage-gui --selftest RC=0 in guest (output shows IMAGE-SELFTEST-OK)
+PASS dracarchive-gui --selftest RC=0 in guest
+PASS dracarchive-gui --selftest RC=0 in guest (output shows ARCHIVE-SELFTEST-OK)
+PASS dractask-gui --selftest RC=0 in guest
+PASS dractask-gui --selftest RC=0 in guest (output shows TASK-SELFTEST-OK)
+PASS draclog-gui --selftest RC=0 in guest
+PASS draclog-gui --selftest RC=0 in guest (output shows LOG-SELFTEST-OK)
+PASS dracdisk-gui --selftest RC=0 in guest
+PASS dracdisk-gui --selftest RC=0 in guest (output shows DISK-SELFTEST-OK)
+PASS dracupdate-gui --selftest RC=0 in guest
+PASS dracupdate-gui --selftest RC=0 in guest (output shows UPDATE-SELFTEST-OK)
+PASS dracbackup-gui --selftest RC=0 in guest
+PASS dracbackup-gui --selftest RC=0 in guest (output shows BACKUP-SELFTEST-OK)
+PASS drackey-gui --selftest RC=0 in guest
+PASS drackey-gui --selftest RC=0 in guest (output shows KEYCHAIN-SELFTEST-OK)
+PASS dracnet-gui --selftest RC=0 in guest
+PASS dracnet-gui --selftest RC=0 in guest (output shows NET-SELFTEST-OK)
+PASS draccal-gui --selftest RC=0 in guest
+PASS draccal-gui --selftest RC=0 in guest (output shows CAL-SELFTEST-OK)
+PASS draccontacts-gui --selftest RC=0 in guest
+PASS draccontacts-gui --selftest RC=0 in guest (output shows CONTACTS-SELFTEST-OK)
+PASS dracclip-gui --selftest RC=0 in guest
+PASS dracclip-gui --selftest RC=0 in guest (output shows CLIP-SELFTEST-OK)
+PASS dracfont-gui --selftest RC=0 in guest
+PASS dracfont-gui --selftest RC=0 in guest (output shows FONT-SELFTEST-OK)
+PASS dracshot-gui --selftest RC=0 in guest
+PASS dracshot-gui --selftest RC=0 in guest (output shows SHOT-SELFTEST-OK)
+PASS dracmedia-gui --selftest RC=0 in guest
+PASS dracmedia-gui --selftest RC=0 in guest (output shows MEDIA-SELFTEST-OK)
+PASS dracpdf-gui --selftest RC=0 in guest
+PASS dracpdf-gui --selftest RC=0 in guest (output shows PDF-SELFTEST-OK)
+PASS dracwm --calc-test RC=0
+PASS dracwm --calc-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-calc.png 42067 B
+PASS calc frame extracted from guest
+PASS dracwm --image-test RC=0
+PASS dracwm --image-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-image.png 52782 B
+PASS image frame extracted from guest
+PASS dracwm --task-test RC=0
+PASS dracwm --task-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-task.png 260170 B
+PASS task frame extracted from guest
+PASS dracwm --update-test RC=0
+PASS dracwm --update-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-update.png 73542 B
+PASS update frame extracted from guest
+PASS dracwm --cal-test RC=0
+PASS dracwm --cal-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-cal.png 82617 B
+PASS cal frame extracted from guest
+PASS btrfs volume present as /dev/vda
+PASS btrfs volume present as /dev/vda (output shows TYPE="btrfs")
+PASS btrfs volume mounted at the backup test dir
+PASS btrfs volume mounted at the backup test dir (output shows MOUNTED)
+PASS snapshot @2026-12-02a created (root snapshot)
+PASS snapshot @2026-12-02a created (root snapshot) (output shows snapshot .* created)
+PASS snapshot @2026-12-02b created (root snapshot)
+PASS snapshot @2026-12-02b created (root snapshot) (output shows snapshot .* created)
+PASS dracdisk lists both snapshots on the btrfs volume
+PASS dracdisk lists both snapshots on the btrfs volume (output shows @2026-12-02b.*\(snapshot of)
+PASS dracwm --backup-test RC=0 (keep-dir, real snapshots)
+PASS dracwm --backup-test RC=0 (keep-dir, real snapshots) (output shows BACKUP-STATE snapshots=2 selected=1)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-backup.png 69643 B
+PASS backup frame extracted from guest
+PASS PID 1 SIGTERM acted on (dracdev stopped)
+PASS clean poweroff (QEMU exit 0)
+SUMMARY 91/91
+P13M7-GUEST3-SCREEN-EXIT=0
+P13M7-GUEST3-ALL-DONE

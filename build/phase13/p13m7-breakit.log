@@ -1,0 +1,46 @@
+=== case 1: kill app mid-render (draccalc-gui) ===
+CHECK 1: kill: no stale draccalc-gui/dracwm before start ... PASS — stale pids=[]
+CHECK 2: kill: calc window mapped before kill ... PASS
+CHECK 3: kill: draccalc-gui child present to kill ... PASS — pids=[1727045]
+CHECK 4: kill: SIGKILL landed (no draccalc-gui left) ... PASS
+CHECK 5: kill: no zombie remains for the killed client ... PASS — state=None
+CHECK 6: kill: compositor still alive 5 s after client death ... PASS — dracwm rc=None
+CHECK 7: kill: restart calc-test SESSION-TEST-OK ... PASS — rc=0
+=== case 2: corrupt icon name ===
+CHECK 8: corrupt-icon: 6 apps listed, 0 skipped (Icon= never skips) ... PASS — DESK-SELFTEST: apps=6 skipped=0
+CHECK 9: corrupt-icon: exit 0 + DESK-SELFTEST-OK ... PASS — rc=0
+CHECK 10: corrupt-icon: frames rendered (letter-tile fallback path) ... PASS — 5 PNGs
+CHECK 11: corrupt-icon: lib icon_for_app tests (known wins, unknown -> None, keyword fall-through) ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.83s      Running unittests src/lib.rs (target/debug/build/dracdesk/1c8e66a609ce9a13/out/dracdesk-1c8e66a609ce9a13)
+CHECK 12: corrupt-icon: lib draw_icon None for unknown name / bad size ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s      Running unittests src/lib.rs (target/debug/build/dracicons/6515822feb1a9e2e/out/dracicons-6515822feb1a9e2e)
+FINDING corrupt-icon: unknown Icon= is NOT reported as skipped anywhere in code (dracdesk lib.rs parse_desktop / icon_for_app) — D4 reporting rule unimplemented; fallback is silent letter tile
+=== case 3: corrupt .desktop files ===
+CHECK 13: corrupt-desktop: 1 valid + 6 skipped reported ... PASS — DESK-SELFTEST: apps=1 skipped=6
+CHECK 14: corrupt-desktop: exit 0 + DESK-SELFTEST-OK ... PASS — rc=0
+CHECK 15: corrupt-desktop: frames rendered ... PASS — 5 PNGs
+CHECK 16: corrupt-desktop: lib parse_desktop rejects missing keys ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s      Running unittests src/lib.rs (target/debug/build/dracdesk/1c8e66a609ce9a13/out/dracdesk-1c8e66a609ce9a13)
+=== case 4: bad archive ===
+CHECK 17: bad-archive: truncated fails honestly ... PASS — rc=1 1.1s ARCHIVE-START entries=0 status=open failed extract_dest=/home/ubuntu/dracos/build/phase13/breakit-fixture/archive/extracted
+CHECK 18: bad-archive: wrong-magic fails honestly ... PASS — rc=1 1.1s ARCHIVE-START entries=0 status=open failed extract_dest=/home/ubuntu/dracos/build/phase13/breakit-fixture/archive/extracted
+CHECK 19: bad-archive: empty fails honestly ... PASS — rc=1 1.1s ARCHIVE-START entries=0 status=open failed extract_dest=/home/ubuntu/dracos/build/phase13/breakit-fixture/archive/extracted
+CHECK 20: bad-archive: traversal fails honestly ... PASS — rc=1 1.0s ARCHIVE-START entries=0 status=open failed extract_dest=/home/ubuntu/dracos/build/phase13/breakit-fixture/archive/extracted
+CHECK 21: bad-archive: nothing extracted (target empty, no escape) ... PASS — leaked=[]
+CHECK 22: bad-archive: lib rejects traversal / bad-checksum / non-tar ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 11.28s      Running unittests src/lib.rs (target/debug/build/dracarchive-gui/53ccc36896d4bc75/out/dracarchive_gui-53ccc36896d4bc75)
+=== case 5: huge image ===
+CHECK 23: huge-image: control small PNG reaches the honest no-compositor failure ... PASS — rc=1 1.4s
+CHECK 24: huge-image: 6000x4000 PNG decodes without crash/hang/OOM (no size cap — see FINDING) ... PASS — rc=1 file=331180 B 7.6s 
+FINDING huge-image: dracimage-gui decode() has NO dimension/size cap (lib.rs:56-65); 6000x4000 decoded in 7.6s under a 768 MiB RLIMIT_AS with no crash/hang. A hostile multi-hundred-MP image could still exhaust the 956 MB host — a cap is gate debt, not a break-it failure.
+CHECK 25: huge-image: truncated huge PNG fails honestly, no panic ... PASS — rc=1 1.6s
+CHECK 26: huge-image: lib corrupt bytes are an honest error ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 51.30s      Running unittests src/lib.rs (target/debug/build/dracimage-gui/c98a70b512168273/out/dracimage_gui-c98a70b512168273)
+=== extra: malformed store lines skipped + counted ===
+CHECK 27: malformed-lines: draccal-gui::load_events_reads_events_and_counts_malformed ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 14.94s      Running unittests src/lib.rs (target/debug/build/draccal-gui/7fd43001e0e74606/out/draccal_gui-7fd43001e0e74606)
+CHECK 28: malformed-lines: draccontacts-gui::load_reads_three_and_skips_one_malformed ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 9.50s      Running unittests src/lib.rs (target/debug/build/draccontacts-gui/f81ddb4eb99e76e3/out/draccontacts_gui-f81ddb4eb99e76e3)
+CHECK 29: malformed-lines: dracclip-gui::load_reads_three_and_skips_the_malformed_line ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 10.51s      Running unittests src/lib.rs (target/debug/build/dracclip-gui/103047a93228ebf2/out/dracclip_gui-103047a93228ebf2)
+CHECK 30: malformed-lines: draclog-gui::open_reads_all_levels_and_counts_skipped ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 2.09s      Running unittests src/lib.rs (target/debug/build/draclog-gui/db1ba20d936a9587/out/draclog_gui-db1ba20d936a9587)
+=== extra: corrupt WAV / PDF fixtures ===
+CHECK 31: corrupt-media: lib parse_rejects* (non-PCM, truncated, non-RIFF, missing data) ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 4.90s      Running unittests src/lib.rs (target/debug/build/dracmedia-gui/d87c823abaf93602/out/dracmedia_gui-d87c823abaf93602)
+CHECK 32: corrupt-media: lib corrupt WAV row carries its error, never dropped ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s      Running unittests src/lib.rs (target/debug/build/dracmedia-gui/d87c823abaf93602/out/dracmedia_gui-d87c823abaf93602)
+CHECK 33: corrupt-pdf: lib non-PDF / empty input is an error ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 10.45s      Running unittests src/lib.rs (target/debug/build/dracpdf-gui/181547771228f9e8/out/dracpdf_gui-181547771228f9e8)
+CHECK 34: corrupt-pdf: lib unterminated string dropped, not kept half ... PASS — rc=0     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.72s      Running unittests src/lib.rs (target/debug/build/dracpdf-gui/181547771228f9e8/out/dracpdf_gui-181547771228f9e8)
+BREAKIT 34/34
+P13M7-BREAKIT-SCREEN-EXIT=0
+P13M7-BREAKIT-ALL-DONE

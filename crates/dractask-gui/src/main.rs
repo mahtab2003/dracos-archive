@@ -185,12 +185,20 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
         manager.info_line()
     );
 
-    // The CPU% proof FIRST, before any render: the wall clock
-    // between the two snapshots must span only the sleep + the
-    // tick advance — a frame render in between would stretch it
-    // (the render takes ~1.4 s) and the percentage would read
-    // low. Advance pid 10's ticks, wait ~1.1 s, refresh again —
-    // pid 10 must read ~50%.
+    // The CPU% proof FIRST, before any render (a frame render
+    // takes ~1.4 s and would stretch the interval), asserted
+    // against the manager's own snapshot interval:
+    // pid 10's ticks advance by exactly 55 (utime 200->240,
+    // stime 50->65), so at CLK_TCK=100 the honest cpu% is
+    // 55 / last_interval_s. The M7 guest run 1 proved the
+    // interval stretches to ~1.9 s on a 1-vCPU QEMU guest
+    // (reported 28.7% — the conversion was right, the window
+    // was wrong); run 2 proved the test's own wall clock is
+    // NOT the manager's interval there (sleep 1.10 s, manager
+    // interval 1.71 s — mechanism unrecovered). Assert against
+    // the interval the conversion divides by, not the guest's
+    // scheduling latency. The interval must still complete
+    // promptly (<= 3 s) or the proof is meaningless.
     std::thread::sleep(std::time::Duration::from_millis(1100));
     let p10 = proc.join("10").join("stat");
     let text = match fs::read_to_string(&p10) {
@@ -201,15 +209,31 @@ fn run_selftest(args: std::vec::IntoIter<String>) -> ExitCode {
         return fail(&format!("cannot advance fixture ticks: {e}"));
     }
     manager.refresh(&proc, &passwd);
+    let elapsed = manager.last_interval_s;
+    if elapsed <= 0.0 {
+        return fail("CPU% proof interval is zero".into());
+    }
+    if elapsed > 3.0 {
+        return fail(&format!(
+            "CPU% proof interval too long: {elapsed:.2}s (sleep + refresh)"
+        ));
+    }
+    let expected = 55.0 / elapsed;
     let p10 = manager
         .procs
         .iter()
         .find(|p| p.pid == 10)
         .expect("pid 10 still present");
-    if !(p10.cpu_pct > 30.0 && p10.cpu_pct < 70.0) {
-        return fail(&format!("CPU% proof failed: pid 10 cpu%={}", p10.cpu_pct));
+    if (p10.cpu_pct as f64 - expected).abs() > 5.0 {
+        return fail(&format!(
+            "CPU% proof failed: pid 10 cpu%={} expected {expected:.1} over {elapsed:.2}s",
+            p10.cpu_pct
+        ));
     }
-    println!("TASK-SELFTEST: CPU% proof pid 10 cpu%={:.1}", p10.cpu_pct);
+    println!(
+        "TASK-SELFTEST: CPU% proof pid 10 cpu%={:.1} expected {expected:.1} over {elapsed:.2}s",
+        p10.cpu_pct
+    );
 
     // Frame 1: list sorted by CPU (default), now with real CPU%
     // values from the second snapshot.

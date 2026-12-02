@@ -87,7 +87,10 @@ step_build() {
     cargo build --release --workspace 2>&1 | tee "$LOG.build"
   test "${PIPESTATUS[0]}" -eq 0 || { echo "CARGO BUILD FAILED"; exit 1; }
   echo "=== cargo build exit 0 ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui; do
+  # Phase 13 M7: the 18 new GUI apps + the notify daemon join the
+  # shipped set (all built by the --workspace build above; the loop
+  # only proves each binary exists).
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracbuild dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui; do
     [ -x "$OUT/$b" ] || { echo "binary missing: $OUT/$b"; exit 1; }
     echo "$b: $(stat -c %s "$OUT/$b") bytes"
   done
@@ -99,11 +102,11 @@ step_verify() {
   [ -d "$OUT" ] || { echo "sysroot build missing: $OUT (run 'build' first)"; exit 1; }
   [ -x "$LOADER" ] || { echo "sysroot loader missing: $LOADER"; exit 1; }
   echo "=== linkage (readelf -d NEEDED) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui; do
     echo "-- $b: $(readelf -d "$OUT/$b" | awk '/NEEDED/ {print $5}' | tr '\n' ' ')"
   done
   echo "=== max GLIBC version required (must be <= 2.44) ==="
-  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui; do
+  for b in dracsh drac-coreutils dracinit dracgetty draclogin dracdev draclog dracpkg drackey dracpol dracbox dracnet dracdisk dracfm-tui dracedit dracmon-tui dracsettings-tui dracwm dracwm-test-client dracgreeter draclock dracsettings-gui dracdesk dracfm-gui dracterm dracstore-gui dracnotifyd draccalc-gui dracedit-gui dracimage-gui dracarchive-gui dractask-gui draclog-gui dracdisk-gui dracupdate-gui dracbackup-gui drackey-gui dracnet-gui draccal-gui draccontacts-gui dracclip-gui dracfont-gui dracshot-gui dracmedia-gui dracpdf-gui; do
     max=$(readelf -V "$OUT/$b" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
     echo "$b: max $max"
     case "$max" in GLIBC_2.4[5-9]*|GLIBC_2.[5-9]*|GLIBC_[3-9]*) echo "  FAIL: requires $max > 2.44"; exit 1;; esac
@@ -363,6 +366,27 @@ EOF
   grep -q "STORE-SELFTEST-OK" "$SMOKE11/store.out" || { echo "dracstore-gui selftest marker missing"; cat "$SMOKE11/store.out"; rm -rf "$SMOKE11"; exit 1; }
   echo "Phase 12 GUI selftests under sysroot loader: OK (dracdesk + dracfm-gui + dracterm + dracstore-gui)"
   rm -rf "$SMOKE11"
+  echo "=== Phase 13 GUI selftests (sysroot loader) ==="
+  # Phase 13 M7: all 18 new GUI apps run their --selftest under the
+  # sysroot loader, writing frames into a temp dir (never the
+  # milestone build/phase13 frames). Every selftest is self-contained
+  # (built-in fixtures, fixed DejaVu font path — present on the VPS
+  # host); dracedit-gui gets an explicit temp fixture dir so it
+  # never touches the repo's build/phase13/edit-fixture.
+  SMOKE12=$(mktemp -d /tmp/p13m7-smoke.XXXXXX)
+  for spec in "draccalc-gui CALC-SELFTEST-OK" "dracedit-gui EDIT-SELFTEST-OK" "dracimage-gui IMAGE-SELFTEST-OK" "dracarchive-gui ARCHIVE-SELFTEST-OK" "dractask-gui TASK-SELFTEST-OK" "draclog-gui LOG-SELFTEST-OK" "dracdisk-gui DISK-SELFTEST-OK" "dracupdate-gui UPDATE-SELFTEST-OK" "dracbackup-gui BACKUP-SELFTEST-OK" "drackey-gui KEYCHAIN-SELFTEST-OK" "dracnet-gui NET-SELFTEST-OK" "draccal-gui CAL-SELFTEST-OK" "draccontacts-gui CONTACTS-SELFTEST-OK" "dracclip-gui CLIP-SELFTEST-OK" "dracfont-gui FONT-SELFTEST-OK" "dracshot-gui SHOT-SELFTEST-OK" "dracmedia-gui MEDIA-SELFTEST-OK" "dracpdf-gui PDF-SELFTEST-OK"; do
+    set -- $spec
+    bin="$1"; marker="$2"
+    extra=""
+    [ "$bin" = "dracedit-gui" ] && extra="--fixture-dir $SMOKE12/edit-fixture"
+    # shellcheck disable=SC2086
+    "$LOADER" --library-path "$LIBPATH" "$OUT/$bin" --selftest --out-dir "$SMOKE12/$bin" $extra > "$SMOKE12/$bin.out" 2>&1 \
+      || { echo "$bin --selftest smoke FAILED"; cat "$SMOKE12/$bin.out"; rm -rf "$SMOKE12"; exit 1; }
+    grep -q "$marker" "$SMOKE12/$bin.out" || { echo "$bin selftest marker $marker missing"; cat "$SMOKE12/$bin.out"; rm -rf "$SMOKE12"; exit 1; }
+    echo "$bin --selftest: $marker"
+  done
+  echo "Phase 13 GUI selftests under sysroot loader: OK (18/18)"
+  rm -rf "$SMOKE12"
   echo "=== SYSROOT VERIFY DONE ==="
 }
 

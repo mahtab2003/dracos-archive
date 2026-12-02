@@ -1,0 +1,102 @@
+kernel: /home/ubuntu/dracos/images/x86_64/bzImage-6.18.65-dracos
+initrd: /home/ubuntu/dracos/images/x86_64/initramfs-p13m7-6.18.65-dracos.cpio.gz (54825313 B)
+btrfs: /home/ubuntu/dracos/images/x86_64/btrfs-p13m7.img (134217728 B)
+host UTC hour at start: 4 (guest local hour must be 9)
+QEMU: qemu-system-x86_64 -enable-kvm -cpu host -m 512 -kernel /home/ubuntu/dracos/images/x86_64/bzImage-6.18.65-dracos -initrd /home/ubuntu/dracos/images/x86_64/initramfs-p13m7-6.18.65-dracos.cpio.gz -append console=ttyS0 panic=-1 -display none -serial unix:/tmp/dracos-p13m7-serial.sock,server,nowait -monitor none -net none -drive file=/home/ubuntu/dracos/images/x86_64/btrfs-p13m7.img,format=raw,if=virtio
+PASS QEMU started (serial socket up)
+PASS dracinit banner (PID 1)
+PASS boot target multi-user
+PASS issue banner on console
+PASS getty prompt for root
+PASS password prompt for root
+PASS shell for root
+FAIL sysroot-built GUI binaries exist in guest 
+PASS XDG_RUNTIME_DIR set for the compositor
+PASS guest work dir ready
+PASS zoneinfo Asia/Karachi present in guest
+PASS /etc/localtime -> Asia/Karachi
+PASS guest local date reads +05:00 (Asia/Karachi)
+PASS guest local hour is UTC+5 (or +1 min rollover)
+PASS guest UTC date reads +00:00 (control)
+PASS dracwm --session-test RC=0
+PASS dracwm --session-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-session.png 19599 B
+PASS session frame extracted from guest
+PASS dracwm --desk-test RC=0
+PASS dracwm --desk-test RC=0 (output shows SESSION-TEST-OK)
+PASS desk marker file exists (Marker app really launched)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-desk.png 29539 B
+PASS desk frame extracted from guest
+PASS draccalc-gui --selftest RC=0 in guest
+PASS draccalc-gui --selftest RC=0 in guest (output shows CALC-SELFTEST-OK)
+PASS dracedit-gui --selftest RC=0 in guest
+PASS dracedit-gui --selftest RC=0 in guest (output shows EDIT-SELFTEST-OK)
+PASS dracimage-gui --selftest RC=0 in guest
+PASS dracimage-gui --selftest RC=0 in guest (output shows IMAGE-SELFTEST-OK)
+PASS dracarchive-gui --selftest RC=0 in guest
+PASS dracarchive-gui --selftest RC=0 in guest (output shows ARCHIVE-SELFTEST-OK)
+FAIL dractask-gui --selftest RC=0 in guest command exited RC=1
+PASS draclog-gui --selftest RC=0 in guest
+PASS draclog-gui --selftest RC=0 in guest (output shows LOG-SELFTEST-OK)
+PASS dracdisk-gui --selftest RC=0 in guest
+PASS dracdisk-gui --selftest RC=0 in guest (output shows DISK-SELFTEST-OK)
+PASS dracupdate-gui --selftest RC=0 in guest
+PASS dracupdate-gui --selftest RC=0 in guest (output shows UPDATE-SELFTEST-OK)
+PASS dracbackup-gui --selftest RC=0 in guest
+PASS dracbackup-gui --selftest RC=0 in guest (output shows BACKUP-SELFTEST-OK)
+PASS drackey-gui --selftest RC=0 in guest
+PASS drackey-gui --selftest RC=0 in guest (output shows KEYCHAIN-SELFTEST-OK)
+PASS dracnet-gui --selftest RC=0 in guest
+PASS dracnet-gui --selftest RC=0 in guest (output shows NET-SELFTEST-OK)
+PASS draccal-gui --selftest RC=0 in guest
+PASS draccal-gui --selftest RC=0 in guest (output shows CAL-SELFTEST-OK)
+PASS draccontacts-gui --selftest RC=0 in guest
+PASS draccontacts-gui --selftest RC=0 in guest (output shows CONTACTS-SELFTEST-OK)
+PASS dracclip-gui --selftest RC=0 in guest
+PASS dracclip-gui --selftest RC=0 in guest (output shows CLIP-SELFTEST-OK)
+PASS dracfont-gui --selftest RC=0 in guest
+PASS dracfont-gui --selftest RC=0 in guest (output shows FONT-SELFTEST-OK)
+PASS dracshot-gui --selftest RC=0 in guest
+PASS dracshot-gui --selftest RC=0 in guest (output shows SHOT-SELFTEST-OK)
+PASS dracmedia-gui --selftest RC=0 in guest
+PASS dracmedia-gui --selftest RC=0 in guest (output shows MEDIA-SELFTEST-OK)
+PASS dracpdf-gui --selftest RC=0 in guest
+PASS dracpdf-gui --selftest RC=0 in guest (output shows PDF-SELFTEST-OK)
+PASS dracwm --calc-test RC=0
+PASS dracwm --calc-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-calc.png 42067 B
+PASS calc frame extracted from guest
+PASS dracwm --image-test RC=0
+PASS dracwm --image-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-image.png 52782 B
+PASS image frame extracted from guest
+PASS dracwm --task-test RC=0
+PASS dracwm --task-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-task.png 266346 B
+PASS task frame extracted from guest
+PASS dracwm --update-test RC=0
+PASS dracwm --update-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-update.png 73542 B
+PASS update frame extracted from guest
+PASS dracwm --cal-test RC=0
+PASS dracwm --cal-test RC=0 (output shows SESSION-TEST-OK)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-cal.png 82617 B
+PASS cal frame extracted from guest
+PASS btrfs volume present as /dev/vda
+PASS btrfs volume present as /dev/vda (output shows TYPE="btrfs")
+PASS btrfs volume mounted at the backup test dir
+PASS btrfs volume mounted at the backup test dir (output shows MOUNTED)
+PASS snapshot @2026-12-02a created (root snapshot)
+PASS snapshot @2026-12-02a created (root snapshot) (output shows snapshot .* created)
+PASS snapshot @2026-12-02b created (root snapshot)
+PASS snapshot @2026-12-02b created (root snapshot) (output shows snapshot .* created)
+PASS dracdisk lists both snapshots on the btrfs volume
+PASS dracdisk lists both snapshots on the btrfs volume (output shows @2026-12-02b.*\(snapshot of)
+PASS dracwm --backup-test RC=0 (keep-dir, real snapshots)
+PASS dracwm --backup-test RC=0 (keep-dir, real snapshots) (output shows BACKUP-STATE snapshots=2 selected=1)
+FRAME-PNG /home/ubuntu/dracos/build/phase13/frame-m7-guest-backup.png 69371 B
+PASS backup frame extracted from guest
+PASS PID 1 SIGTERM acted on (dracdev stopped)
+PASS clean poweroff (QEMU exit 0)
+SUMMARY 85/87
+P13M7-GUEST-SCREEN-EXIT=1

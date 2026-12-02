@@ -1,0 +1,2607 @@
+P13M7-FMT-EXIT=0
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+   Compiling dracdesk v0.1.0 (/home/ubuntu/dracos/crates/dracdesk)
+   Compiling dracfm-gui v0.1.0 (/home/ubuntu/dracos/crates/dracfm-gui)
+   Compiling dractask-gui v0.1.0 (/home/ubuntu/dracos/crates/dractask-gui)
+   Compiling dracedit-gui v0.1.0 (/home/ubuntu/dracos/crates/dracedit-gui)
+   Compiling dracsettings-gui v0.1.0 (/home/ubuntu/dracos/crates/dracsettings-gui)
+   Compiling draclog-gui v0.1.0 (/home/ubuntu/dracos/crates/draclog-gui)
+   Compiling draclock v0.1.0 (/home/ubuntu/dracos/crates/draclock)
+   Compiling dracgreeter v0.1.0 (/home/ubuntu/dracos/crates/dracgreeter)
+   Compiling dracstore-gui v0.1.0 (/home/ubuntu/dracos/crates/dracstore-gui)
+   Compiling draccalc-gui v0.1.0 (/home/ubuntu/dracos/crates/draccalc-gui)
+   Compiling dracterm v0.1.0 (/home/ubuntu/dracos/crates/dracterm)
+   Compiling dracclip-gui v0.1.0 (/home/ubuntu/dracos/crates/dracclip-gui)
+   Compiling dracpdf-gui v0.1.0 (/home/ubuntu/dracos/crates/dracpdf-gui)
+   Compiling dracimage-gui v0.1.0 (/home/ubuntu/dracos/crates/dracimage-gui)
+   Compiling draccontacts-gui v0.1.0 (/home/ubuntu/dracos/crates/draccontacts-gui)
+   Compiling dracfont-gui v0.1.0 (/home/ubuntu/dracos/crates/dracfont-gui)
+   Compiling dracshot-gui v0.1.0 (/home/ubuntu/dracos/crates/dracshot-gui)
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+   Compiling dracdisk-gui v0.1.0 (/home/ubuntu/dracos/crates/dracdisk-gui)
+   Compiling dracarchive-gui v0.1.0 (/home/ubuntu/dracos/crates/dracarchive-gui)
+   Compiling drackey-gui v0.1.0 (/home/ubuntu/dracos/crates/drackey-gui)
+   Compiling dracnet-gui v0.1.0 (/home/ubuntu/dracos/crates/dracnet-gui)
+   Compiling draccal-gui v0.1.0 (/home/ubuntu/dracos/crates/draccal-gui)
+   Compiling dracnotify v0.1.0 (/home/ubuntu/dracos/crates/dracnotify)
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+warning: unnecessary `unsafe` block
+   --> crates/dracdo/src/sys.rs:646:22
+    |
+646 |             let rc = unsafe { libc_pipe(fds.as_mut_ptr()) };
+    |                      ^^^^^^ unnecessary `unsafe` block
+    |
+    = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+   --> crates/dracdo/src/sys.rs:659:18
+    |
+659 | ...   let wn = unsafe { libc_write(w, msg.as_ptr() as *const c_void, ms...
+    |                ^^^^^^ unnecessary `unsafe` block
+
+warning: unnecessary `unsafe` block
+   --> crates/dracdo/src/sys.rs:662:18
+    |
+662 | ...   let rn = unsafe { libc_read(fds[0], rbuf.as_mut_ptr() as *mut c_v...
+    |                ^^^^^^ unnecessary `unsafe` block
+
+warning: unnecessary `unsafe` block
+   --> crates/dracdo/src/sys.rs:689:30
+    |
+689 |         assert_eq!(cred.uid, unsafe { libc_getuid() });
+    |                              ^^^^^^ unnecessary `unsafe` block
+
+warning: `dracdo` (lib test) generated 4 warnings
+warning: unnecessary `unsafe` block
+   --> crates/dracinit/src/sys.rs:704:30
+    |
+704 |         assert_eq!(cred.uid, unsafe { libc_getuid() });
+    |                              ^^^^^^ unnecessary `unsafe` block
+    |
+    = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+   --> crates/dracinit/src/sys.rs:706:30
+    |
+706 |         assert_eq!(cred.uid, unsafe { libc_getuid() });
+    |                              ^^^^^^ unnecessary `unsafe` block
+
+warning: `dracinit` (lib test) generated 2 warnings
+warning: constant `GOOD` is never used
+   --> crates/dracpol/src/lib.rs:298:11
+    |
+298 |     const GOOD: &str = "reboot %wheel auth\nshutdown %wheel auth\npower...
+    |           ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `dracpol` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12m 38s
+     Running unittests src/lib.rs (target/debug/build/drac-coreutils/155d699beae11dbf/out/drac_coreutils-155d699beae11dbf)
+
+running 19 tests
+test file::tests::days_from_civil_matches_epoch ... ok
+test file::tests::parse_date_epoch_and_iso ... ok
+test file::tests::parse_touch_time_forms ... ok
+test grep::tests::fixed_matcher_case_insensitive ... ok
+test grep::tests::fold_pattern_letters_and_ranges ... ok
+test hash::tests::sha256_vectors ... ok
+test hash::tests::md5_vectors ... ok
+test hash::tests::sum_line_parses ... ok
+test misc::tests::printf_float_formats ... ok
+test misc::tests::sleep_durations ... ok
+test path::tests::strip_slashes ... ok
+test system::tests::human_sizes ... ok
+test system::tests::relative_paths ... ok
+test text::tests::key_spec_parse ... ok
+test text::tests::leading_number_parses ... ok
+test text::tests::ranges_parse ... ok
+test text::tests::tr_set_expands ... ok
+test text::tests::wc_counts_lines_words_bytes ... ok
+test text::tests::wc_max_line ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/drac-coreutils.rs (target/debug/build/drac-coreutils/7d6728d67241b672/out/drac_coreutils-7d6728d67241b672)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/coreutils_tests.rs (target/debug/build/drac-coreutils/5737aa8165bede92/out/coreutils_tests-5737aa8165bede92)
+
+running 28 tests
+test cat_numbers_and_squeezes ... ok
+test basename_dirname ... ok
+test cut_fields_and_chars ... ok
+test chmod_octal_symbolic_reference ... ok
+test date_formats_and_parse ... ok
+test env_printenv_sleep_yes ... ok
+test df_du_free_smoke ... ok
+test grep_modes ... ok
+test grep_word_and_only_matching ... ok
+test file_ops_roundtrip ... ok
+test hostname_prints ... ok
+test head_tail_wc ... ok
+test id_basics ... ok
+test ls_blocks_and_basename_zero ... ok
+test mktemp_creates ... ok
+test ls_lists_and_longs ... ok
+test readlink_realpath ... ok
+test seq_forms ... ok
+test sort_numeric_unique_and_keys ... ok
+test sums_and_check ... ok
+test sync_clear_tty ... ok
+test tee_writes_file_and_stdout ... ok
+test tr_translate_delete_squeeze ... ok
+test uname_fields ... ok
+test uniq_counts_and_filters ... ok
+test unknown_applet_fails ... ok
+test yes_stops_on_broken_pipe ... ok
+test ps_lists_processes ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.79s
+
+     Running unittests src/lib.rs (target/debug/build/dracaccount/53cc73c6cb420f92/out/dracaccount-53cc73c6cb420f92)
+
+running 17 tests
+test tests::crypt_round_trip ... ok
+test tests::db_add_user_rejections ... ok
+test tests::db_groups ... ok
+test tests::db_add_user_and_save_round_trip ... ok
+test tests::db_lock_is_exclusive ... ok
+test tests::db_remove_user_cleans_up ... ok
+test tests::db_lock_and_unlock ... ok
+test tests::group_parses_and_renders ... ok
+test tests::db_rename_user ... ok
+test tests::names_validated ... ok
+test tests::passwd_malformed_rejected ... ok
+test tests::passwd_parses_and_renders ... ok
+test tests::password_policy ... ok
+test tests::open_flag_values_match_kernel_abi ... ok
+test tests::password_policy_custom_minlen ... ok
+test tests::shadow_malformed_rejected ... ok
+test tests::shadow_parses_and_renders ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/fuzz_parsers.rs (target/debug/build/dracaccount/990ab50db706be9d/out/fuzz_parsers-990ab50db706be9d)
+
+running 4 tests
+test fuzz_name_and_policy ... ok
+test fuzz_passwd_parser ... ok
+test fuzz_group_parser ... ok
+test fuzz_shadow_parser ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running unittests src/lib.rs (target/debug/build/dracarchive-gui/5988762b5e8327dc/out/dracarchive_gui-5988762b5e8327dc)
+
+running 12 tests
+test tests::extract_entries_rejects_traversal_and_escaping_symlink ... ok
+test tests::extract_all_round_trips_bytes_modes_and_symlink ... ok
+test tests::extract_keys_need_a_destination ... ok
+test tests::extract_selected_writes_one_file_only ... ok
+test tests::frame_pixels_bar_title_rows_selected_footer ... ok
+test tests::human_size_formats ... ok
+test tests::open_empty_tar ... ok
+test tests::open_fixture_lists_entries_with_sizes ... ok
+test tests::frame_error_line_shows ... ok
+test tests::selection_clamps_and_paging_follows ... ok
+test tests::traversal_and_bad_checksum_archives_rejected ... ok
+test tests::render_at_guest_size_completes ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.21s
+
+     Running unittests src/main.rs (target/debug/build/dracarchive-gui/b514cb7795dd9a0f/out/dracarchive_gui-b514cb7795dd9a0f)
+
+running 4 tests
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_extract_keys ... ok
+test live::tests::key_map_navigation_keys ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracbackup-gui/56171c055bc58728/out/dracbackup_gui-56171c055bc58728)
+
+running 12 tests
+test tests::create_stub_names_the_privileged_path ... ok
+test tests::delete_stub_names_the_snapshot ... ok
+test tests::info_line_counts_snapshots ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_on_a_non_btrfs_dir_errors_honestly ... ok
+test tests::readonly_flag_renders_yes_and_no ... ok
+test tests::empty_snapshot_list_renders_cleanly ... ok
+test tests::restore_stub_names_the_snapshot_and_the_privileged_path ... ok
+test tests::row_fields_come_from_the_subvolume ... ok
+test tests::rows_are_snapshots_only_sorted_by_name ... ok
+test tests::stubs_with_no_selection_say_so ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.89s
+
+     Running unittests src/main.rs (target/debug/build/dracbackup-gui/05be55609a88ba3e/out/dracbackup_gui-05be55609a88ba3e)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_restore_delete_create ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracbox/7d55074dde273f5d/out/dracbox-7d55074dde273f5d)
+
+running 13 tests
+test seccomp::tests::all_ret_instructions_return_the_immediate ... ok
+test seccomp::tests::allowlist_covers_the_basics ... ok
+test seccomp::tests::allowlist_has_no_denied_syscall ... ok
+test seccomp::tests::arm_allowlist_includes_llseek ... ok
+test seccomp::tests::clone_block_checks_namespace_bits ... ok
+test seccomp::tests::filter_ends_with_default_deny ... ok
+test seccomp::tests::filter_starts_with_arch_check ... ok
+test tests::audit_detail_never_contains_argv ... ok
+test tests::outcome_exit_status ... ok
+test tests::run_ro_root_and_net_none ... ignored
+test tests::run_sees_inner_root_and_pid_one ... ignored
+test tests::run_rejects_empty_command ... ok
+test tests::seccomp_filter_live_in_forked_child ... ok
+
+test result: ok. 11 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 1.90s
+
+     Running unittests src/main.rs (target/debug/build/dracbox/436b9d3abcc8c67d/out/dracbox-436b9d3abcc8c67d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/dracbuild/489bbc7db3dfb62c/out/dracbuild-489bbc7db3dfb62c)
+
+running 1 test
+test tests::targets_cover_all_five_plan_targets ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/draccal-gui/76c9df531de2231f/out/draccal_gui-76c9df531de2231f)
+
+running 17 tests
+test tests::add_stub_names_the_text_entry_flow_and_writes_nothing ... ok
+test tests::civil_from_days_round_trips_days_from_civil ... ok
+test tests::days_in_month_february_leap_and_common ... ok
+test tests::add_event_round_trips_through_the_file ... ok
+test tests::keys_move_and_clamp_with_month_rollover ... ok
+test tests::load_events_missing_file_is_empty ... ok
+test tests::load_events_reads_events_and_counts_malformed ... ok
+test tests::escaping_round_trips_tab_newline_and_backslash ... ok
+test tests::month_grid_february_2024_leap ... ok
+test tests::month_grid_shape_december_2026 ... ok
+test tests::page_keys_change_month_and_clamp_the_day ... ok
+test tests::render_empty_day_says_no_events ... ok
+test tests::render_draws_grid_event_markers_and_event_rows ... ok
+test tests::today_key_jumps_to_today ... ok
+test tests::viewer_load_counts_malformed_lines_in_status ... ok
+test tests::weekday_of_known_dates ... ok
+test tests::render_event_rows_show_the_selected_day ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.61s
+
+     Running unittests src/main.rs (target/debug/build/draccal-gui/1daa13d9005a29ea/out/draccal_gui-1daa13d9005a29ea)
+
+running 4 tests
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_today_and_add ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (target/debug/build/draccalc-gui/5b50209a059871a9/out/draccalc_gui-5b50209a059871a9)
+
+running 18 tests
+test tests::button_at_maps_every_cell_and_gaps ... ok
+test tests::eval_errors_are_honest ... ok
+test tests::eval_overflow_is_not_finite ... ok
+test tests::eval_parentheses_and_unary ... ok
+test tests::eval_power_right_associative ... ok
+test tests::eval_precedence ... ok
+test tests::eval_remainder_and_decimals ... ok
+test tests::format_result_trims ... ok
+test tests::frame_pixels_bar_display_equals_button ... ok
+test tests::frame_error_line_shows ... ok
+test tests::state_clear_and_backspace ... ok
+test tests::state_digit_after_equals_starts_fresh ... ok
+test tests::state_division_by_zero_error_then_recovery ... ok
+test tests::state_dot_guards_and_negate ... ok
+test tests::state_empty_equals_is_a_noop ... ok
+test tests::state_operator_continues_from_result ... ok
+test tests::state_operator_correction_replaces ... ok
+test tests::render_at_guest_size_completes ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.70s
+
+     Running unittests src/main.rs (target/debug/build/draccalc-gui/3610762072468083/out/draccalc_gui-3610762072468083)
+
+running 8 tests
+test live::tests::key_map_backspace_and_clear ... ok
+test live::tests::key_map_digits_and_dot ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_keypad_digits_have_empty_utf8 ... ok
+test live::tests::key_map_keypad_syms_need_no_shift ... ok
+test live::tests::key_map_operators_from_utf8 ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_return_and_equals_evaluate ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracclip-gui/d9ccfd57a659791a/out/dracclip_gui-d9ccfd57a659791a)
+
+running 16 tests
+test tests::append_round_trips_a_body_with_tab_and_newline ... ok
+test tests::clear_empties_the_file ... ok
+test tests::clear_stub_names_the_count_and_writes_nothing ... ok
+test tests::copy_stub_names_the_entry_and_the_missing_path ... ok
+test tests::copy_with_no_selection_says_so ... ok
+test tests::decode_rejects_bad_escapes_and_wrong_field_counts ... ok
+test tests::default_history_path_is_under_home ... ok
+test tests::escape_round_trips_backslash_and_cr ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_reads_three_and_skips_the_malformed_line ... ok
+test tests::missing_history_file_is_empty_not_an_error ... ok
+test tests::cap_evicts_the_oldest_at_fifty_one ... ok
+test tests::time_format_is_utc_hh_mm_ss ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+test tests::visible_text_shows_only_the_first_line_of_the_multiline_entry ... ok
+test tests::visible_text_truncates_the_long_entry ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.12s
+
+     Running unittests src/main.rs (target/debug/build/dracclip-gui/a3b8e1aac6ad3bf2/out/dracclip_gui-a3b8e1aac6ad3bf2)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_copy_and_clear ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/draccontacts-gui/de77064c2a10aa5a/out/draccontacts_gui-de77064c2a10aa5a)
+
+running 18 tests
+test tests::decode_rejects_wrong_field_count_and_bad_escape ... ok
+test tests::add_stub_names_contact_and_text_entry_flow ... ok
+test tests::delete_missing_name_is_a_noop ... ok
+test tests::delete_stub_names_contact_and_confirmation_and_writes_nothing ... ok
+test tests::escape_unescape_round_trip ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::delete_removes_row_and_file_rereads_without_it ... ok
+test tests::load_missing_file_is_empty_not_a_crash ... ok
+test tests::load_reads_three_and_skips_one_malformed ... ok
+test tests::save_round_trips_a_tab_in_the_org ... ok
+test tests::search_empty_query_returns_all ... ok
+test tests::search_matches_email_case_insensitively ... ok
+test tests::search_matches_name_case_insensitively ... ok
+test tests::search_matches_org ... ok
+test tests::search_matches_phone ... ok
+test tests::store_wraps_the_free_functions ... ok
+test tests::stubs_with_no_selection_say_so ... ok
+test tests::render_draws_header_rows_and_footer ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.38s
+
+     Running unittests src/main.rs (target/debug/build/draccontacts-gui/0dfc503575a53274/out/draccontacts_gui-0dfc503575a53274)
+
+running 4 tests
+test live::tests::key_map_add_and_delete ... ok
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracdesk/b5c50a2936ed7639/out/dracdesk-b5c50a2936ed7639)
+
+running 44 tests
+test tests::apply_key_escape_closes_and_clears ... ok
+test tests::apply_key_escape_closes_side_panel_first ... ok
+test tests::apply_key_f2_f3_toggle_and_switch_panels ... ok
+test tests::apply_key_keys_dropped_while_side_panel_open ... ok
+test tests::apply_key_side_keys_ignored_when_launcher_closed ... ok
+test tests::apply_key_return_launches_first_match ... ok
+test tests::apply_key_types_and_filters_when_open ... ok
+test tests::apply_key_workspace_only_when_closed ... ok
+test tests::clock_format_is_hh_mm ... ok
+test tests::clock_known_epochs ... ok
+test tests::clock_zone_from_env ... ok
+test tests::fixture_apps_five_with_one_skipped ... ok
+test tests::icon_for_app_icon_field_wins_when_known ... ok
+test tests::icon_for_app_maps_all_fixture_apps ... ok
+test tests::icon_for_app_unknown_app_returns_none ... ok
+test tests::launch_app_spawns_and_fails_honestly ... ok
+test tests::desktop_frame_pixels ... ok
+test tests::launcher_filtered_frame_hides_non_matches ... ok
+test tests::launcher_frame_never_paints_side_panel ... ok
+test tests::list_apps_missing_dir_is_honest ... ok
+test tests::list_apps_sorts_and_skips ... ok
+test tests::notif_add_lists_newest_first ... ok
+test tests::notif_age_text_bands ... ok
+test tests::notif_cap_evicts_oldest ... ok
+test tests::notif_dismiss_removes_and_unknown_is_noop ... ok
+test tests::launcher_frame_pixels ... ok
+test tests::notif_empty_frame_shows_empty_state ... ok
+test tests::notif_store_round_trip ... ok
+test tests::notif_frame_pixels ... ok
+test tests::panel_frame_pixels ... ok
+test tests::parse_desktop_rejects_missing_keys ... ok
+test tests::parse_desktop_valid_and_icon ... ok
+test tests::probe_brightness_present_and_absent ... ok
+test tests::probe_wifi_no_device_is_unavailable ... ok
+test tests::probe_wifi_reads_operstate ... ok
+test tests::qs_fixture_states ... ok
+test tests::panels_render_at_guest_size ... ok
+test tests::qs_frame_pixels ... ok
+test tests::search_filter_matches ... ok
+test tests::seed_fixtures_fills_centre_and_qs ... ok
+test tests::split_exec_words_and_field_codes ... ok
+test tests::truncate_str_caps_length ... ok
+test tests::workspace_switch_and_reject ... ok
+test tests::render_at_guest_size_completes ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.48s
+
+     Running unittests src/main.rs (target/debug/build/dracdesk/b6a89568461aa6ae/out/dracdesk-b6a89568461aa6ae)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracdev/8f030e470d997ccd/out/dracdev-8f030e470d997ccd)
+
+running 14 tests
+test tests::coldplug_missing_sys_root_is_error_not_panic ... ok
+test tests::coldplug_skips_malformed_entries_without_mknod ... ok
+test tests::makedev_split_dev_round_trip ... ok
+test tests::node_mode_world_accessible_devices ... ok
+test tests::parse_action_from_first_field_when_key_missing ... ok
+test tests::parse_add_uevent ... ok
+test tests::parse_char_uevent_subsystem_not_block ... ok
+test tests::parse_malformed_rejected ... ok
+test tests::parse_remove_and_change ... ok
+test tests::devname_validation ... ok
+test tests::standard_links_created_and_idempotent ... ok
+test tests::standard_links_replace_stale_entries ... ok
+test tests::uevent_file_shape ... ok
+test tests::poll_readable_timeout_and_wakeup ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running unittests src/main.rs (target/debug/build/dracdev/c9eec5f937497e6d/out/dracdev-c9eec5f937497e6d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/live.rs (target/debug/build/dracdev/604777150bbe7519/out/live-604777150bbe7519)
+
+running 3 tests
+test coldplug_creates_real_nodes ... ignored
+test coldplug_node_modes ... ignored
+test uevent_listener_add_remove ... ignored
+
+test result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracdisk/a43af6ea48c915cd/out/dracdisk-a43af6ea48c915cd)
+
+running 76 tests
+test gpt::tests::gpt_write_4096_sectors ... ok
+test gpt::tests::gpt_write_rejects_bad_entries ... ok
+test gpt::tests::gpt_write_round_trip ... ok
+test json::tests::rejects_bad_input ... ok
+test json::tests::scalars_and_containers ... ok
+test json::tests::string_or_number_u64 ... ok
+test luks::tests::key_file_mode_check ... ok
+test luks::tests::mapper_name_validation ... ok
+test luks::tests::parse_valid_header ... ok
+test luks::tests::rejects_bad_json ... ok
+test luks::tests::rejects_bad_magic ... ok
+test luks::tests::rejects_bad_version ... ok
+test luks::tests::rejects_checksum_mismatch ... ok
+test luks::tests::rejects_nonzero_hdr_offset ... ok
+test gpt::tests::gpt_write_random_entries_round_trip ... ok
+test luks::tests::rejects_secondary_magic ... ok
+test mbr::tests::chs_vectors ... ok
+test mbr::tests::mbr_rejects_overlap_and_too_many ... ok
+test mbr::tests::mbr_round_trip ... ok
+test mbr::tests::protective_mbr_shape ... ok
+test ops::tests::check_device_path_allows_dev_root_itself ... ok
+test ops::tests::fallback_tool_dirs_are_the_fhs_system_dirs ... ok
+test ops::tests::find_tool_searches_given_dirs_in_order ... ok
+test luks::tests::rejects_truncated_header ... ok
+test ops::tests::guard_accepts_unmounted_regular_file_under_test_dev_root ... ok
+test ops::tests::fsck_rejects_repair_on_mounted ... ok
+test ops::tests::guard_rejects_dotdot_escape ... ok
+test ops::tests::guard_rejects_mounted_device ... ok
+test ops::tests::guard_rejects_non_block_under_real_dev_root ... ok
+test ops::tests::guard_rejects_outside_dev_root ... ok
+test ops::tests::guard_rejects_relative_path ... ok
+test ops::tests::mkfs_rejects_unknown_type ... ok
+test ops::tests::mkfs_requires_force ... ok
+test ops::tests::mount_for_device_finds_exact_match ... ok
+test ops::tests::populate_blkid_cache_errors_when_nothing_was_cached ... ok
+test ops::tests::populate_blkid_cache_propagates_a_hard_blkid_failure ... ok
+test ops::tests::umount_rejects_not_mounted ... ok
+test quota::tests::dqblk_layout_matches_uapi ... ok
+test quota::tests::dqinfo_layout_matches_uapi ... ok
+test quota::tests::fs_quota_stat_layout_matches_uapi ... ok
+test quota::tests::grace_to_set_repairs_zero_grace_only ... ok
+test quota::tests::mount_has_option_matches_exact ... ok
+test quota::tests::parse_quota_type_accepts_forms ... ok
+test quota::tests::parse_quota_types_defaults_to_both ... ok
+test quota::tests::qcmd_encoding_matches_kernel ... ok
+test quota::tests::quota_is_on_needs_option_and_enfd ... ok
+test quota::tests::quota_state_reads_fabricated_mounts ... ok
+test quota::tests::resolve_id_numeric_and_names ... ok
+test quota::tests::v2_initial_file_matches_kernel ... ok
+test quota::tests::xgetqstat_encoding_matches_kernel ... ok
+test ops::tests::populate_blkid_cache_writes_world_readable_cache ... ok
+test snapshot::tests::get_subvol_info_layout ... ok
+test snapshot::tests::get_subvol_info_rejects_non_btrfs ... ok
+test snapshot::tests::ioctl_failed_convention ... ok
+test snapshot::tests::ioctl_numbers_match_kernel_encoding ... ok
+test snapshot::tests::mounted_subvol_guard_reads_subvolid ... ok
+test snapshot::tests::snapshot_name_validation ... ok
+test snapshot::tests::split_dest_validation ... ok
+test snapshot::tests::statfs_layout ... ok
+test snapshot::tests::uuid_string_format ... ok
+test snapshot::tests::vol_args_v2_layout ... ok
+test snapshot::tests::vol_args_v2_name_round_trip ... ok
+test tui::tests::dev_row_labels_show_size_and_partitions ... ok
+test tui::tests::format_name_matches_is_exact_after_trim ... ok
+test tui::tests::mountpoint_default_is_under_mnt ... ok
+test tui::tests::privilege_refusal_matches_uid ... ok
+test tui::tests::snapshot_row_shows_gen_and_flags ... ok
+test tui::tests::valid_fstype_accepts_only_known_types ... ok
+test tui::tests::wrap_line_wraps_on_words_and_splits_long_words ... ok
+test tui::tests::zram_view_lines_cover_status_and_quotas ... ok
+test zram::tests::in_swaps_matches_device_forms ... ok
+test zram::tests::mem_total_parses_meminfo ... ok
+test zram::tests::parse_size_percent_uses_mem_total ... ok
+test zram::tests::parse_size_plain_and_suffixes ... ok
+test zram::tests::status_data_reads_fabricated_sysfs ... ok
+test sha256::tests::vectors ... ok
+
+test result: ok. 76 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+     Running unittests src/main.rs (target/debug/build/dracdisk/5cb30256c06ce821/out/dracdisk-5cb30256c06ce821)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/disk_tests.rs (target/debug/build/dracdisk/eb8df5021e147f0e/out/disk_tests-eb8df5021e147f0e)
+
+running 10 tests
+test crc32_known_vector_and_reference_agree ... ok
+test detect_table_routes_mbr_and_gpt ... ok
+test gpt_parses_crafted_image ... ok
+test gpt_rejects_corruption ... ok
+test guid_round_trip ... ok
+test human_size_formats ... ok
+test mbr_parses_crafted_sector ... ok
+test mounts_and_filesystems_parse ... ok
+test sysfs_lists_fabricated_tree ... ok
+test cli_end_to_end_on_crafted_files ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/fuzz_parsers.rs (target/debug/build/dracdisk/2bb2338ad01c8b40/out/fuzz_parsers-2bb2338ad01c8b40)
+
+running 5 tests
+test fuzz_gpt_never_panics ... ok
+test fuzz_json_never_panics ... ok
+test fuzz_detect_table_never_panics ... ok
+test fuzz_mbr_never_panics ... ok
+test fuzz_luks2_never_panics ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.11s
+
+     Running tests/gpt_write_tests.rs (target/debug/build/dracdisk/e1cb804c5718d1c7/out/gpt_write_tests-e1cb804c5718d1c7)
+
+running 2 tests
+test mbr_writer_matches_sfdisk ... ok
+test gpt_writer_matches_sgdisk_byte_for_byte ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+
+     Running tests/luks_tests.rs (target/debug/build/dracdisk/40c74c87956f92a2/out/luks_tests-40c74c87956f92a2)
+
+running 14 tests
+test close_rejects_missing_mapper ... ok
+test close_rejects_mounted_mapper ... ok
+test dump_parses_crafted_image ... ok
+test dump_rejects_non_luks_file ... ok
+test dump_rejects_truncated_file ... ok
+test close_argv ... ok
+test format_rejects_mounted_device ... ok
+test format_rejects_outside_dev_root ... ok
+test format_rejects_world_readable_key_file ... ok
+test format_requires_force ... ok
+test format_argv_and_is_luks_check ... ok
+test open_rejects_bad_names ... ok
+test open_argv ... ok
+test open_rejects_existing_mapper ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/ops_tests.rs (target/debug/build/dracdisk/0255075e024f2dd1/out/ops_tests-0255075e024f2dd1)
+
+running 20 tests
+test detect_ambiguous_signatures_names_both_types ... ok
+test detect_no_signature_still_reports_no_signature ... ok
+test fsck_readonly_allowed_on_mounted ... ok
+test fsck_detects_type_via_blkid ... ok
+test fsck_repair_on_mounted_refuses ... ok
+test fsck_readonly_and_repair_argv ... ok
+test mkfs_ext4_force_with_label_calls_tool ... ok
+test mkfs_all_types_argv ... ok
+test mkfs_on_mounted_device_refuses ... ok
+test mkfs_outside_dev_root_refuses ... ok
+test mkfs_tool_failure_propagates ... ok
+test mkfs_without_force_refuses_and_does_not_call_tool ... ok
+test mount_already_mounted_refuses ... ok
+test mount_missing_mountpoint_refuses ... ok
+test mount_with_type_and_options_calls_tool ... ok
+test resize_btrfs_needs_mount_and_uses_mountpoint ... ok
+test resize_ext4_offline_calls_resize2fs ... ok
+test resize_xfs_uses_mountpoint ... ok
+test umount_not_mounted_refuses ... ok
+test umount_by_device_and_by_dir ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/quota_tests.rs (target/debug/build/dracdisk/0680176d51fff6da/out/quota_tests-0680176d51fff6da)
+
+running 10 tests
+test quota_on_refuses_non_ext4 ... ok
+test quota_off_refuses_non_ext4 ... ok
+test quota_on_unknown_type_errors ... ok
+test quota_on_refuses_unmounted_device ... ok
+test quota_report_refuses_unmounted_device ... ok
+test quota_report_on_host_root_when_ext4 ... ok
+test quota_report_unknown_user_errors ... ok
+test quota_set_refuses_when_quotas_not_on ... ok
+test quota_set_rejects_non_numeric_limits ... ok
+test quota_set_rejects_unknown_type ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/snapshot_tests.rs (target/debug/build/dracdisk/e2b6290124796ebe/out/snapshot_tests-e2b6290124796ebe)
+
+running 9 tests
+test create_checks_source_before_dest ... ok
+test create_rejects_non_btrfs_source ... ok
+test create_rejects_relative_paths ... ok
+test delete_rejects_non_btrfs_with_force ... ok
+test delete_requires_force ... ok
+test list_rejects_non_btrfs_dir ... ok
+test rollback_rejects_non_btrfs_with_force ... ok
+test rollback_requires_force ... ok
+test unknown_snapshot_subcommand ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/zram_tests.rs (target/debug/build/dracdisk/6dfd5e074d8269be/out/zram_tests-6dfd5e074d8269be)
+
+running 9 tests
+test zram_missing_device_errors ... ok
+test zram_bad_size_errors ... ok
+test zram_off_swaps_off_and_resets ... ok
+test zram_off_without_active_swap_skips_swapoff ... ok
+test zram_refuses_when_already_configured ... ok
+test zram_percent_uses_mem_total ... ok
+test zram_size_writes_disksize_and_enables_swap ... ok
+test zram_status_reports_attrs ... ok
+test zram_status_when_off ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running unittests src/lib.rs (target/debug/build/dracdisk-gui/eeccbed0646ef0ff/out/dracdisk_gui-eeccbed0646ef0ff)
+
+running 12 tests
+test tests::footer_labels_format_stub ... ok
+test tests::format_with_no_row_selected ... ok
+test tests::format_key_is_an_honest_stub_that_writes_nothing ... ok
+test tests::frame_renders_load_error_in_accent ... ok
+test tests::frame_pixels_bar_title_header_rows ... ok
+test tests::load_error_on_missing_sysfs ... ok
+test tests::load_reads_devices_partitions_and_mounts ... ok
+test tests::info_line_names_counts ... ok
+test tests::missing_mounts_still_lists_devices ... ok
+test tests::rows_are_devices_then_indented_partitions_with_mounts ... ok
+test tests::selection_clamps_and_pages ... ok
+test tests::size_less_device_is_skipped ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.68s
+
+     Running unittests src/main.rs (target/debug/build/dracdisk-gui/b1d0aa1af300bbc8/out/dracdisk_gui-b1d0aa1af300bbc8)
+
+running 4 tests
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_format_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_arrows_and_pages ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/dracdo/bf24c2611a8ae3f9/out/dracdo-bf24c2611a8ae3f9)
+
+running 11 tests
+test sys::tests::cmsg_arithmetic ... ok
+test sys::tests::frame_round_trip ... ok
+test tests::args_match_rules ... ok
+test tests::default_policy_parses_and_denies ... ok
+test tests::env_scrub ... ok
+test tests::glob_match_basics ... ok
+test tests::parse_policy ... ok
+test tests::parse_policy_rejects_malformed ... ok
+test sys::tests::socketpair_fd_passing_round_trip ... ok
+test tests::password_round_trip ... ok
+test tests::request_round_trip ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/bin/dracdo.rs (target/debug/build/dracdo/c551c3317c99609c/out/dracdo-c551c3317c99609c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dracdod.rs (target/debug/build/dracdo/2a1134655bd27168/out/dracdod-2a1134655bd27168)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_policy.rs (target/debug/build/dracdo/645d7cc82ebf08a8/out/fuzz_policy-645d7cc82ebf08a8)
+
+running 3 tests
+test fuzz_password_decoder ... ok
+test fuzz_request_decoder ... ok
+test fuzz_policy_parser ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/lib.rs (target/debug/build/dracedit/7914f8f3a98a0eb6/out/dracedit-7914f8f3a98a0eb6)
+
+running 12 tests
+test tests::binary_refused ... ok
+test tests::cursor_movement_clamps ... ok
+test tests::editing_ops_and_undo ... ok
+test tests::changed_on_disk_refuses_save ... ok
+test tests::empty_and_new_file ... ok
+test tests::read_only_refuses_save_and_edits ... ok
+test tests::save_as_moves_buffer_and_preserves_mode ... ok
+test tests::save_as_to_read_only_target_refused ... ok
+test tests::search_forward_backward_wraps ... ok
+test tests::load_and_save_round_trip ... ok
+test tests::undo_is_bounded ... ok
+test tests::trailing_newline_and_crlf_normalised ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/bin/dracedit.rs (target/debug/build/dracedit/854f464721d94767/out/dracedit-854f464721d94767)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracedit-gui/84d803089f9ea30e/out/dracedit_gui-84d803089f9ea30e)
+
+running 13 tests
+test tests::edit_keys_are_refused_on_a_read_only_file ... ok
+test tests::cursor_clamps_at_buffer_ends ... ok
+test tests::frame_pixels_bar_title_text_cursor ... ok
+test tests::open_binary_file_is_refused ... ok
+test tests::open_missing_file_is_an_empty_buffer ... ok
+test tests::open_text_file_loads_content ... ok
+test tests::page_keys_move_the_view ... ok
+test tests::frame_read_only_banner_shows ... ok
+test tests::save_refuses_a_read_only_file ... ok
+test tests::save_refuses_after_an_external_edit ... ok
+test tests::type_and_save_round_trips_through_the_real_file ... ok
+test tests::undo_restores_the_previous_text ... ok
+test tests::render_at_guest_size_completes ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.56s
+
+     Running unittests src/main.rs (target/debug/build/dracedit-gui/b6f8bff8b997d4d1/out/dracedit_gui-b6f8bff8b997d4d1)
+
+running 6 tests
+test live::tests::key_map_ctrl_s_saves_and_ctrl_z_undoes ... ok
+test live::tests::key_map_ctrl_other_letters_are_ignored ... ok
+test live::tests::key_map_enter_and_navigation ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_printable_chars_type ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracfm-gui/181b68bc04f72d6d/out/dracfm_gui-181b68bc04f72d6d)
+
+running 18 tests
+test tests::apply_key_drives_navigation ... ok
+test tests::enter_broken_symlink_stays_put ... ok
+test tests::enter_dir_and_parent_round_trip ... ok
+test tests::enter_file_stays_put_with_status ... ok
+test tests::enter_symlink_to_dir_follows ... ok
+test tests::frame_empty_dir_shows_empty_state ... ok
+test tests::frame_missing_dir_shows_error ... ok
+test tests::hidden_files_hidden_by_default_shown_on_toggle ... ok
+test tests::load_lists_dirs_first_then_names ... ok
+test tests::missing_dir_is_an_honest_error ... ok
+test tests::parent_at_root_stays_put ... ok
+test tests::render_at_guest_size_completes ... ok
+test tests::frame_pixels_bar_title_selected_row ... ok
+test tests::sort_by_size_orders_largest_first ... ok
+test tests::sort_cycle_round_trips_and_reloads ... ok
+test tests::selection_clamps_at_both_ends ... ok
+test tests::type_labels_are_honest ... ok
+test tests::truncate_end_keeps_short_strings ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.17s
+
+     Running unittests src/main.rs (target/debug/build/dracfm-gui/97b70bdd13cace8a/out/dracfm_gui-97b70bdd13cace8a)
+
+running 4 tests
+test live::tests::key_map_arrows_return_backspace ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_h_and_s_by_utf8 ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracfm-tui/59b28fa5b4a40b8d/out/dracfm_tui-59b28fa5b4a40b8d)
+
+running 7 tests
+test tests::format_helpers ... ok
+test tests::copy_dir_into_itself_refused ... ok
+test tests::list_sorts_name_dirs_first_and_hides_dotfiles ... ok
+test tests::list_sorts_size_and_time ... ok
+test tests::ops_round_trip ... ok
+test tests::text_detection_and_preview ... ok
+test tests::symlink_loop_detected_and_never_followed ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dracfm-tui.rs (target/debug/build/dracfm-tui/266f11b8839ea75c/out/dracfm_tui-266f11b8839ea75c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracfont-gui/4afb7ffab679bcff/out/dracfont_gui-4afb7ffab679bcff)
+
+running 16 tests
+test tests::blocks_have_12_entries_in_order ... ok
+test tests::family_is_the_file_stem_and_scan_is_one_dir ... ok
+test tests::footer_names_the_tab_toggle_and_the_file_stem_label ... ok
+test tests::glyph_present_false_for_private_use_u_e000 ... ok
+test tests::glyph_present_false_for_unassigned_u0378 ... ok
+test tests::glyph_present_true_for_a ... ok
+test tests::glyph_present_space_has_no_ink ... ok
+test tests::list_fonts_finds_dejavu_sans ... ok
+test tests::keys_move_and_clamp_in_the_grid ... ok
+test tests::missing_dir_is_an_empty_list_not_a_crash ... ok
+test tests::page_home_end_keys_change_block_and_clamp ... ok
+test tests::list_view_keys_move_font_selection_and_reload ... ok
+test tests::render_draws_charmap_grid_and_selected_cell ... ok
+test tests::render_draws_font_list ... ok
+test tests::tab_toggles_the_view ... ok
+test tests::render_leaves_missing_glyph_cells_empty ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.73s
+
+     Running unittests src/main.rs (target/debug/build/dracfont-gui/143098ebbb451c6d/out/dracfont_gui-143098ebbb451c6d)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_toggle_view ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracgreeter/7a13e00570f38648/out/dracgreeter-7a13e00570f38648)
+
+running 11 tests
+test tests::auth_accepts_correct_password ... ok
+test tests::auth_rejects_locked_and_unknown_users ... ok
+test tests::auth_rejects_wrong_password_with_generic_error ... ok
+test tests::dracgreeter_service_exists_in_default_config ... ok
+test tests::read_users_lists_people_only ... ok
+test tests::auth_flood_neither_bypasses_nor_wedges ... ok
+test tests::render_bar_and_background ... ok
+test tests::render_error_line_only_in_error_frame ... ok
+test tests::render_password_dots_grow_with_input ... ok
+test tests::select_wraps_and_clears_error ... ok
+test tests::render_sized_completes_at_guest_sizes ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.87s
+
+     Running unittests src/main.rs (target/debug/build/dracgreeter/e360ed2cccab8df8/out/dracgreeter-e360ed2cccab8df8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracicons/6515822feb1a9e2e/out/dracicons-6515822feb1a9e2e)
+
+running 7 tests
+test tests::cutouts_actually_erase ... ok
+test tests::corners_stay_background_at_64 ... ok
+test tests::names_sorted_unique_and_cover_required_set ... ok
+test tests::render_is_deterministic ... ok
+test tests::every_icon_renders_nonempty_at_64_and_16 ... ok
+test tests::unknown_name_and_bad_size_return_none ... ok
+test tests::small_sizes_still_show_a_glyph ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.26s
+
+     Running unittests src/lib.rs (target/debug/build/dracimage-gui/1cdf1029b56ead54/out/dracimage_gui-1cdf1029b56ead54)
+
+running 14 tests
+test tests::decode_corrupt_bytes_is_an_honest_error ... ok
+test tests::decode_jpeg_dimensions_and_gradient_within_tolerance ... ok
+test tests::decode_png_quadrants_exact ... ok
+test tests::fit_scale_math ... ok
+test tests::frame_error_line_shows ... ok
+test tests::is_image_path_by_extension ... ok
+test tests::next_prev_cycles_siblings_and_wraps ... ok
+test tests::next_resets_zoom_to_fit ... ok
+test tests::open_missing_and_non_image_are_honest_errors ... ok
+test tests::pan_and_rect_are_noops_without_an_image ... ok
+test tests::frame_pixels_bar_title_image ... ok
+test tests::zoom_out_from_fit_goes_to_50 ... ok
+test tests::render_at_guest_size_completes ... ok
+test tests::zoom_steps_and_pan_clamp ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.19s
+
+     Running unittests src/main.rs (target/debug/build/dracimage-gui/a5f7146a01fa9aa0/out/dracimage_gui-a5f7146a01fa9aa0)
+
+running 5 tests
+test live::tests::key_map_arrows_pan ... ok
+test live::tests::key_map_brackets_cycle_siblings ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_zoom_keys ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracinit/7ea0d6e3be4e036d/out/dracinit-7ea0d6e3be4e036d)
+
+running 54 tests
+test cmdline::tests::defaults_for_empty ... ok
+test cmdline::tests::root_and_crypt_root ... ok
+test cmdline::tests::target_and_rescue ... ok
+test cmdline::tests::unknown_keys_ignored ... ok
+test control::tests::client_server_round_trip ... ok
+test control::tests::garbage_request_gets_err_not_a_dispatch ... ok
+test control::tests::missing_socket_reports_clearly ... ok
+test control::tests::parse_rejects_bad_input ... ok
+test control::tests::non_root_peer_is_refused_without_dispatch ... ok
+test control::tests::parse_valid_commands ... ok
+test control::tests::render_command_round_trip ... ok
+test control::tests::reply_round_trips_through_parse ... ok
+test devnodes::tests::ensure_fixes_wrong_mode ... ok
+test devnodes::tests::ensure_in_temp_dir ... ok
+test devnodes::tests::makedev_round_trip ... ok
+test devnodes::tests::table_matches_kernel_defaults ... ok
+test early::tests::already_on_root_direct_disk_boot ... ok
+test devnodes::tests::ensure_replaces_stale_regular_file ... ok
+test early::tests::cryptdevice_forms ... ok
+test early::tests::cryptdevice_rejects_bad_specs ... ok
+test early::tests::read_passphrase_from_a_file ... ok
+test early::tests::resolve_root_rejects_bare_names ... ok
+test early::tests::already_on_root_initramfs_boot_switches ... ok
+test early::tests::root_mount_source_parses_proc_mounts ... ok
+test early::tests::setup_root_without_root_is_an_error ... ok
+test early::tests::resolve_root_uuid_uses_blkid_output ... ok
+test session::tests::create_handoff_dir_is_idempotent ... ok
+test session::tests::idle_expired_cases ... ok
+test session::tests::last_input_path_spelling_is_pinned ... ok
+test session::tests::lock_exec_args_disable_the_timeout ... ok
+test session::tests::read_last_input_round_trip ... ok
+test early::tests::unlock_with_fake_cryptsetup_and_console ... ok
+test session::tests::read_rejects_future_request ... ok
+test session::tests::read_rejects_bad_magic_and_symlink ... ok
+test session::tests::read_rejects_unknown_and_system_users ... ok
+test session::tests::read_rejects_stale_request ... ok
+test session::tests::read_rejects_wrong_owner ... ok
+test session::tests::read_rejects_wrong_mode ... ok
+test session::tests::setup_user_runtime_rejects_system_users ... ok
+test session::tests::write_refuses_bad_user_and_missing_dir ... ok
+test session::tests::setup_user_runtime_creates_dir_and_finds_session_command ... ok
+test sys::tests::bring_up_loopback_live ... ignored
+test sys::tests::ifreq_layout_name_and_flags ... ok
+test sys::tests::peer_cred_reports_our_uid ... ok
+test unit::tests::boot_order_cycle_is_fatal ... ok
+test unit::tests::boot_order_missing_requires_is_fatal ... ok
+test unit::tests::boot_order_missing_wants_is_warning ... ok
+test unit::tests::boot_order_respects_after ... ok
+test unit::tests::parse_errors ... ok
+test unit::tests::parse_full_service ... ok
+test unit::tests::shipped_unit_files_parse ... ok
+test unit::tests::split_words_quoting ... ok
+test unit::tests::unknown_key_is_warning_not_error ... ok
+test session::tests::write_then_read_round_trip_and_consumed ... ok
+
+test result: ok. 53 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running unittests src/bin/dracgetty.rs (target/debug/build/dracinit/c74f6bfa0e490e52/out/dracgetty-c74f6bfa0e490e52)
+
+running 5 tests
+test tests::exec_without_a_program_is_an_error ... ok
+test tests::exec_mode_keeps_program_and_args ... ok
+test tests::no_args_is_an_error ... ok
+test tests::tty_only_is_login_mode ... ok
+test tests::unknown_argument_is_an_error ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dracinit.rs (target/debug/build/dracinit/092ba809a7f2a696/out/dracinit-092ba809a7f2a696)
+
+running 9 tests
+test tests::hostname_file_parsing ... ok
+test tests::prepare_lock_refuses_already_locked_and_missing_unit ... ok
+test tests::ensure_var_run_link_cases ... ok
+test tests::prepare_lock_refuses_no_session ... ok
+test tests::prepare_lock_refuses_other_user_and_system_users ... ok
+test tests::status_description ... ok
+test tests::prepare_lock_rewrites_user_and_exec ... ok
+test tests::sysupgrade_hook_reports_failure ... ok
+test tests::sysupgrade_hook_runs_fake_binary ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/bin/draclogin.rs (target/debug/build/dracinit/8b4af7b4c869f88a/out/draclogin-8b4af7b4c869f88a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dracsession.rs (target/debug/build/dracinit/4d4f1d7726f8beaf/out/dracsession-4d4f1d7726f8beaf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_cmdline.rs (target/debug/build/dracinit/6c103e1ed1ff1a99/out/fuzz_cmdline-6c103e1ed1ff1a99)
+
+running 2 tests
+test fuzz_cryptdevice_never_panics ... ok
+test fuzz_cmdline_never_panics ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/lib.rs (target/debug/build/dracinstall/8fb0023a49db67bd/out/dracinstall-8fb0023a49db67bd)
+
+running 112 tests
+test apply::tests::layout_alongside_uses_free_region_and_keeps_table ... ok
+test apply::tests::layout_bios_mbr_4gib ... ok
+test apply::tests::alongside_partition_offset_counts_existing_entries ... ok
+test apply::tests::layout_json_round_trip ... ok
+test apply::tests::layout_rejects_region_too_small_after_alignment ... ok
+test apply::tests::layout_uefi_encrypted_btrfs ... ok
+test apply::tests::layout_uefi_ext4_8gib_exact_sectors ... ok
+test apply::tests::mount_order_parents_before_children ... ok
+test apply::tests::partition_device_names ... ok
+test apply::tests::type_guid_and_mbr_type_mapping ... ok
+test bootloader::tests::bios_grub_install_args_point_at_the_given_pc_tree ... ok
+test bootloader::tests::cfg_os_without_efi_evidence_is_skipped_not_guessed ... ok
+test bootloader::tests::cfg_plain_root_uses_boot_prefix_and_root_uuid ... ok
+test bootloader::tests::cfg_rejects_cmdline_with_newline_or_comment ... ok
+test bootloader::tests::cfg_rejects_missing_boot_uuid ... ok
+test apply::tests::mounted_check_distinguishes_loop1_from_loop10 ... ok
+test bootloader::tests::cfg_rejects_unsafe_kernel_path ... ok
+test bootloader::tests::cfg_separate_boot_uses_bare_kernel_path_and_boot_uuid ... ok
+test bootloader::tests::cfg_windows_and_vendor_entries_chainload ... ok
+test bootloader::tests::find_kernel_picks_newest_and_matching_initrd ... ok
+test bootloader::tests::find_kernel_without_kernel_is_an_error ... ok
+test bootloader::tests::find_kernel_without_initrd_reports_kernel_only ... ok
+test bootloader::tests::install_dry_run_writes_nothing ... ok
+test bootloader::tests::install_bios_refuses_missing_pc_modules ... ok
+test bootloader::tests::install_refuses_plan_layout_firmware_mismatch ... ok
+test bootloader::tests::install_refuses_encrypted_root_without_initrd ... ok
+test bootloader::tests::install_uefi_refuses_missing_efi_modules ... ok
+test bootloader::tests::read_first_sector_reads_only_512_bytes_of_a_4gib_image ... ok
+test bootloader::tests::read_first_sector_rejects_short_and_missing_files ... ok
+test bootloader::tests::install_uefi_with_fake_mkimage_writes_efi_and_cfg ... ok
+test bootloader::tests::stage_kernel_copies_the_newest_pair ... ok
+test bootloader::tests::stage_kernel_missing_dir_is_an_error ... ok
+test bootloader::tests::stage_kernel_without_initrd_is_an_error ... ok
+test dualboot::tests::dracos_detected_from_root ... ok
+test dualboot::tests::linux_vendor_detected_from_efi_listing ... ok
+test bootloader::tests::stage_kernel_without_kernel_is_an_error ... ok
+test dualboot::tests::mounted_esp_detection_roundtrip ... ok
+test dualboot::tests::mounted_root_detection_roundtrip ... ok
+test dualboot::tests::no_os_release_is_no_detection ... ok
+test dualboot::tests::os_release_ignores_malformed_lines ... ok
+test dualboot::tests::os_release_parses_quoted_and_comments ... ok
+test dualboot::tests::os_release_unescapes_double_quotes ... ok
+test dualboot::tests::os_release_without_boot_is_unknown_not_linux ... ok
+test dualboot::tests::windows_detected_from_efi_listing ... ok
+test fstab::tests::bad_inputs_rejected ... ok
+test fstab::tests::device_fallback_without_uuid ... ok
+test fstab::tests::efi_and_swap_lines ... ok
+test fstab::tests::full_fstab_renders_and_validates ... ok
+test fstab::tests::root_entry_defaults ... ok
+test fstab::tests::validation_catches_missing_root_and_duplicates ... ok
+test install::tests::cmdline_encrypted_root_names_mapper_and_luks_uuid ... ok
+test install::tests::cmdline_encrypted_root_without_luks_uuid_is_an_error ... ok
+test install::tests::cmdline_plain_root_falls_back_to_device_without_uuid ... ok
+test install::tests::cmdline_plain_root_uses_fs_uuid ... ok
+test install::tests::fstab_entries_use_mapper_for_encrypted_root ... ok
+test install::tests::install_dry_run_writes_nothing_but_reports_the_plan ... ok
+test install::tests::install_links_init_and_sh_when_binaries_present ... ok
+test install::tests::install_refuses_dry_run_layout ... ok
+test install::tests::install_refuses_existing_user_and_hand_edited_fstab ... ok
+test install::tests::install_with_fake_dracpkg_writes_config_and_users ... ok
+test log::tests::copy_to_target_is_durable_and_exact ... ok
+test log::tests::log_appends_to_file ... ok
+test log::tests::render_and_parse_roundtrip ... ok
+test log::tests::timestamp_known_values ... ok
+test plan::tests::alongside_too_small_is_rejected ... ok
+test plan::tests::disk_name_rejects_partitions_and_paths ... ok
+test plan::tests::efi_without_efi_partition_is_rejected ... ok
+test plan::tests::encryption_needs_matching_passphrase ... ok
+test plan::tests::guided_defaults_validate ... ok
+test plan::tests::guided_layout_shape_bios_plain ... ok
+test plan::tests::guided_layout_shape_uefi_encrypted ... ok
+test plan::tests::hostname_rules ... ok
+test plan::tests::manual_layout_must_have_root_and_one_fill ... ok
+test plan::tests::reserved_username_and_bad_user_password ... ok
+test plan::tests::root_password_set_without_password_is_layout_valid_but_not_install_valid ... ok
+test plan::tests::small_disk_rejected ... ok
+test plan::tests::timezone_and_locale_rules ... ok
+test plan_json::tests::alongside_and_manual_layouts_parse ... ok
+test plan_json::tests::bad_plan_fields_are_rejected ... ok
+test plan_json::tests::full_plan_round_trips ... ok
+test plan_json::tests::minimal_plan_loads_with_defaults ... ok
+test probe::tests::list_and_probe_fixture ... ok
+test probe::tests::list_disks_skips_pseudo_devices ... ok
+test tui::tests::ctrl_c_quits_from_any_step ... ok
+test tui::tests::disk_enter_empty_refuses_with_message ... ok
+test tui::tests::disk_enter_with_disk_advances_and_esc_returns ... ok
+test tui::tests::disk_selection_clamps ... ok
+test tui::tests::edition_toggle_and_summary_lines ... ok
+test tui::tests::encryption_toggles_and_advances ... ok
+test tui::tests::esc_during_running_install_is_refused ... ok
+test tui::tests::every_step_draws_without_panic_and_shows_its_title ... ok
+test tui::tests::install_refused_returns_to_summary_with_message ... ok
+test tui::tests::install_refused_sets_last_error_for_the_exit_line ... ok
+test tui::tests::layout_cycles_and_advances ... ok
+test tui::tests::layout_fs_defaults_to_ext4 ... ok
+test tui::tests::layout_fs_xfs_in_summary_and_plan ... ok
+test tui::tests::layout_step_draws_both_lists ... ok
+test tui::tests::layout_tab_moves_focus_and_selects_btrfs ... ok
+test tui::tests::progress_events_drive_phases_and_done_moves_to_done_step ... ok
+test tui::tests::progress_failure_shows_error_and_esc_returns_to_summary ... ok
+test tui::tests::q_does_not_quit_mid_flow ... ok
+test tui::tests::summary_enter_requests_install_only_for_erase ... ok
+test tui::tests::summary_to_progress_and_back ... ok
+test tui::tests::to_plan_builds_erase_plan_from_state ... ok
+test tui::tests::to_plan_refuses_alongside_and_short_password ... ok
+test tui::tests::user_backspace_edits_active_field ... ok
+test tui::tests::user_requires_both_fields_then_advances ... ok
+test tui::tests::welcome_draw_shows_intro_and_no_disk_written_warning ... ok
+test tui::tests::welcome_enter_advances_to_disk ... ok
+test tui::tests::welcome_q_and_esc_quit ... ok
+test tui::tests::welcome_unknown_key_ignored ... ok
+test install::tests::install_with_root_password_sets_it ... ok
+
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running unittests src/main.rs (target/debug/build/dracinstall/43c70458acf71433/out/dracinstall-43c70458acf71433)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli_help.rs (target/debug/build/dracinstall/567af848d6dc324d/out/cli_help-567af848d6dc324d)
+
+running 4 tests
+test bare_bootloader_still_refuses_with_exit_two ... ok
+test bootloader_help_exits_zero_and_shows_plan_flag ... ok
+test bootloader_short_help_flag_also_exits_zero ... ok
+test top_level_help_exits_zero_and_lists_bootloader ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/fuzz_parsers.rs (target/debug/build/dracinstall/61903b3197f1aa5a/out/fuzz_parsers-61903b3197f1aa5a)
+
+running 6 tests
+test fuzz_grub_cfg_never_panics_and_never_injects ... ok
+test fuzz_fstab_inputs_never_panics ... ok
+test fuzz_layout_json_never_panics ... ok
+test fuzz_log_lines_never_panics ... ok
+test fuzz_os_release_never_panics ... ok
+test fuzz_plan_json_never_panics ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running unittests src/lib.rs (target/debug/build/drackey/41b5188ffb3ac8eb/out/drackey-41b5188ffb3ac8eb)
+
+running 14 tests
+test crypto::tests::aead_rfc8439_282 ... ok
+test crypto::tests::aead_roundtrip_random_lengths ... ok
+test crypto::tests::chacha20_rfc8439_242 ... ok
+test crypto::tests::hmac_sha256_rfc4231 ... ok
+test crypto::tests::poly1305_rfc8439_252 ... ok
+test crypto::tests::sha256_vectors ... ok
+test tests::derive_key_matches_pbkdf2 ... ok
+test tests::entries_empty_and_unicode ... ok
+test tests::entries_parse_rejects ... ok
+test tests::entries_roundtrip_sorted ... ok
+test tests::key_file_roundtrip_in_tempdir ... ok
+test crypto::tests::pbkdf2_sha256_vectors ... ok
+test tests::vault_roundtrip_and_tamper ... ok
+test tests::reencrypt_keeps_vault_openable_from_password ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.51s
+
+     Running unittests src/bin/drackey.rs (target/debug/build/drackey/1dfe14c973bb7958/out/drackey-1dfe14c973bb7958)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_vault.rs (target/debug/build/drackey/aac4e25d8e4fee34/out/fuzz_vault-aac4e25d8e4fee34)
+
+running 2 tests
+test fuzz_entry_store_bytes ... ok
+test fuzz_vault_bytes ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running unittests src/lib.rs (target/debug/build/drackey-gui/82d4bf5168f721b2/out/drackey_gui-82d4bf5168f721b2)
+
+running 14 tests
+test tests::add_stub_names_the_write_path ... ok
+test tests::delete_stub_names_the_entry ... ok
+test tests::delete_with_no_selection_says_so ... ok
+test tests::corrupt_vault_stays_locked ... ok
+test tests::locked_frame_renders_without_rows ... ok
+test tests::locked_viewer_reports_the_locked_note ... ok
+test tests::missing_vault_file_is_a_shown_error ... ok
+test tests::refresh_on_a_locked_viewer_reports_locked ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::refresh_re_reads_after_a_fixture_change ... ok
+test tests::render_draws_title_header_masked_rows_and_footer ... ok
+test tests::unlock_lists_the_entry_names ... ok
+test tests::values_never_appear_in_visible_text ... ok
+test tests::wrong_key_stays_locked_with_an_error ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 77.02s
+
+     Running unittests src/main.rs (target/debug/build/drackey-gui/860c9632f202a162/out/drackey_gui-860c9632f202a162)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_refresh_add_delete ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/draclock/42a5db053292761b/out/draclock-42a5db053292761b)
+
+running 12 tests
+test tests::auth_rejects_locked_and_unknown_users ... ok
+test tests::auth_rejects_wrong_password_with_generic_error ... ok
+test tests::draclock_service_exists_in_default_config ... ok
+test tests::lock_reason_texts ... ok
+test tests::auth_unlocks_with_correct_password ... ok
+test tests::no_bypass_without_auth ... ok
+test tests::lockout_after_five_failures_then_recovers ... ok
+test tests::render_bar_and_background ... ok
+test tests::render_error_line_only_in_error_frame ... ok
+test tests::render_failed_attempt_count ... ok
+test tests::render_password_dots_grow_with_input ... ok
+test tests::render_sized_completes_at_guest_sizes ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.54s
+
+     Running unittests src/main.rs (target/debug/build/draclock/1db8e56a92fc1041/out/draclock-1db8e56a92fc1041)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/draclog/f32d8c6a5dbe9220/out/draclog-f32d8c6a5dbe9220)
+
+running 18 tests
+test audit::tests::append_refuses_to_extend_corrupt_tail ... ok
+test audit::tests::detail_escaping_round_trips ... ok
+test audit::tests::entry_round_trip_with_escapes ... ok
+test audit::tests::field_validation_rejects_bad_input ... ok
+test audit::tests::second_entry_chains_to_first ... ok
+test audit::tests::split_fields_respects_escaped_pipes ... ok
+test audit::tests::append_verify_round_trip ... ok
+test audit::tests::verify_flags_wrong_mode ... ok
+test sha256::tests::sha256_long_input_matches_chunked ... ok
+test sha256::tests::sha256_vectors ... ok
+test tests::civil_date_known_values ... ok
+test tests::level_parse_case_insensitive ... ok
+test audit::tests::verify_catches_tamper_delete_and_gap ... ok
+test tests::logger_writes_and_reads_back ... ok
+test tests::malformed_lines_rejected ... ok
+test tests::message_with_brackets_and_colons_survives ... ok
+test tests::render_parse_round_trip ... ok
+test tests::ring_trim_keeps_newest_half ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/main.rs (target/debug/build/draclog/4dd1b4c73f5503e8/out/draclog-4dd1b4c73f5503e8)
+
+running 8 tests
+test tests::bad_args_rejected ... ok
+test tests::filter_by_unit_and_level ... ok
+test view::tests::build_lines_joins_journal_then_audit ... ok
+test view::tests::filter_by_source ... ok
+test view::tests::level_filter_applies_to_journal_only ... ok
+test view::tests::source_cycles ... ok
+test view::tests::level_filter_cycles ... ok
+test view::tests::text_filter_is_case_insensitive ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/draclog-gui/044d084cd715d323/out/draclog_gui-044d084cd715d323)
+
+running 13 tests
+test tests::filtering_clamps_selection_into_visible_list ... ok
+test tests::filter_counts_all_info_warn_error ... ok
+test tests::follow_toggle_reloads_and_reports ... ok
+test tests::frame_pixels_bar_title_rows_error_accent ... ok
+test tests::info_line_names_counts_and_filter ... ok
+test tests::logger_written_log_opens ... ok
+test tests::open_missing_file_is_a_load_error_not_a_panic ... ok
+test tests::open_reads_all_levels_and_counts_skipped ... ok
+test tests::reload_picks_up_an_appended_record ... ok
+test tests::selection_clamps_and_pages ... ok
+test tests::time_of_day_extracts_hh_mm_ss ... ok
+test tests::frame_renders_load_error_in_accent ... ok
+test tests::time_of_day_local_uses_zone ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.81s
+
+     Running unittests src/main.rs (target/debug/build/draclog-gui/4e055e63c062316d/out/draclog_gui-4e055e63c062316d)
+
+running 5 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_filter_digits ... ok
+test live::tests::key_map_follow_toggle ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracmedia-gui/b4f83e5af682ad18/out/dracmedia_gui-b4f83e5af682ad18)
+
+running 17 tests
+test tests::format_duration_two_decimals ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::corrupt_wav_row_carries_its_error ... ok
+test tests::missing_dir_is_empty_not_an_error ... ok
+test tests::parse_mono_one_second ... ok
+test tests::parse_rejects_missing_data_chunk ... ok
+test tests::parse_rejects_non_pcm ... ok
+test tests::parse_rejects_non_riff ... ok
+test tests::parse_rejects_truncated_file ... ok
+test tests::list_finds_wavs_and_labels_the_video_row ... ok
+test tests::parse_stereo_two_point_five_seconds ... ok
+test tests::play_on_video_repeats_the_d7_label ... ok
+test tests::play_stub_names_the_missing_audio_backend ... ok
+test tests::stop_stub_names_the_missing_audio_backend ... ok
+test tests::unsupported_audio_is_labelled ... ok
+test tests::visible_text_shows_real_wav_figures_and_the_video_label ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.69s
+
+     Running unittests src/main.rs (target/debug/build/dracmedia-gui/dac79a99a598fbfc/out/dracmedia_gui-dac79a99a598fbfc)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_play_and_stop ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracmon-tui/b04e366812d01a0f/out/dracmon_tui-b04e366812d01a0f)
+
+running 7 tests
+test tests::busy_pct_math ... ok
+test tests::kill_refusals_and_real_kill ... ok
+test tests::processes_parse_with_tricky_comm ... ok
+test tests::rss_display_and_row_format ... ok
+test tests::sorting_orders ... ok
+test tests::stat_and_meminfo_parse ... ok
+test tests::cpu_pct_from_snapshot_delta ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+
+     Running unittests src/bin/dracmon-tui.rs (target/debug/build/dracmon-tui/aaa695a60e8b5785/out/dracmon_tui-aaa695a60e8b5785)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracnet/64f31b3deb2b0f3d/out/dracnet-64f31b3deb2b0f3d)
+
+running 125 tests
+test crypto::tests::hmac_sha1_rfc2202_vectors ... ok
+test crypto::tests::pbkdf2_rfc6070_vectors ... ok
+test crypto::tests::sha1_vectors ... ok
+test dhcp::tests::bind_to_device_root_or_eperm ... ok
+test dhcp::tests::discover_round_trips ... ok
+test dhcp::tests::exchange_against_fake_server ... ok
+test dhcp::tests::exchange_bound_to_device ... ok
+test dhcp::tests::exchange_nak_is_error ... ok
+test dhcp::tests::exchange_times_out_without_server ... ok
+test dhcp::tests::lease_keeps_only_whole_dns_addresses ... ok
+test dhcp::tests::lease_rejects_wrong_type_xid_and_nak ... ok
+test dhcp::tests::offer_parses_to_lease ... ok
+test dhcp::tests::parse_rejects_malformed_packets ... ok
+test dhcp::tests::parse_tolerates_pads_and_unknown_options ... ok
+test dhcp::tests::request_round_trips ... ok
+test dns::tests::build_query_rejects_bad_names ... ok
+test dns::tests::decode_name_uncompressed_and_pointer ... ok
+test dns::tests::encode_name_rules ... ok
+test dns::tests::first_nameserver_skips_comments_and_blank_lines ... ok
+test dns::tests::query_encodes_example_com ... ok
+test crypto::tests::pbkdf2_wpa2_psk_vectors ... ok
+test dns::tests::resolve_rejects_wrong_id ... ok
+test dns::tests::resolve_times_out_without_server ... ok
+test dns::tests::response_aaaa_and_skipped_types ... ok
+test dns::tests::response_rejects_malformed_packets ... ok
+test dns::tests::response_with_compression_parses ... ok
+test netlink::tests::align4_rounds_up ... ok
+test netlink::tests::append_attr_keeps_first_attr_type ... ok
+test netlink::tests::attr_string_stops_at_nul ... ok
+test netlink::tests::build_link_add_wireguard_shape ... ok
+test netlink::tests::build_mutation_request_always_sets_request_and_ack ... ok
+test netlink::tests::build_request_header_fields ... ok
+test netlink::tests::ifaddrmsg_round_trip ... ok
+test netlink::tests::ifinfomsg_round_trip ... ok
+test netlink::tests::parse_attrs_rejects_bad_lengths ... ok
+test netlink::tests::parse_error_ack_and_errno ... ok
+test netlink::tests::parse_header_rejects_truncated ... ok
+test netlink::tests::parse_messages_multipart ... ok
+test netlink::tests::push_attr_round_trip ... ok
+test netlink::tests::rtmsg_round_trip ... ok
+test portal::tests::classify_cases ... ok
+test portal::tests::parse_url ... ok
+test portal::tests::probe_live_fake_servers ... ok
+test profile::tests::load_dir_missing_is_empty ... ok
+test profile::tests::load_dir_reports_bad_file_without_hiding_good_ones ... ok
+test profile::tests::mode_defaults_to_dhcp ... ok
+test profile::tests::mode_off ... ok
+test profile::tests::mutated_profiles_never_panic ... ok
+test profile::tests::parse_dhcp ... ok
+test profile::tests::parse_static_wifi ... ok
+test profile::tests::profile_path_rejects_traversal ... ok
+test profile::tests::reject_bad_cidr_and_prefix ... ok
+test profile::tests::reject_bad_dns ... ok
+test profile::tests::reject_bad_ifname ... ok
+test profile::tests::reject_bad_mtu ... ok
+test profile::tests::reject_dhcp_with_address ... ok
+test profile::tests::reject_duplicate_key ... ok
+test profile::tests::reject_empty_value ... ok
+test profile::tests::reject_family_mismatch ... ok
+test profile::tests::reject_missing_interface ... ok
+test profile::tests::reject_no_equals ... ok
+test profile::tests::reject_off_with_gateway ... ok
+test profile::tests::reject_short_psk_and_long_ssid ... ok
+test profile::tests::reject_static_without_address ... ok
+test profile::tests::reject_unknown_key ... ok
+test profile::tests::resolv_conf_render ... ok
+test tests::link_flag_string_loopback ... ok
+test tests::live_dump_addrs_has_loopback ... ok
+test tests::live_dump_links_has_loopback ... ok
+test tests::parse_addr_canned_v4 ... ok
+test tests::parse_addr_canned_v6 ... ok
+test tests::parse_addr_rejects_short_ip ... ok
+test tests::parse_cidr_valid_and_invalid ... ok
+test tests::parse_link_canned ... ok
+test tests::parse_link_requires_name ... ok
+test tests::parse_route_canned_default ... ok
+test tests::parse_route_canned_subnet ... ok
+test time::tests::live_query_pool ... ok
+test time::tests::ntp_epoch_round_trip ... ok
+test time::tests::parse_canned_offset_and_delay ... ok
+test time::tests::parse_rejects_bad_packets ... ok
+test time::tests::request_shape ... ok
+test tui::tests::firewall_state_word_covers_all_states ... ok
+test tui::tests::hwaddr_string_formats_colon_hex ... ok
+test tui::tests::interface_detail_lines_cover_addrs_and_routes ... ok
+test tui::tests::link_row_shows_name_flags_mtu_hwaddr ... ok
+test tui::tests::parse_nameservers_reads_only_nameserver_lines ... ok
+test tui::tests::privilege_refusal_matches_uid ... ok
+test tui::tests::profile_row_shows_mode_and_address ... ok
+test tui::tests::wrap_line_wraps_on_words_and_splits_long_words ... ok
+test vpn::tests::base64_decode_vectors ... ok
+test vpn::tests::describe_hides_private_key ... ok
+test vpn::tests::list_interfaces_via_fake_wg ... ok
+test vpn::tests::parse_rejects ... ok
+test vpn::tests::parse_sample ... ok
+test vpn::tests::render_setconf_shape ... ok
+test vpn::tests::render_without_keepalive ... ok
+test vpn::tests::valid_keys ... ok
+test wall::tests::apply_with_false_nft_fails_cleanly ... ok
+test wall::tests::apply_with_stub_nft_runs_check_flush_then_apply ... ok
+test wall::tests::custom_ports_render ... ok
+test wall::tests::default_render_is_default_deny ... ok
+test wall::tests::dhcp_replies_accepted_in_every_config ... ok
+test wall::tests::empty_config_renders ... ok
+test wall::tests::new_sorts_and_dedups ... ok
+test wall::tests::remove_with_missing_nft_binary_is_an_error ... ok
+test wall::tests::remove_with_stub_nft_deletes_the_table ... ok
+test wall::tests::remove_with_stub_nft_missing_table_is_ok ... ok
+test wall::tests::remove_with_stub_nft_other_failure_is_an_error ... ok
+test wall::tests::validate_rejects_bad_scripts ... ok
+test wifi::tests::connect_adds_only_when_ssid_absent ... ok
+test wifi::tests::control_interface_round_trip_against_fake_daemon ... ok
+test wifi::tests::control_interface_timeout_when_nobody_listens ... ok
+test wifi::tests::from_profile_open_and_psk ... ok
+test wifi::tests::parse_list_networks_canned ... ok
+test wifi::tests::parse_scan_results_canned ... ok
+test wifi::tests::parse_status_canned ... ok
+test wifi::tests::quote_escapes_quotes_and_backslashes ... ok
+test wifi::tests::render_eap ... ok
+test wifi::tests::render_full_conf ... ok
+test wifi::tests::render_open_and_psk ... ok
+test wifi::tests::render_rejects_bad_ssid_and_passphrase ... ok
+test wifi::tests::render_rejects_unrenderable_security ... ok
+test wifi::tests::scan_security_flags ... ok
+test dns::tests::resolve_against_fake_server ... ok
+
+test result: ok. 125 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.75s
+
+     Running unittests src/main.rs (target/debug/build/dracnet/0073d9b0f1ec42ca/out/dracnet-0073d9b0f1ec42ca)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_parsers.rs (target/debug/build/dracnet/8e92fa2fd61f98ec/out/fuzz_parsers-8e92fa2fd61f98ec)
+
+running 2 tests
+test fuzz_dns_parsers ... ok
+test fuzz_dhcp_parsers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/fuzz_parsers_m7.rs (target/debug/build/dracnet/8892cf74ff016f4a/out/fuzz_parsers_m7-8892cf74ff016f4a)
+
+running 7 tests
+test fuzz_portal_url ... ok
+test fuzz_portal_classify ... ok
+test fuzz_sntp_parser ... ok
+test fuzz_profile_parser ... ok
+test fuzz_vpn_profile_parser ... ok
+test fuzz_wifi_parsers ... ok
+test fuzz_wall_validate ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+
+     Running unittests src/lib.rs (target/debug/build/dracnet-gui/54778f99f855b36e/out/dracnet_gui-54778f99f855b36e)
+
+running 13 tests
+test tests::apply_with_no_selection_says_so ... ok
+test tests::apply_stub_names_the_profile_and_the_privileged_path ... ok
+test tests::broken_profile_row_carries_its_error ... ok
+test tests::link_state_reads_live_links ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_reads_all_three_profiles_including_the_broken_one ... ok
+test tests::missing_dir_is_an_empty_list_not_a_crash ... ok
+test tests::mode_labels_are_dhcp_static_off ... ok
+test tests::refresh_without_a_dir_reports_it ... ok
+test tests::refresh_re_reads_after_a_fixture_change ... ok
+test tests::static_profile_shows_its_address_and_dns_count ... ok
+test tests::wifi_ssid_shown_and_psk_never_in_visible_text ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+
+     Running unittests src/main.rs (target/debug/build/dracnet-gui/bfedd9868deae7f2/out/dracnet_gui-bfedd9868deae7f2)
+
+running 4 tests
+test live::tests::key_map_apply_and_refresh ... ok
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracnotify/08e2b41df2727a8f/out/dracnotify-08e2b41df2727a8f)
+
+running 9 tests
+test tests::command_encode_decode ... ok
+test tests::handle_command_covers_all_verbs ... ok
+test tests::record_decode_rejects_bad_lines ... ok
+test tests::record_round_trip_with_escapes ... ok
+test tests::reply_decode_rejects_malformed ... ok
+test tests::daemon_round_trip_and_persistence ... ok
+test tests::store_dismiss_and_clear ... ok
+test tests::store_round_trip_and_malformed_lines ... ok
+test tests::store_cap_evicts_oldest ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running unittests src/bin/dracnotifyd.rs (target/debug/build/dracnotify/08a926e30690407d/out/dracnotifyd-08a926e30690407d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracpam/97f71dc937636744/out/dracpam-97f71dc937636744)
+
+running 11 tests
+test tests::change_password_minlen_from_config ... ok
+test tests::control_semantics ... ok
+test tests::default_config_parses ... ok
+test tests::malformed_config_file_fails_closed ... ok
+test tests::change_password_flow ... ok
+test tests::missing_config_file_uses_builtin_default ... ok
+test tests::pam_drackey_session_hook ... ok
+test tests::pam_nologin_blocks_non_root ... ok
+test tests::pam_unix_account ... ok
+test tests::parse_rejects_malformed ... ok
+test tests::pam_unix_auth ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+
+     Running tests/fuzz_config.rs (target/debug/build/dracpam/06619a56e1317264/out/fuzz_config-06619a56e1317264)
+
+running 2 tests
+test fuzz_config_stack_lookup ... ok
+test fuzz_config_parser ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+
+     Running unittests src/lib.rs (target/debug/build/dracpdf-gui/ac586589a62c8b15/out/dracpdf_gui-ac586589a62c8b15)
+
+running 17 tests
+test tests::backslash_and_newline_escapes ... ok
+test tests::compressed_stream_counted_and_its_text_absent ... ok
+test tests::empty_document_has_zero_pages ... ok
+test tests::extracts_hello_dracos ... ok
+test tests::info_line_counts_pages_lines_and_compressed ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::missing_header_is_an_error ... ok
+test tests::octal_escape_decodes ... ok
+test tests::nested_parens_are_kept ... ok
+test tests::page_keys_move_ten_lines_and_clamp ... ok
+test tests::page_count_is_two_not_three ... ok
+test tests::pages_object_alone_counts_zero ... ok
+test tests::paren_escape_round_trips ... ok
+test tests::strings_outside_streams_are_not_extracted ... ok
+test tests::unterminated_string_is_dropped_not_kept_half ... ok
+test tests::visible_text_shows_the_extracted_lines ... ok
+test tests::render_draws_title_header_lines_and_footer ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.39s
+
+     Running unittests src/main.rs (target/debug/build/dracpdf-gui/781b3873c6065d3b/out/dracpdf_gui-781b3873c6065d3b)
+
+running 3 tests
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracpkg/162564609dac610c/out/dracpkg-162564609dac610c)
+
+running 89 tests
+test client::tests::client_download_rejects_tampered_pool ... ok
+test client::tests::client_update_rejects_bad_signature_and_keeps_cache ... ok
+test client::tests::config_resolution ... ok
+test client::tests::http_fetch_404_is_error ... ok
+test client::tests::http_fetch_live ... ok
+test client::tests::http_fetch_redirect_and_chunked ... ok
+test client::tests::redirect_resolution ... ok
+test client::tests::response_chunked ... ok
+test client::tests::response_content_length ... ok
+test client::tests::url_parsing ... ok
+test crypto::tests::sha256_vectors ... ok
+test crypto::tests::sha512_vectors ... ok
+test ed25519::tests::field_arithmetic_spot_checks ... ok
+test ed25519::tests::phase0_repo_index_signature ... ok
+test client::tests::client_update_search_show_download ... ok
+test ed25519::tests::rfc8032_test1_empty_message ... ok
+test ed25519::tests::rfc8032_test2_and_openssl_vectors ... ok
+test ed25519::tests::tampering_is_rejected ... ok
+test groups::tests::parses_and_roundtrips ... ok
+test groups::tests::rejections ... ok
+test groups::tests::sig_path ... ok
+test groups::tests::sign_and_verify_roundtrip ... ok
+test install::tests::db_rejections ... ok
+test install::tests::db_roundtrip_and_escapes ... ok
+test install::tests::e2e_install_upgrade_remove_verify ... ok
+test install::tests::e2e_remove_refused_with_dependent_and_conflict ... ok
+test ed25519::tests::sign_verify_roundtrip_randomish ... ok
+test install::tests::install_packages_already_installed_is_empty_report ... ok
+test install::tests::install_packages_missing_dep_fails_closed ... ok
+test install::tests::local_install_allows_upgrading_the_blocker_itself ... ok
+test install::tests::local_install_refuses_breaking_installed_dependent ... ok
+test install::tests::plan_allows_install_once_blocker_is_gone ... ok
+test install::tests::plan_allows_upgrade_when_dependent_also_upgraded ... ok
+test install::tests::plan_refuses_install_breaking_installed_dependent ... ok
+test install::tests::plan_refuses_upgrade_breaking_installed_dependent ... ok
+test install::tests::remove_group_orders_and_blocks ... ok
+test install::tests::solver_backtracks_to_lower_version ... ok
+test install::tests::solver_conflict_missing_cycle ... ok
+test install::tests::solver_installed_and_downgrade ... ok
+test install::tests::solver_simple_and_chain ... ok
+test keyfile::tests::base64_vectors ... ok
+test keyfile::tests::pkcs8_parses_rfc1_seed ... ok
+test keyfile::tests::spki_roundtrip ... ok
+test manifest::tests::full_manifest_with_lists ... ok
+test manifest::tests::names ... ok
+test manifest::tests::parses_and_roundtrips ... ok
+test manifest::tests::rejections ... ok
+test install::tests::e2e_symlink_payload_and_hooks ... ok
+test package::tests::key_permission_check ... ok
+test package::tests::phase0_dummy_still_reads ... ok
+test package::tests::build_verify_roundtrip ... ok
+test package::tests::tampered_package_fails ... ok
+test package::tests::zstd_roundtrip_large_output ... ok
+test package::tests::resign_roundtrip_and_new_key ... ok
+test repo::tests::civil_from_days_known_dates ... ok
+test repo::tests::json_parser_rejects_garbage ... ok
+test repo::tests::parse_index_rejects_bad_entries ... ok
+test repo::tests::pool_filenames ... ok
+test repo::tests::render_matches_phase0_bytes ... ok
+test repo::tests::scan_pool_rejects_mismatched_identity ... ok
+test repo::tests::build_and_verify_index_roundtrip ... ok
+test sysupgrade::tests::boot_check_fails_closed_on_torn_backup_newdb ... ok
+test sysupgrade::tests::boot_check_rolls_back_incomplete ... ok
+test sysupgrade::tests::boot_check_unconfirmed_rolls_back_after_limit ... ok
+test sysupgrade::tests::load_marker_rejects_snapshot_outside_snapshots_dir ... ok
+test sysupgrade::tests::marker_rejections ... ok
+test sysupgrade::tests::marker_roundtrip ... ok
+test sysupgrade::tests::plan_empty_when_absent_from_index ... ok
+test sysupgrade::tests::plan_empty_when_current ... ok
+test sysupgrade::tests::plan_picks_newer_only ... ok
+test sysupgrade::tests::plan_refuses_breaking_dependent ... ok
+test sysupgrade::tests::rollback_without_marker_errors ... ok
+test sysupgrade::tests::confirm_boot_refuses_incomplete ... ok
+test sysupgrade::tests::sysupgrade_failed_apply_rolls_back ... ok
+test sysupgrade::tests::sysupgrade_failed_new_dep_rolls_back ... ok
+test sysupgrade::tests::sysupgrade_refuses_when_pending ... ok
+test sysupgrade::tests::sysupgrade_rollback_restores_old ... ok
+test sysupgrade::tests::write_atomic_round_trips_and_leaves_no_temp ... ok
+test tar::tests::long_paths_and_longname ... ok
+test sysupgrade::tests::sysupgrade_upgrades_and_confirms ... ok
+test tar::tests::rejections ... ok
+test tar::tests::roundtrip ... ok
+test tui::tests::filter_matches_name_substring_case_insensitively ... ok
+test tui::tests::privilege_probe_accepts_writable_and_refuses_proc ... ok
+test tui::tests::render_install_report_lines ... ok
+test tui::tests::wrap_line_wraps_on_words_and_splits_long_words ... ok
+test version::tests::constraints ... ok
+test version::tests::parse_and_order ... ok
+test tar::tests::many_entries_parse ... ok
+
+test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.11s
+
+     Running unittests src/main.rs (target/debug/build/dracpkg/d0caa550f0f9ec4e/out/dracpkg-d0caa550f0f9ec4e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_http.rs (target/debug/build/dracpkg/40aaf404c8217576/out/fuzz_http-40aaf404c8217576)
+
+running 2 tests
+test fuzz_url_parser ... ok
+test fuzz_http_response_parser ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/fuzz_install.rs (target/debug/build/dracpkg/f52de5f8611c22b3/out/fuzz_install-f52de5f8611c22b3)
+
+running 2 tests
+test fuzz_db_escapes ... ok
+test fuzz_db_parser ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running tests/fuzz_parsers.rs (target/debug/build/dracpkg/2f91cb7da9c2c42d/out/fuzz_parsers-2f91cb7da9c2c42d)
+
+running 5 tests
+test fuzz_groups_toml ... ok
+test fuzz_manifest_parser ... ok
+test fuzz_index_json ... ok
+test fuzz_version_and_constraints ... ok
+test fuzz_tar_reader ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+
+     Running tests/fuzz_sysupgrade.rs (target/debug/build/dracpkg/050cbd0a8711d846/out/fuzz_sysupgrade-050cbd0a8711d846)
+
+running 1 test
+test fuzz_marker_parser ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running unittests src/lib.rs (target/debug/build/dracpol/bbbc272e410d8c71/out/dracpol-bbbc272e410d8c71)
+
+running 7 tests
+test tests::action_wildcard_matches_any ... ok
+test tests::default_policy_decides ... ok
+test tests::empty_policy_denies_all ... ok
+test tests::first_match_wins ... ok
+test tests::group_and_user_subjects ... ok
+test tests::no_match_denies ... ok
+test tests::parse_rejects_malformed ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dracpol.rs (target/debug/build/dracpol/e3946fbe48cc1a53/out/dracpol-e3946fbe48cc1a53)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_config.rs (target/debug/build/dracpol/e09faf9e24c118c9/out/fuzz_config-e09faf9e24c118c9)
+
+running 2 tests
+test fuzz_config_long_input ... ok
+test fuzz_config_parse_and_decide ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (target/debug/build/dracsettings-gui/9c5b1c04f0a39320/out/dracsettings_gui-9c5b1c04f0a39320)
+
+running 13 tests
+test tests::pages_labels_and_stub_flags ... ok
+test tests::read_network_has_loopback ... ok
+test tests::read_system_info_fake_proc ... ok
+test tests::list_themes_valid_invalid_missing ... ok
+test tests::read_updates_real_index_and_db ... ok
+test tests::read_users_fixture_root ... ok
+test tests::render_display_frame ... ok
+test tests::render_each_page_has_content ... ok
+test tests::render_error_states_are_honest ... ok
+test tests::render_network_users_rows_match_data ... ok
+test tests::render_sized_small_frame ... ok
+test tests::updates_and_about_rows_on_fixture ... ok
+test tests::rows_truncate_to_frame_width ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.21s
+
+     Running unittests src/main.rs (target/debug/build/dracsettings-gui/40d9b8974283b902/out/dracsettings_gui-40d9b8974283b902)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracsettings-tui/82c6067e43ab0dea/out/dracsettings_tui-82c6067e43ab0dea)
+
+running 5 tests
+test tests::hostname_roundtrip_and_validation ... ok
+test tests::keychain_status_reports ... ok
+test tests::timezone_list_and_set ... ok
+test tests::units_list_enable_disable ... ok
+test tests::users_add_remove_and_groups ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running unittests src/bin/dracsettings-tui.rs (target/debug/build/dracsettings-tui/c31bcfc89e7cf6f7/out/dracsettings_tui-c31bcfc89e7cf6f7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracsh/507c26a9409fae0e/out/dracsh-507c26a9409fae0e)
+
+running 54 tests
+test arith::tests::division_by_zero_errors ... ok
+test brace::tests::alternatives ... ok
+test brace::tests::ranges ... ok
+test expand::tests::braced_forms ... ok
+test expand::tests::nounset_errors ... ok
+test expand::tests::special_params ... ok
+test arith::tests::arithmetic_basics ... ok
+test expand::tests::substring_expansion ... ok
+test glob::tests::basic_matching ... ok
+test expand::tests::var_and_quoting ... ok
+test lexer::tests::bang_and_braces ... ok
+test lexer::tests::cmdsubst_and_arith ... ok
+test lexer::tests::comments_only_at_word_boundary ... ok
+test glob::tests::expand_in_temp_dir ... ok
+test lexer::tests::heredoc_body_lexing ... ok
+test lexer::tests::heredoc_quoted_delimiter_and_strip_tabs ... ok
+test lexer::tests::heredoc_tokens_and_body ... ok
+test lexer::tests::heredoc_two_on_one_line_in_order ... ok
+test lexer::tests::heredoc_unterminated_is_incomplete_not_error ... ok
+test lexer::tests::herestring_token ... ok
+test lexer::tests::io_number_and_redirects ... ok
+test lexer::tests::quotes_and_vars ... ok
+test lexer::tests::simple_words_and_operators ... ok
+test lexer::tests::unterminated_quote_is_terminated_error ... ok
+test lineedit::tests::editor_ctrl_w_deletes_word ... ok
+test lineedit::tests::editor_edits_and_cursor ... ok
+test lineedit::tests::editor_history_recall ... ok
+test lineedit::tests::key_parser_basics ... ok
+test lineedit::tests::keys_after_first_enter_survive_for_next_read ... ok
+test parser::tests::assignments_and_redirects ... ok
+test parser::tests::alias_expansion_at_parse_time ... ok
+test parser::tests::case_arms ... ok
+test parser::tests::for_while_until ... ok
+test parser::tests::control_flow_syntax_errors ... ok
+test parser::tests::heredoc_redirect_parses ... ok
+test parser::tests::function_defs ... ok
+test parser::tests::herestring_redirect_parses ... ok
+test parser::tests::if_elif_else ... ok
+test parser::tests::negation ... ok
+test parser::tests::pipeline_and_logic ... ok
+test parser::tests::select_parses ... ok
+test parser::tests::subshell_and_group ... ok
+test parser::tests::syntax_errors ... ok
+test parser::tests::test2_parsing ... ok
+test regex::tests::bad_patterns_error ... ok
+test regex::tests::literals_and_anchors ... ok
+test regex::tests::quantifiers_and_classes ... ok
+test test2::tests::regex_match ... ok
+test test2::tests::string_ops_and_patterns ... ok
+test test2::tests::unary_and_logic ... ok
+test testexpr::tests::test_primaries ... ok
+test trap::tests::pending_bitmask_drains_in_order ... ok
+test trap::tests::signal_names_round_trip ... ok
+test regex::tests::catastrophic_input_stays_fast ... ok
+
+test result: ok. 54 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running unittests src/bin/dracsh.rs (target/debug/build/dracsh/8ae087799b5f5400/out/dracsh-8ae087799b5f5400)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/shell_tests.rs (target/debug/build/dracsh/c8ce0adc4635bb53/out/shell_tests-c8ce0adc4635bb53)
+
+running 25 tests
+test alias_builtin_and_expansion ... ok
+test cd_pwd_export_env ... ok
+test command_hash_getopts ... ok
+test control_flow_if_for_while_case ... ok
+test echo_and_status ... ok
+test eval_and_source ... ok
+test fatal_expansion_errors_and_function_break ... ok
+test functions_and_return ... ok
+test globbing ... ok
+test heredoc_basic_and_expansion ... ok
+test herestring ... ok
+test history_builtin ... ok
+test background_jobs_and_wait ... ok
+test printf_umask_type ... ok
+test read_and_group_pipeline ... ok
+test script_args_and_positionals ... ok
+test pipelines_and_redirects ... ok
+test select_builtin ... ok
+test subshell_group_and_assignments ... ok
+test set_options_and_braces ... ok
+test test2_conditional ... ok
+test test_builtin_and_brackets ... ok
+test unknown_command_and_syntax_error ... ok
+test variables_quoting_and_expansion ... ok
+test trap_builtin ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.18s
+
+     Running unittests src/lib.rs (target/debug/build/dracshot-gui/6dbab2b2a680f58c/out/dracshot_gui-6dbab2b2a680f58c)
+
+running 16 tests
+test tests::capture_with_no_selection_says_so ... ok
+test tests::default_shots_dir_is_under_pictures ... ok
+test tests::empty_dir_has_zero_entries ... ok
+test tests::format_modified_known_epochs ... ok
+test tests::format_size_boundaries ... ok
+test tests::ihdr_dims_parsed_for_all_three_sizes ... ok
+test tests::capture_stub_names_the_dracwm_screenshot_protocol_and_writes_nothing ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::missing_dir_is_a_load_error_not_a_crash ... ok
+test tests::parse_png_dims_rejects_short_and_wrong_magic ... ok
+test tests::list_finds_three_and_skips_the_non_png ... ok
+test tests::record_stub_names_the_frame_capture_path ... ok
+test tests::render_draws_title_header_rows_and_footer ... ok
+test tests::truncated_png_skipped_and_counted ... ok
+test tests::sort_is_newest_first ... ok
+test tests::visible_text_shows_dims_size_and_modified ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.79s
+
+     Running unittests src/main.rs (target/debug/build/dracshot-gui/5b0d91f7f3fa4bb0/out/dracshot_gui-5b0d91f7f3fa4bb0)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_capture_and_record ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracstore-gui/04a181146d79a478/out/dracstore_gui-04a181146d79a478)
+
+running 20 tests
+test tests::bad_index_is_an_error_not_a_partial_list ... ok
+test tests::backspace_edits_query ... ok
+test tests::escape_clears_query_first_then_closes ... ok
+test tests::corrupt_installed_record_is_a_hard_error ... ok
+test tests::fixture_index_parses_with_real_schema ... ok
+test tests::human_size_units ... ok
+test tests::installed_only_filter_shows_two ... ok
+test tests::installed_records_round_trip_through_render_db ... ok
+test tests::oversize_index_file_is_rejected ... ok
+test tests::frame_pixel_checks ... ok
+test tests::search_filter_is_case_insensitive ... ok
+test tests::search_filter_matches_substring ... ok
+test tests::search_no_match_is_empty_with_selection_zero ... ok
+test tests::selection_clamps_both_ends ... ok
+test tests::status_installed_same_version ... ok
+test tests::status_not_installed ... ok
+test tests::status_update_available_when_index_is_newer ... ok
+test tests::toggle_installed_clamps_selection ... ok
+test tests::render_at_guest_size_completes ... ok
+test tests::truncate_end_short_unchanged_long_ellipsised ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.73s
+
+     Running unittests src/main.rs (target/debug/build/dracstore-gui/88a90a977148e08a/out/dracstore_gui-88a90a977148e08a)
+
+running 5 tests
+test live::tests::key_map_arrows_and_backspace ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_f2_toggles_installed ... ok
+test live::tests::key_map_printable_chars_type_search ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dractask-gui/3f80a796ce25efbf/out/dractask_gui-3f80a796ce25efbf)
+
+running 15 tests
+test tests::footer_labels_dracdo_limit ... ok
+test tests::cpu_pct_from_two_snapshots_through_refresh ... ok
+test tests::frame_pixels_bar_title_header_rows ... ok
+test tests::frame_renders_refresh_error_in_accent ... ok
+test tests::human_kb_formats ... ok
+test tests::frame_truncates_long_username_before_cpu_column ... ok
+test tests::info_line_names_counts_and_sort ... ok
+test tests::kill_refusals_reported_in_status ... ok
+test tests::kill_with_no_process_selected ... ok
+test tests::refresh_again_re_reads_after_fixture_change ... ok
+test tests::kill_real_process_sigterm ... ok
+test tests::refresh_error_on_missing_proc_root ... ok
+test tests::selection_clamps_and_pages ... ok
+test tests::sort_cycle_orders_cpu_mem_pid ... ok
+test tests::refresh_reads_fixture_processes_and_memory ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.60s
+
+     Running unittests src/main.rs (target/debug/build/dractask-gui/c7c184742a92b60d/out/dractask_gui-c7c184742a92b60d)
+
+running 4 tests
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_sort_refresh_and_kill ... ok
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracterm/0cda42d5a5d97807/out/dracterm-0cda42d5a5d97807)
+
+running 20 tests
+test tests::completed_lines_are_scrollback_plus_rows_above_cursor ... ok
+test tests::feed_bytes_holds_split_utf8 ... ok
+test tests::feed_clear_screen_keeps_scrollback ... ok
+test tests::feed_crlf_creates_lines ... ok
+test tests::feed_csi_cursor_moves_reposition ... ok
+test tests::feed_csi_erase_line_rewrites_row ... ok
+test tests::feed_cursor_position_after_prompt ... ok
+test tests::feed_long_line_wraps_at_cols ... ok
+test tests::feed_backspace_moves_cursor_and_overwrites ... ok
+test tests::feed_sgr_is_ignored_not_an_error ... ok
+test tests::feed_tab_expands_to_multiple_of_8 ... ok
+test tests::feed_scrollback_cap_evicts_oldest ... ok
+test tests::frame_pixels_bar_title_cursor_footer ... ok
+test tests::flood_ten_thousand_lines_in_one_chunk_caps_scrollback ... ok
+test tests::max_lines_fits_the_frame ... ok
+test tests::meta_and_footer_lines_carry_shell_and_counts ... ok
+test tests::pty_spawn_cat_echoes_input ... ok
+test tests::pty_spawn_missing_program_errors ... ok
+test tests::frame_seeded_wrap_renders_two_rows ... ok
+test tests::render_at_guest_size_completes ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.05s
+
+     Running unittests src/main.rs (target/debug/build/dracterm/7964aabae53916f7/out/dracterm-7964aabae53916f7)
+
+running 7 tests
+test live::tests::key_map_arrows_send_csi ... ok
+test live::tests::key_map_backspace_sends_del ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_escape_is_close_not_a_byte ... ok
+test live::tests::key_map_printable_sends_utf8 ... ok
+test live::tests::key_map_return_and_keypad_enter_send_cr ... ok
+test live::tests::key_map_tab_sends_tab ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dractheme/35c0874e192c1b20/out/dractheme-35c0874e192c1b20)
+
+running 24 tests
+test tests::dark_default_matches_greeter_constants ... ok
+test tests::contrast_ratio_known_values ... ok
+test tests::dark_default_validates ... ok
+test tests::light_default_shares_the_ember_accent ... ok
+test tests::light_default_validates ... ok
+test tests::parse_accent_override_only ... ok
+test tests::from_file_round_trip_and_missing_file ... ok
+test tests::parse_minimal_theme_fills_dark_defaults ... ok
+test tests::parse_rejects_bad_colour ... ok
+test tests::parse_rejects_bad_mode ... ok
+test tests::parse_full_theme_and_round_trip ... ok
+test tests::parse_rejects_invalid_toml ... ok
+test tests::parse_rejects_missing_name ... ok
+test tests::parse_rejects_unknown_keys ... ok
+test tests::rgb_hex_and_argb_round_trip ... ok
+test tests::rgb_parse_ok_and_case_insensitive ... ok
+test tests::rgb_parse_rejects_bad_forms ... ok
+test tests::validate_rejects_empty_name_and_font ... ok
+test tests::validate_rejects_low_contrast ... ok
+test tests::validate_rejects_out_of_range_font_size ... ok
+test tests::validate_rejects_out_of_range_radius ... ok
+test tests::validate_rejects_out_of_range_scale ... ok
+test tests::validate_rejects_pale_accent_on_light ... ok
+test tests::shipped_theme_files_parse_and_match_defaults ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/dractime/8df3fb8f06ad5025/out/dractime-8df3fb8f06ad5025)
+
+running 8 tests
+test tests::civil_known_epochs ... ok
+test tests::hhmmss_local_uses_zone ... ok
+test tests::karachi_is_plus_five ... ok
+test tests::malformed_tzif_rejected ... ok
+test tests::london_dst_winter_and_summer ... ok
+test tests::rfc3339_parse ... ok
+test tests::resolve_via_env_and_files ... ok
+test tests::utc_zone_is_zero ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/dractui/6b99875795d8a8f0/out/dractui-6b99875795d8a8f0)
+
+running 32 tests
+test input::tests::alt_char ... ok
+test input::tests::arrows_home_end_pgup_pgdn ... ok
+test input::tests::function_keys ... ok
+test input::tests::lone_esc_becomes_escape_on_flush ... ok
+test input::tests::modifiers_ignored_but_key_survives ... ok
+test input::tests::multiple_keys_in_one_feed ... ok
+test input::tests::printable_and_control ... ok
+test input::tests::split_sequence_across_feeds ... ok
+test input::tests::unknown_sequence_swallowed ... ok
+test input::tests::utf8_multibyte_and_invalid ... ok
+test screen::tests::identical_buffers_render_nothing ... ok
+test screen::tests::no_color_emits_no_sgr ... ok
+test screen::tests::set_out_of_bounds_is_a_noop ... ok
+test screen::tests::single_changed_cell_emits_move_and_char ... ok
+test screen::tests::style_change_emits_sgr_then_reset ... ok
+test term::tests::term_lists_cover_common_terms ... ok
+test screen::tests::write_str_trunc_adds_ellipsis ... ok
+test theme::tests::ansi16_cube_red_is_bright_red ... ok
+test theme::tests::rgb_quantises_to_cube ... ok
+test theme::tests::ansi16_passthrough_and_grey ... ok
+test widgets::tests::border_on_tiny_rect_is_noop ... ok
+test theme::tests::theme_from_env_unknown_falls_back_to_dark ... ok
+test widgets::tests::list_ensure_visible_scrolls ... ok
+test widgets::tests::dialog_returns_inner_rect ... ok
+test widgets::tests::list_navigation_clamps ... ok
+test widgets::tests::masked_field_renders_stars_not_text ... ok
+test widgets::tests::progress_bar_clamps ... ok
+test widgets::tests::rect_inset_saturates ... ok
+test widgets::tests::rect_centred ... ok
+test widgets::tests::render_list_marks_selection ... ok
+test widgets::tests::text_field_editing ... ok
+test widgets::tests::widgets_survive_zero_rects ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/dractui-demo.rs (target/debug/build/dractui/c14891ff57276629/out/dractui_demo-c14891ff57276629)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fuzz_parsers.rs (target/debug/build/dractui/90f0cffa8762817d/out/fuzz_parsers-90f0cffa8762817d)
+
+running 3 tests
+test fuzz_input_parser ... ok
+test fuzz_text_field_random_edits ... ok
+test fuzz_widget_geometry ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+     Running unittests src/lib.rs (target/debug/build/dracupdate-gui/9923caaaefa572e1/out/dracupdate_gui-9923caaaefa572e1)
+
+running 15 tests
+test tests::apply_all_with_no_updates_says_so ... ok
+test tests::apply_all_stub_names_the_privileged_path ... ok
+test tests::check_accepts_arch_all ... ok
+test tests::check_finds_the_one_update ... ok
+test tests::check_skips_same_version_and_uninstalled ... ok
+test tests::check_skips_arch_mismatch ... ok
+test tests::check_sorts_by_name ... ok
+test tests::empty_index_means_no_updates ... ok
+test tests::keys_move_and_clamp_selection ... ok
+test tests::load_missing_index_is_a_shown_error_not_a_crash ... ok
+test tests::load_with_no_installed_db_reports_zero_updates ... ok
+test tests::recheck_without_paths_reports_it ... ok
+test tests::load_reads_both_files_and_finds_the_update ... ok
+test tests::version_order_is_numeric_not_lexicographic ... ok
+test tests::render_draws_title_header_row_and_footer ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.23s
+
+     Running unittests src/main.rs (target/debug/build/dracupdate-gui/e0c4a8bc2e6e3cf4/out/dracupdate_gui-e0c4a8bc2e6e3cf4)
+
+running 4 tests
+test live::tests::key_map_escape_is_close_not_a_key ... ok
+test live::tests::key_map_arrows_and_pages ... ok
+test live::tests::key_map_other_keys_are_ignored ... ok
+test live::tests::key_map_recheck_and_apply ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dracwm/3a13f2d0bf4a53ce/out/dracwm-3a13f2d0bf4a53ce)
+
+running 14 tests
+test session::tests::last_input_path_spelling_is_pinned ... ok
+test tests::centered_rect_clamps_to_area ... ok
+test tests::centered_rect_is_centred ... ok
+test tests::missing_accent_bar_rejected ... ok
+test tests::pixel_at_reads_the_right_pixel ... ok
+test tests::tile_layout_single_window_fills_area ... ok
+test tests::tile_layout_three_windows_cover_area_without_gaps ... ok
+test tests::tile_layout_two_windows_split_evenly ... ok
+test tests::tile_layout_zero_windows_is_empty ... ok
+test tests::valid_frame_passes ... ok
+test tests::work_area_excludes_accent_bar ... ok
+test tests::wrong_size_rejected ... ok
+test tests::zero_size_rejected ... ok
+test session::tests::touch_last_input_writes_unix_time ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+
+     Running unittests src/main.rs (target/debug/build/dracwm/7b22afe2716af819/out/dracwm-7b22afe2716af819)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/test-client.rs (target/debug/build/dracwm/c90ae29c449491f1/out/dracwm_test_client-c90ae29c449491f1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests drac_coreutils
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracaccount
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracarchive_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracbackup_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracbox
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draccal_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draccalc_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracclip_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draccontacts_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracdesk
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracdev
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracdisk
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracdisk_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracdo
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracedit
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracedit_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracfm_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracfm_tui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracfont_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracgreeter
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracicons
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracimage_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracinit
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracinstall
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests drackey
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests drackey_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draclock
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests draclog
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+   Doc-tests draclog_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracmedia_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracmon_tui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracnet
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracnet_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracnotify
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracpam
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracpdf_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracpkg
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracpol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracsettings_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracsettings_tui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracsh
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracshot_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracstore_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dractask_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracterm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dractheme
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dractime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dractui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracupdate_gui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dracwm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+P13M7-SUITE-EXIT=0

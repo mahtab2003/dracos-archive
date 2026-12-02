@@ -1,0 +1,261 @@
+=== sysroot cargo build started 2026-12-02T04:02:57Z ===
+   Compiling zune-core v0.5.4
+   Compiling dractime v0.1.0 (/home/ubuntu/dracos/crates/dractime)
+   Compiling zune-jpeg v0.5.15
+   Compiling dracnotify v0.1.0 (/home/ubuntu/dracos/crates/dracnotify)
+   Compiling image v0.25.10
+   Compiling dracicons v0.1.0 (/home/ubuntu/dracos/crates/dracicons)
+   Compiling dracupdate-gui v0.1.0 (/home/ubuntu/dracos/crates/dracupdate-gui)
+   Compiling dracwm v0.1.0 (/home/ubuntu/dracos/crates/dracwm)
+   Compiling dracsettings-gui v0.1.0 (/home/ubuntu/dracos/crates/dracsettings-gui)
+   Compiling dracimage-gui v0.1.0 (/home/ubuntu/dracos/crates/dracimage-gui)
+   Compiling dracpdf-gui v0.1.0 (/home/ubuntu/dracos/crates/dracpdf-gui)
+   Compiling dracshot-gui v0.1.0 (/home/ubuntu/dracos/crates/dracshot-gui)
+   Compiling dracedit-gui v0.1.0 (/home/ubuntu/dracos/crates/dracedit-gui)
+   Compiling draclock v0.1.0 (/home/ubuntu/dracos/crates/draclock)
+   Compiling draccalc-gui v0.1.0 (/home/ubuntu/dracos/crates/draccalc-gui)
+   Compiling dracdisk-gui v0.1.0 (/home/ubuntu/dracos/crates/dracdisk-gui)
+   Compiling dracfm-gui v0.1.0 (/home/ubuntu/dracos/crates/dracfm-gui)
+   Compiling draclog-gui v0.1.0 (/home/ubuntu/dracos/crates/draclog-gui)
+   Compiling dracmedia-gui v0.1.0 (/home/ubuntu/dracos/crates/dracmedia-gui)
+   Compiling draccal-gui v0.1.0 (/home/ubuntu/dracos/crates/draccal-gui)
+   Compiling dracclip-gui v0.1.0 (/home/ubuntu/dracos/crates/dracclip-gui)
+   Compiling dracterm v0.1.0 (/home/ubuntu/dracos/crates/dracterm)
+   Compiling dracarchive-gui v0.1.0 (/home/ubuntu/dracos/crates/dracarchive-gui)
+   Compiling dracstore-gui v0.1.0 (/home/ubuntu/dracos/crates/dracstore-gui)
+   Compiling dracbackup-gui v0.1.0 (/home/ubuntu/dracos/crates/dracbackup-gui)
+   Compiling dracdesk v0.1.0 (/home/ubuntu/dracos/crates/dracdesk)
+   Compiling dracfont-gui v0.1.0 (/home/ubuntu/dracos/crates/dracfont-gui)
+   Compiling dractask-gui v0.1.0 (/home/ubuntu/dracos/crates/dractask-gui)
+   Compiling drackey-gui v0.1.0 (/home/ubuntu/dracos/crates/drackey-gui)
+   Compiling dracgreeter v0.1.0 (/home/ubuntu/dracos/crates/dracgreeter)
+   Compiling draccontacts-gui v0.1.0 (/home/ubuntu/dracos/crates/draccontacts-gui)
+   Compiling dracnet-gui v0.1.0 (/home/ubuntu/dracos/crates/dracnet-gui)
+    Finished `release` profile [optimized] target(s) in 15m 43s
+=== cargo build exit 0 ===
+dracsh: 1307576 bytes
+drac-coreutils: 1467984 bytes
+dracinit: 919672 bytes
+dracgetty: 481096 bytes
+draclogin: 729120 bytes
+dracdev: 534768 bytes
+draclog: 622192 bytes
+dracbuild: 447808 bytes
+dracpkg: 1606008 bytes
+drackey: 659144 bytes
+dracpol: 708656 bytes
+dracbox: 549664 bytes
+dracnet: 1134536 bytes
+dracdisk: 1109208 bytes
+dracfm-tui: 747112 bytes
+dracedit: 573984 bytes
+dracmon-tui: 660944 bytes
+dracsettings-tui: 937192 bytes
+dracwm: 5177928 bytes
+dracwm-test-client: 1158360 bytes
+dracgreeter: 1696328 bytes
+draclock: 1678040 bytes
+dracsettings-gui: 1668600 bytes
+dracdesk: 1757568 bytes
+dracfm-gui: 1688032 bytes
+dracterm: 1661952 bytes
+dracstore-gui: 1830680 bytes
+dracnotifyd: 513416 bytes
+draccalc-gui: 1626504 bytes
+dracedit-gui: 1653616 bytes
+dracimage-gui: 2120440 bytes
+dracarchive-gui: 1683616 bytes
+dractask-gui: 1714504 bytes
+draclog-gui: 1675904 bytes
+dracdisk-gui: 1678376 bytes
+dracupdate-gui: 1796408 bytes
+dracbackup-gui: 1654296 bytes
+drackey-gui: 1658096 bytes
+dracnet-gui: 1711744 bytes
+draccal-gui: 1644984 bytes
+draccontacts-gui: 1631448 bytes
+dracclip-gui: 1633352 bytes
+dracfont-gui: 1650272 bytes
+dracshot-gui: 1653800 bytes
+dracmedia-gui: 1664360 bytes
+dracpdf-gui: 1610912 bytes
+SYSROOT BUILD DONE
+P13M7-SYSROOT-BUILD-SCREEN-EXIT=0
+=== linkage (readelf -d NEEDED) ===
+-- dracsh: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- drac-coreutils: [libcrypt.so.1] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracinit: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracgetty: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draclogin: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracdev: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draclog: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracpkg: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- drackey: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracpol: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracbox: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracnet: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracdisk: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracfm-tui: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracedit: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracmon-tui: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracsettings-tui: [libcrypt.so.1] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracwm: [libcrypt.so.1] [libgbm.so.1] [libseat.so.1] [libpixman-1.so.0] [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracwm-test-client: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracgreeter: [libcrypt.so.1] [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draclock: [libcrypt.so.1] [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracsettings-gui: [libcrypt.so.1] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracdesk: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracfm-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracterm: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracstore-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracnotifyd: [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draccalc-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracedit-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracimage-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracarchive-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dractask-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draclog-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracdisk-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracupdate-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracbackup-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- drackey-gui: [libxkbcommon.so.0] [libcrypt.so.1] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracnet-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draccal-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- draccontacts-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracclip-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracfont-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracshot-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracmedia-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+-- dracpdf-gui: [libxkbcommon.so.0] [libgcc_s.so.1] [libm.so.6] [libc.so.6] [ld-linux-x86-64.so.2] 
+=== max GLIBC version required (must be <= 2.44) ===
+dracsh: max GLIBC_2.34
+drac-coreutils: max GLIBC_2.39
+dracinit: max GLIBC_2.39
+dracgetty: max GLIBC_2.34
+draclogin: max GLIBC_2.39
+dracdev: max GLIBC_2.34
+draclog: max GLIBC_2.34
+dracpkg: max GLIBC_2.39
+drackey: max GLIBC_2.34
+dracpol: max GLIBC_2.39
+dracbox: max GLIBC_2.34
+dracnet: max GLIBC_2.39
+dracdisk: max GLIBC_2.39
+dracfm-tui: max GLIBC_2.39
+dracedit: max GLIBC_2.34
+dracmon-tui: max GLIBC_2.34
+dracsettings-tui: max GLIBC_2.39
+dracwm: max GLIBC_2.39
+dracwm-test-client: max GLIBC_2.34
+dracgreeter: max GLIBC_2.39
+draclock: max GLIBC_2.39
+dracsettings-gui: max GLIBC_2.34
+dracdesk: max GLIBC_2.39
+dracfm-gui: max GLIBC_2.34
+dracterm: max GLIBC_2.34
+dracstore-gui: max GLIBC_2.34
+dracnotifyd: max GLIBC_2.34
+draccalc-gui: max GLIBC_2.34
+dracedit-gui: max GLIBC_2.34
+dracimage-gui: max GLIBC_2.34
+dracarchive-gui: max GLIBC_2.34
+dractask-gui: max GLIBC_2.34
+draclog-gui: max GLIBC_2.34
+dracdisk-gui: max GLIBC_2.34
+dracupdate-gui: max GLIBC_2.34
+dracbackup-gui: max GLIBC_2.34
+drackey-gui: max GLIBC_2.34
+dracnet-gui: max GLIBC_2.34
+draccal-gui: max GLIBC_2.34
+draccontacts-gui: max GLIBC_2.34
+dracclip-gui: max GLIBC_2.34
+dracfont-gui: max GLIBC_2.34
+dracshot-gui: max GLIBC_2.34
+dracmedia-gui: max GLIBC_2.34
+dracpdf-gui: max GLIBC_2.34
+=== link-time proof: some binary must require GLIBC > 2.35 ===
+drac-coreutils requires GLIBC_2.39 (> host 2.35) — sysroot link proven
+dracinit requires GLIBC_2.39 (> host 2.35) — sysroot link proven
+draclogin requires GLIBC_2.39 (> host 2.35) — sysroot link proven
+=== negative control: host loader must NOT run drac-coreutils ===
+host loader refuses as expected: /home/ubuntu/dracos/target-sysroot/release/drac-coreutils: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.39' not found (required by /home/ubuntu/dracos/target-sysroot/release/drac-coreutils)
+=== positive: sysroot loader runs dracsh ===
+SYSROOT-DRACSH-OK
+arith=42
+=== dracsh smoke corpus under sysroot loader ===
+loop-1
+loop-2
+loop-3
+if-ok
+hello world
+glob-ok
+heredoc-line
+cmdsubst=sub-out
+pipe-ok
+=== drac-coreutils applets under sysroot loader ===
+/home/ubuntu
+bin
+boot
+dev
+a
+b
+5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03  -
+b1946ac92492d2347c6235b4d2611184  -
+hello
+Linux 6.8.0-1057-oracle
+1
+2
+3
+      1 /etc/hostname
+2026
+=== draclogin resolves libcrypt from the sysroot ===
+	libcrypt.so.1 => /home/ubuntu/dracos/sysroot/x86_64/usr/lib/libcrypt.so.1 (0x000071996c413000)
+	libc.so.6 => /home/ubuntu/dracos/sysroot/x86_64/lib64/libc.so.6 (0x000071996c20e000)
+=== dracpkg + zstd smoke (sysroot loader) ===
+warning: no --key given; signing with the throwaway test seed
+built /tmp/p6m6-smoke.vtglLA/smoke.drac (482 bytes)
+dracpkg build+info round-trip: OK (482 bytes, zstd framing)
+tampered .drac refused by info: OK
+=== drackey smoke (sysroot loader) ===
+vault created at /tmp/p7m4-smoke.nGyBPS/home/drac/.drackey/vault
+drackey init/set/get round-trip + wrong-password refusal: OK
+=== dracbox smoke (sysroot loader) ===
+dracbox true + pid-1 + audit: OK
+=== dracfm-tui smoke (sysroot loader) ===
+dracfm-tui --help + non-tty refusal under sysroot loader: OK
+=== dracedit smoke (sysroot loader) ===
+dracedit --help + non-tty refusal under sysroot loader: OK
+=== dracmon-tui + draclog view smoke (sysroot loader) ===
+dracmon-tui --help + non-tty refusal + draclog view --help under sysroot loader: OK
+=== dracpkg tui smoke (sysroot loader) ===
+dracpkg tui --help + non-tty refusal under sysroot loader: OK
+=== dracnet + dracdisk tui smoke (sysroot loader) ===
+dracnet tui + dracdisk tui --help + non-tty refusal under sysroot loader: OK
+=== dracsettings-tui smoke (sysroot loader) ===
+dracsettings-tui --help + non-tty refusal under sysroot loader: OK
+=== dracinit ctl smoke (sysroot loader) ===
+dracinit ctl --help + no-server refusal under sysroot loader: OK
+=== Phase 12 GUI selftests (sysroot loader) ===
+Phase 12 GUI selftests under sysroot loader: OK (dracdesk + dracfm-gui + dracterm + dracstore-gui)
+=== Phase 13 GUI selftests (sysroot loader) ===
+draccalc-gui --selftest: CALC-SELFTEST-OK
+dracedit-gui --selftest: EDIT-SELFTEST-OK
+dracimage-gui --selftest: IMAGE-SELFTEST-OK
+dracarchive-gui --selftest: ARCHIVE-SELFTEST-OK
+dractask-gui --selftest: TASK-SELFTEST-OK
+draclog-gui --selftest: LOG-SELFTEST-OK
+dracdisk-gui --selftest: DISK-SELFTEST-OK
+dracupdate-gui --selftest: UPDATE-SELFTEST-OK
+dracbackup-gui --selftest: BACKUP-SELFTEST-OK
+drackey-gui --selftest: KEYCHAIN-SELFTEST-OK
+dracnet-gui --selftest: NET-SELFTEST-OK
+draccal-gui --selftest: CAL-SELFTEST-OK
+draccontacts-gui --selftest: CONTACTS-SELFTEST-OK
+dracclip-gui --selftest: CLIP-SELFTEST-OK
+dracfont-gui --selftest: FONT-SELFTEST-OK
+dracshot-gui --selftest: SHOT-SELFTEST-OK
+dracmedia-gui --selftest: MEDIA-SELFTEST-OK
+dracpdf-gui --selftest: PDF-SELFTEST-OK
+Phase 13 GUI selftests under sysroot loader: OK (18/18)
+=== SYSROOT VERIFY DONE ===
+P13M7-SYSROOT-VERIFY-SCREEN-EXIT=0

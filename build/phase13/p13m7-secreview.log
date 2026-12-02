@@ -1,0 +1,1067 @@
+=== P13M7 security review 2026-12-02 05:30:53 UTC ===
+--- A. tree identity ---
+40a6c70f8c5e9039c850979b2a642283  Cargo.lock
+ M .gitignore
+ M Cargo.lock
+ M Cargo.toml
+ M STATUS.md
+ M build/phase3/build-sysroot.sh
+--- B. secrets scan: Phase 13 crates + phase13 scripts ---
+(B1 done — hits above, if any)
+--- B2. private-key / credential files in the repo tree (excl. target) ---
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/BaseTools/Source/Python/Pkcs7Sign/TestSub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/BaseTools/Source/Python/Pkcs7Sign/TestCert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/BaseTools/Source/Python/Pkcs7Sign/TestRoot.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/BaseTools/Source/Python/Pkcs7Sign/TestSub.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/BaseTools/Source/Python/Pkcs7Sign/TestRoot.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/BaseTools/Source/Python/Pkcs7Sign/TestCert.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/BaseTools/Source/Python/Rsa2048Sha256Sign/TestSigningPrivateKey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/pkcs7-1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-4096.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/subinterCA-ss.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt2-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ncca-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/servercert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-othername-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/alt2-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-cert-768.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/untrusted.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/client-ed25519-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-cert-ec-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca+anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-ed448-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/client-ed448-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-policies.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-dsa-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-1024.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-cert-md5.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cca+anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/wrongcert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-client-chain.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cross-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/many-names3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sroot-anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-768i.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/goodcn2-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/goodcn1-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/client-ed448-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/croot+clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sca-serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-cert-768i.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/pc2-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-ecdsa-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ncca1-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/croot-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-key-768.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt6-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/rootkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt1-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/nroot+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-ecdsa-brainpoolP256r1-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-key-ec-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-768.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/interCA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/alt3-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-pc6-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-ec-named-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-dsa-pubkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-name2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cca-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ncca1-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-ed448-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-ed25519.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cca+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sroot+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-8192.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/embeddedSCTs3_issuer.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sroot-clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/croot-clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-pss-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-ed25519.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca+clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root+anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cert-key-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt5-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sca-anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/x509-check-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/pc5-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/alt2-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-dsa-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sca+clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/goodcn2-chain.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/roots.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/p256-server-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-ed25519-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt8-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt3-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cca-anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/p384-server-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-noserver.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-ed25519.privkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/rootcert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/leaf-chain.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-policies-bad.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt5-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt7-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ncca2-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt2-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/pathlen.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-ed448-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-key-4096.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cca-clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ct-server-key-public.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-cert-rsa2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-expired.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sca+anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-ocsp-nocheck.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/nca+anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sca+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/p384-root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/wrongkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/grfc.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt10-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-pathlen.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/serverkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-nonca.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-cross-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-pss-wrong1.5-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/p384-root-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sroot+clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-pss-sha256-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-pc4-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/pkitsta.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-self-signed.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-ecdsa-brainpoolP256r1-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/embeddedSCTs3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-crit-unknown-ext.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/some-names3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt7-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-ss-with-keyCertSign.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/pc2-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-ec-named-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-pss-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-key-8192.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-trusted.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cyrillic_crl.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-cert-768.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-ecdsa-client-chain.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt3-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/many-names1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/goodcn1-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt4-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/many-names2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-key-768.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/croot-anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/rootCA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cross-root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-pss-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-cecdsa-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-pss-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root2-serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/croot-serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-3072.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/alt1-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-pol-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-key-ec-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/pc1-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ncca-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-key-ec-named-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-cert-md5.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/croot+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-key-ec-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-cert2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt8-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sca-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sca-clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badcn1-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/pc5-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-expired.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/client-ed25519-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt6-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt10-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root2+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-nonbc.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sm2-ca-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-nonca.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ncca2-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cyrillic.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee+clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-cert-ec-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-noncrit-unknown-ext.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-othername-namec.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-key-768.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/some-names1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-ed448-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-key-1024.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-ed25519-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/leaf.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-key-ec-named-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-othername-namec-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-pc3-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/nccaothername-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-key2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/goodcn2-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-pss-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/dhp2048.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-ed25519.pubkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/alt3-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-pss-restrict-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/p256-server-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ncca3-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/nca+serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/subinterCA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/alt1-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt9-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/many-constraints.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/dhk2048.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-pss-sha1-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt4-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sroot-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-client.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-cert-md5-any.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-root2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt1-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-ecdsa-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-md5.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/embeddedSCTs1_issuer.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-expired.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-pc4-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/embeddedSCTs1-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/nroot+anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/key-pass-12345.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badalt9-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-cert-ec-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-cert2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ncca3-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ec_privkey_with_chain.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-othername-namec-inter.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sroot-serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-cecdsa-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/badcn1-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ct-server-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root+clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sroot+anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-name2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ca-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sm2-csr.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/server-pss-restrict-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/some-names2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/embeddedSCTs1_issuer-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/nccaothername-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cca-serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/cca+clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-pc6-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/bad-pc3-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-serverAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/embeddedSCTs1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root2+clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-key-3072.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/sm2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-clientAuth.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/croot+anyEKU.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-key2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/invalid-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/fake-gp.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/pc1-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/p384-server-cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/ee-ecdsa-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/certs/root-name2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/tested448pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/insta.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/serverinfo.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testrsa2048.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ND2_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WSNIC_ND1_Issuer_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WKIC_D2_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ND1_Issuer_ICA-Cross.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WKIC_ND2_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WKIC_ND3_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ISIC_ND3_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ND1_Issuer_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WSNIC_ND2_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/D3_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ISIC_D2_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WKIC_D3_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/D2_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WKIC_D1_Issuer_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ND1_Cross_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WKIC_ND1_Issuer_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ND3_Cert_EE.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WSNIC_D1_Issuer_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ISIC_D3_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/D3_Cert_EE.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/D1_Issuer_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/D1_Cert_EE.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ISIC_ND1_Issuer_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ND1_Cert_EE.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ISIC_ND2_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WSNIC_D2_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ND2_Cert_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WSNIC_D3_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ISIC_D1_Issuer_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/WSNIC_ND3_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/D2_Cert_ICA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/ocsp-tests/ND3_Issuer_Root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testrsa2048pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/tested25519.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testrsapssmandatory.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testrsapss.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testcrl.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/badrsa.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smdh.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smrsa2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smdsap.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smec1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smroot.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smdsa3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smrsa3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smrsa1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smec3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smdsa1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smec2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/smime-certs/smdsa2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testecpub-p256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testrsa_withattrs.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/tested448.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testrsapub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testdsapub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/danetest.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testx509.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testdsa.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/session.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/insta_ca.cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/v3-cert1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/pkcs7.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testrsa.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testp7.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/tested25519pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testreq2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/serverinfo2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testsid.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testec-p256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/testec-p112r1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_cms_data/pkcs7-md4.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_mp_rsa_data/rsamplcm.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-1025line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-extrapad.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-oneline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-longline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-shortandlongline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-earlypad.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-257line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-oneline-multiple-of-254.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-leadingwhitespace.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-corruptedheader.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-254-chars-at-the-end.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-1025line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-254-chars-in-the-middle.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-junk.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-onelineheader.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-misalignedpad.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-threecolumn.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-extrapad.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-shortline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-comment.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-corruptiv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-1023line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-earlypad.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-comment.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/csr.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-256line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-misalignedpad.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-1024line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-255line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-longline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsaparam.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-leadingwhitespace.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-shortline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-onecolumn.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-oneline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-256line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-1024line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-onecolumn.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-junk.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-255line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-257line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-infixwhitespace.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-threecolumn.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-bom.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-1023line.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-trailingwhitespace.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-trailingwhitespace.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/beermug.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/cert-blankline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-shortandlongline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-infixwhitespace.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_reading_data/dsa-blankline.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_read_depr_data/rsapublickey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_read_depr_data/dsaprivatekey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_read_depr_data/rsaprivatekey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_read_depr_data/dsaparams.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_read_depr_data/dsapublickey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_read_depr_data/dhparams.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/04-test_pem_read_depr_data/x942params.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_ssl_old_data/dsa2048.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_data/x942-0-1024.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_data/pkcs3-2-2048.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_data/pkcs3-2-1024.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_data/pkcs3-5-1024.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/66-test_ossl_store_data/DHX-params.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/66-test_ossl_store_data/DSA-params.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/66-test_ossl_store_data/DH-params.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/65-test_cmp_protect_data/server.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_cmp_http_data/Mock/wrong_csr.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_cmp_http_data/Mock/csr.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/90-test_threads_data/rsakey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q160_t1862_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q256_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p1024_q160_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p3072_q224_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p3072_q256_t1862_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p1024_q160_t1864.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p3072_q160_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p3072_q256_t1864.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p3072_q160_t1862_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p1024_q160_t1862_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q224_t1864.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p3072_q256_t1864_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p1024_q224_t1862_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p3072_q256_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q160_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p1024_q256_t1862_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q224_t1862_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p1024_q160_t1864_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p1024_q224_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p1024_q256_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q256_t1864.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q224_t1864_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p3072_q224_t1862_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q224_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q256_t1862_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/valid/p2048_q256_t1864_gind1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/invalid/p768_q160_too_small.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_dsaparam_data/invalid/p2048_q256_bad_q.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_rsapss_data/negativesaltlen.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p1024_q160_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p2048_q160_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p2048_q224_t1864.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_ffdhe2048.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p1024_q160_t1864.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p1024_q256_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p2048_q224_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p3072_q224_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p2048_q256_t1864.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dh_5114_2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p2048_q256_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dh_ffdhe2048.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p3072_q160_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p1024_q224_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dh_5114_3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_p3072_q256_t1862.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dhx_5114_2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/valid/dh_5114_1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/invalid/dh_p2048_t1862_pkcs3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/invalid/dh_p3072_t1862_pkcs3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/invalid/dh_p2048_t1864_pkcs3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/20-test_dhparam_check_data/invalid/dh_p1024_t1862_pkcs3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_ocsp_data/cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_ocsp_data/key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/91-test_pkey_check_data/ec_p256_bad_1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/91-test_pkey_check_data/sm2_bad_0.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/91-test_pkey_check_data/dhpkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/91-test_pkey_check_data/dsapub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/91-test_pkey_check_data/sm2_bad_neg1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/91-test_pkey_check_data/ec_p256_bad_0.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/91-test_pkey_check_data/sm2_bad_1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/65-test_cmp_vfy_data/insta.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/65-test_cmp_vfy_data/insta.cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/65-test_cmp_vfy_data/insta_ca.cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/90-test_store_data/rsa-key-2432.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/90-test_store_data/dsaparam.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/25-test_eai_data/utf8_leaf.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/25-test_eai_data/ascii_chain.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/25-test_eai_data/utf8_chain.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/25-test_eai_data/ascii_leaf.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/ED25519.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/X448.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/ED25519.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/DH.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/ED448.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/RSA.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/DSA.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/X448.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/RSA.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/DH.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/EC.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/X25519.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/EC.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/DSA.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/ED448.priv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/30-test_evp_pkey_provided/X25519.pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/90-test_gost_data/server-key2012.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/90-test_gost_data/server-key2001.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/90-test_gost_data/server-cert2001.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/90-test_gost_data/server-cert2012.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/90-test_sslapi_data/dhparams.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_tsa_data/user-trust-ca-aaa.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_tsa_data/sectigo-signer.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_tsa_data/comodo-aaa.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_tsa_data/sectigo-time-stamping-ca.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_tsa_data/user-trust-ca.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect571k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect163k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/secp192k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect163r2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect233r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect193r2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/secp224k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect571r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect233k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect409r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect283k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/wap-wsg-idm-ecid-wtls9-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect239k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect409k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/wap-wsg-idm-ecid-wtls1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect283r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/secp160k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/wap-wsg-idm-ecid-wtls10-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/wap-wsg-idm-ecid-wtls11-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/wap-wsg-idm-ecid-wtls4-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/c2pnb208w1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/wap-wsg-idm-ecid-wtls8-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/secp521r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/secp256k1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect113r2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect113r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/sect193r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/wap-wsg-idm-ecid-wtls3-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/wap-wsg-idm-ecid-wtls5-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/noncanon/c2pnb163v1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb431r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect233r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect571r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect193r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime256v1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb239v3-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect239k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp384r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp112r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls5-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls11-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp224k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp521r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls4-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb272w1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp224r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls7-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect409r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp192k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb239v1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect233k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime239v1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb191v1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls7-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls6-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb191v3-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp112r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime239v1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect193r2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb304w1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb191v1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect283r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls12-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp160r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime192v2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect131r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb191v2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb239v2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect113r2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb304w1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect283k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp256k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect571k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect113r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls6-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb163v2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime192v3-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp384r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls3-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb368w1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp128r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb359v1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime239v3-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime192v1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp112r2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb163v1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb368w1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime239v2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect163r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls8-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp128r2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime239v2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb176v1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb239v1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp160r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect163k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb239v2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls12-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb272w1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect409k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls10-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime192v1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect131r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb176v1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime192v2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb239v3-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp128r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime192v3-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb163v3-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp160r2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect163r2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb163v3-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb191v2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb163v2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/wap-wsg-idm-ecid-wtls9-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp128r2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect163r1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime239v3-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect131r2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb431r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb191v3-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/prime256v1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp160k1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2tnb359v1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp160r2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp224r1-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/secp112r2-explicit.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/sect131r2-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/valid/c2pnb208w1-named.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/invalid/nistp256-offcurve.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/invalid/c2pnb208w1-reducible.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/invalid/nistp256-nonprime.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/15-test_ecparam_data/invalid/nistp256-wrongorder.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_policy_tree_data/small_leaf.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_policy_tree_data/small_policy_tree.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_policy_tree_data/large_leaf.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/recipes/80-test_policy_tree_data/large_policy_tree.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/test/v3-cert2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/cert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/client.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/dsa1024.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/s1024req.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/server.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/s1024key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/dsap.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/testCA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/pca-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/privkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/dsa-pca.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/dsa512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/ca-req.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/s512-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/dsa-ca.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/pca-req.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/rsa8192.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/req.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/server2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/s512-req.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/apps/ca-key.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/certs/apps/ckey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/certs/apps/intkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/certs/apps/rootkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/certs/apps/skey2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/certs/apps/skey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/bio/server.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/bio/server-ec.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/bio/intca.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/bio/root.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/cms/signer2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/cms/cacert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/cms/cakey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/cms/signer.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/smime/signer2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/smime/cacert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/smime/cakey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/edk2/CryptoPkg/Library/OpensslLib/openssl/demos/smime/signer.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_256_pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-ec-sha224.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_2048_clear.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/bitstring-in-dn.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-idp.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_224_prv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_prv.sec1.pw.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_3des_sha256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_des_sha384.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_des_sha512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_1024_aes192.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_md5.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_2048_aes128.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbe_sha1_1024_rc4_128.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_1024_des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbe_sha1_1024_3des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbe_sha1_2048_rc4_128.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_des_sha256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dh.1000.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_prv.pk8nopubparam.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_prv.pk8.pw.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_des_sha384.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_1024_aes128.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-rsa-pss-sha1-badsign.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_2048_aes192.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_3des_sha224.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_256_prv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_bp384_prv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_4096_clear.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_1024_aes256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_sha256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_3des_sha224.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_4096_aes256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_384_pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_cat_ecfut-rsa.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/server10-bs_int3.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_3des_sha384.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_prv.sec1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-ec-sha256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa4096_pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_cat_rsa-ec.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_des_sha512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_3des_sha512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_cat_ec-rsa.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_bp256_prv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-malformed-trailing-spaces.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_3des_sha224.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_2048_3des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_3des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_des_sha384.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_3des_sha256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_bp384_pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_expired.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_2048_public.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-future.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_224_pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-ec-sha1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_2048_aes256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_sha512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-ec-sha384.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_des_sha512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-rsa-pss-sha256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_4096_aes192.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbe_sha1_1024_2des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dhparams.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_sha1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbe_sha1_4096_rc4_128.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_3des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_3des_sha384.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_des_sha256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-rsa-pss-sha1.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_md4.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_4096_des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_2048_des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_521_prv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_bp256_pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crt_cat_rsaexp-ec.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-rsa-pss-sha384.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbe_sha1_4096_3des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbe_sha1_2048_2des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_des_sha224.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_521_pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_cat_rsabadpem-ec.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_bp512_prv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_4096_aes128.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/enco-cert-utf8str.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_prv.pk8param.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_4096_3des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_3des_sha512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_prv.pk8.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-idpnc.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_3des_sha256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_3des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-rsa-pss-sha224.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_bp512_pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_1024_3des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/server10_int3-bs.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-ec-sha512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbe_sha1_2048_3des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_pub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_sha384.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_2048_des_sha256.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/enco-ca-prstr.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_sha224.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_384_prv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbe_sha1_4096_2des.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl_md2.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_des_sha224.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa4096_prv.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_3des_sha512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/crl-rsa-pss-sha512.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_1024_des_sha224.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs1_1024_clear.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c00.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c04.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c07.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c20.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c02.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c13.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c16.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c18.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c06.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c15.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c09.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c14.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c11.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c12.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c03.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c01.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c19.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c05.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c10.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c08.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dir-maxpath/c17.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/dh.optlen.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/ec_prv.pk8nopub.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_pbes2_pbkdf2_4096_3des_sha384.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/crypto/mbedtls/tests/data_files/rsa_pkcs8_2048_public.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/cakeyecc.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/policies/rsapubkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/policies/p256pubkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/policies/rsaprivkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/policies/p256privkey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/cakey.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-TPM_EK_Intermediate_CA_54-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/stmtpmekint01.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-TPM_ECC_Root_CA-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_02.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-TPM_EK_Intermediate_CA29-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/InfineonOPTIGAECCManufacturingCA010.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-TPM_EK_Intermediate_CA_49-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-Infineon_TPM_EK_Intermediate_CA25-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/stmtpmekint03.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-TPM_RSA_Root_CA-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/stmtpmekint04.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_05.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_17.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-TPM1.2_VRSN_root_certificate-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/InfineonECCChain010.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/stmtpmekint05.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/stmtpmeccint01.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/NuvotonTPMRootCA0100.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_18.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/gstpmroot.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/InfineonRSAChain010.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/NuvotonTPMRootCA2110.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/cacert.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_03.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_08.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_20.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/InfineonOPTIGARSAManufacturingCA010.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/stmtpmekroot.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/stmtpmekint02.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IntelEKIntermediate.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-TPM_EK_Intermediate_CA_63-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/cacertecc.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/stmtpmeccroot01.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-IFX_TPM_EK_Intermediate_CA_48-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_01.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_04.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/tpmeccroot.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-OPTIGA(TM)_RSA_Manufacturing_CA_011.crt-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-TPM_EK_Intermediate_CA_53-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Intermediate_CA_21.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-OPTIGA(TM)_ECC_Manufacturing_CA_011.crt-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/Infineon-TPM_EK_Intermediate_CA_62-C-v01_00-EN.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IntelEKRootCA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/IFX_TPM_EK_Root_CA.pem
+build/qemu-9.2.4/qemu-9.2.4/roms/skiboot/libstb/tss2/ibmtpm20tss/utils/certificates/NuvotonTPMRootCA1110.pem
+build/qemu-9.2.4/qemu-9.2.4/tests/keys/id_rsa.pub
+build/qemu-9.2.4/qemu-9.2.4/tests/keys/id_rsa
+build/qemu-9.2.4/qemu-9.2.4/tests/lcitool/libvirt-ci/tests/data/utils/ssh_keypair/in/id_ed25519
+build/qemu-9.2.4/qemu-9.2.4/tests/lcitool/libvirt-ci/tests/data/utils/ssh_keypair/in/id_ed25519_noprivkey.pub
+build/qemu-9.2.4/qemu-9.2.4/tests/lcitool/libvirt-ci/tests/data/utils/ssh_keypair/in/id_ed25519.pub
+build/phase1/src/busybox-1.36.1/coreutils/id_test.sh
+(B2 done)
+--- B3. test-password fixtures in Phase 13 crates (must be test-only) ---
+crates/drackey-gui/src/lib.rs:579:                value: "hunter2-bank-pin".to_string(),
+(B3 done)
+--- C. setuid/setgid/world-writable in the sysroot tree ---
+total flagged entries: 2064
+setuid files: 0
+world-writable FILES: 0
+world-writable DIRS: 0
+setgid DIRS: 798
+--- D. network use in Phase 13 crates ---
+(D done — hits above, if any)
+--- E. unsafe blocks in Phase 13 crates ---
+dracdesk: 1
+dracicons: 0
+draccalc-gui: 1
+dracedit-gui: 1
+dracimage-gui: 1
+dracarchive-gui: 1
+dractask-gui: 1
+draclog-gui: 1
+dracdisk-gui: 1
+dracupdate-gui: 1
+dracbackup-gui: 1
+dracnet-gui: 1
+dracnotify-gui: 0
+drackey-gui: 1
+draccal-gui: 1
+draccontacts-gui: 1
+dracclip-gui: 1
+dracfont-gui: 1
+dracshot-gui: 1
+dracmedia-gui: 1
+dracpdf-gui: 1
+--- F. guest image scan (initramfs-p13m7) ---
+2e32421ab8a78dcc0d311883e497f32f  images/x86_64/initramfs-p13m7-6.18.65-dracos.cpio.gz
+entries: 2936
+setuid/setgid/world-writable FILES in image:
+(F1 done)
+setgid DIRS in image: 168
+world-writable DIRS in image: 1
+ownership of top dirs:
+drwxrwsr-x 2 ubuntu ubuntu 4096 Dec  2 05:31 /tmp/p13m7-secreview/bin
+drwxrwsr-x 5 ubuntu ubuntu 4096 Dec  2 05:31 /tmp/p13m7-secreview/etc
+drwxrwsr-x 3 ubuntu ubuntu 4096 Dec  2 05:31 /tmp/p13m7-secreview/lib
+drwxrwsr-x 2 ubuntu ubuntu 4096 Dec  2 05:31 /tmp/p13m7-secreview/lib64
+drwxrwsr-x 2 ubuntu ubuntu 4096 Dec  2 05:31 /tmp/p13m7-secreview/sbin
+drwxrwsr-x 5 ubuntu ubuntu 4096 Dec  2 05:31 /tmp/p13m7-secreview/usr
+/etc/shadow:
+-rw------- 1 ubuntu ubuntu 262 Dec  2 05:31 /tmp/p13m7-secreview/etc/shadow
+/etc/passwd:
+-rw-r--r-- 1 ubuntu ubuntu 91 Dec  2 05:31 /tmp/p13m7-secreview/etc/passwd
+SSH material in image:
+/tmp/p13m7-secreview/usr/bin/dropbearconvert
+/tmp/p13m7-secreview/usr/bin/dropbearkey
+/tmp/p13m7-secreview/usr/sbin/dropbear
+/tmp/p13m7-secreview/etc/dropbear
+(F2 done — hits above, if any)
+drac home:
+total 12
+drwxr-sr-x 3 ubuntu ubuntu 4096 Dec  2 05:31 .
+drwxrwsr-x 3 ubuntu ubuntu 4096 Dec  2 05:31 ..
+drwx--S--- 2 ubuntu ubuntu 4096 Dec  2 05:31 .ssh
+GUI binaries in image:
+24
+dracarchive-gui
+dracbackup-gui
+draccal-gui
+draccalc-gui
+dracclip-gui
+draccontacts-gui
+dracdesk
+dracdisk-gui
+dracedit-gui
+dracfm-gui
+dracfont-gui
+dracimage-gui
+drackey-gui
+draclog-gui
+dracmedia-gui
+dracnet-gui
+dracpdf-gui
+dracsettings-gui
+dracshot-gui
+dracstore-gui
+dractask-gui
+dracupdate-gui
+dracwm
+dracwm-test-client
+--- G. dracnotifyd socket + daemon surface (from source) ---
+crates/dracnotify/src/bin/dracnotifyd.rs:3://! Listens on a Unix stream socket (default `/run/dracnotify.sock`),
+crates/dracnotify/src/bin/dracnotifyd.rs:11:use dracnotify::{run_daemon_with_ready, DEFAULT_SOCKET, DEFAULT_STORE};
+crates/dracnotify/src/bin/dracnotifyd.rs:27:    let mut socket = PathBuf::from(DEFAULT_SOCKET);
+crates/dracnotify/src/lib.rs:34:use std::os::unix::net::{UnixListener, UnixStream};
+crates/dracnotify/src/lib.rs:38:pub const DEFAULT_SOCKET: &str = "/run/dracnotify.sock";
+crates/dracnotify/src/lib.rs:526:    let listener = UnixListener::bind(socket_path)
+--- H. keychain vault crypto (from source) ---
+crates/drackey/src/crypto.rs:5://! PBKDF2-HMAC-SHA256 (RFC 2898), ChaCha20 and Poly1305 (RFC 8439),
+crates/drackey/src/crypto.rs:10://! the PBKDF2 tail in particular was corrected from memory against
+crates/drackey/src/crypto.rs:223:// --------------------------------------------------------- HMAC + PBKDF2 ---
+crates/drackey/src/crypto.rs:251:/// PBKDF2-HMAC-SHA256 (RFC 2898). `iterations` must be >= 1;
+crates/drackey/src/crypto.rs:257:    iterations: u32,
+crates/drackey/src/crypto.rs:260:    assert!(iterations >= 1, "PBKDF2 iterations must be >= 1");
+crates/drackey/src/crypto.rs:270:        for _ in 1..iterations {
+crates/drackey/src/crypto.rs:286:// -------------------------------------------------------------- ChaCha20 ---
+crates/drackey/src/crypto.rs:303:/// One ChaCha20 block (RFC 8439 §2.3): 64 bytes of keystream for the
+crates/drackey/src/crypto.rs:344:/// ChaCha20 encryption/decryption (XOR with the keystream, counter
+crates/drackey/src/crypto.rs:512:        return Err("ciphertext too short for a ChaCha20-Poly1305 tag".to_string());
+crates/drackey/src/crypto.rs:528:        return Err("ChaCha20-Poly1305 authentication failed".to_string());
+crates/drackey/src/crypto.rs:596:        // 1 iteration and 4096 iterations, cross-checked against
+crates/drackey/src/crypto.rs:704:        // ChaCha block boundaries, incl. empty plaintext/AAD.
+crates/drackey/src/bin/drackey.rs:29:    MIN_PASSWORD_LEN, PBKDF2_ITERATIONS, SALT_LEN,
+--- I. archive extraction guards (from source) ---
+12://! `..`, no device nodes, no setuid, no duplicates, entry/size
+258:        if !target.starts_with(dest) {
+259:            return Err(format!("entry {:?} escapes the destination", e.path));
+312:        for y in y0..y1.min(self.height) {
+313:            for x in x0..x1.min(self.width) {
+328:        for y in y0..y1.min(self.height) {
+329:            for x in x0..x1.min(self.width) {
+387:        for row in 0..m.height {
+388:            for col in 0..m.width {
+408:    for y in y0..y1.min(frame.height) {
+409:        for x in x0..x1.min(frame.width) {
+522:    for row in 0..VISIBLE_ROWS {
+692:        for i in 0..30 {
+699:        for _ in 0..25 {
+775:    fn traversal_and_bad_checksum_archives_rejected() {
+--- J. image decode caps (from source) ---
+27:/// Frame height.
+29:/// Ember accent bar height (same 8 px as the greeter/lock frames).
+48:    pub width: u32,
+49:    pub height: u32,
+50:    /// RGBA8 pixels, `width * height * 4` bytes.
+57:    let img = image::load_from_memory(bytes).map_err(|e| format!("cannot decode image: {e}"))?;
+59:    let (width, height) = rgba.dimensions();
+61:        width,
+62:        height,
+168:                    self.status = format!("{}x{}", img.width, img.height);
+195:        (area_w / img.width as f32).min(area_h / img.height as f32)
+211:        let w = (img.width as f32 * scale) as u32;
+212:        let h = (img.height as f32 * scale) as u32;
+302:        let max_pan_x = IMAGE_X1 - base_x - 1;
+304:        let max_pan_y = IMAGE_Y1 - base_y - 1;
+--- K. update index verification path (from source) ---
+crates/dracupdate-gui/src/lib.rs:302:/// Read + parse one index file (the parse-only path — no
+crates/dracupdate-gui/src/lib.rs:303:/// signature check; the store's `load_verified` owns that).
+crates/dracstore-gui/src/lib.rs:12://! honestly on screen: `load_verified` reads the signature-verified
+crates/dracstore-gui/src/lib.rs:13://! cached index through `RepoClient::load_cached` (bad signature,
+crates/dracstore-gui/src/lib.rs:16://! `dracpkg::repo::parse_index` only (no signature exists for a
+crates/dracstore-gui/src/lib.rs:88:    /// `stable/x86_64 - signature verified` or
+crates/dracstore-gui/src/lib.rs:89:    /// `file <path> - parse only, not signature-verified`.
+crates/dracstore-gui/src/lib.rs:127:    /// Load the signature-verified cached index for `config`
+crates/dracstore-gui/src/lib.rs:130:    pub fn load_verified(&mut self, config: &ClientConfig) {
+crates/dracstore-gui/src/lib.rs:134:                    "{}/{} - signature verified",
+crates/dracstore-gui/src/lib.rs:150:    /// Load a bare index file (parse only — no signature exists
+crates/dracstore-gui/src/lib.rs:157:                    "file {} - parse only, not signature-verified",
+crates/dracstore-gui/src/lib.rs:323:/// No signature check — callers must label the result as
+crates/dracstore-gui/src/lib.rs:324:/// parse-only (see `StoreState::load_index_file`).
+crates/dracstore-gui/src/lib.rs:807:        state.index_label = "stable/x86_64 - signature verified".to_string();
+=== P13M7-SECREVIEW-ALL-DONE ===
+P13M7-SECREVIEW-SCREEN-EXIT=0
